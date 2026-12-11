@@ -3,7 +3,21 @@ import { signInWithPopup, RecaptchaVerifier, signInWithPhoneNumber, Confirmation
 import { auth, googleProvider } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { Utensils } from 'lucide-react';
+import {
+  Utensils,
+  Smartphone,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  Loader2,
+  ShieldCheck,
+  Receipt,
+  ChefHat,
+  BarChart3,
+  ArrowLeft,
+} from 'lucide-react';
 import { OTPInput, OTPDeckStatus } from '../components/OTPInput';
 
 export default function Login() {
@@ -15,6 +29,7 @@ export default function Login() {
   const [otp, setOtp] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
   const [otpStatus, setOtpStatus] = useState<OTPDeckStatus>('idle');
@@ -220,125 +235,274 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-cream flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="mx-auto flex justify-center h-12 w-12 rounded-full bg-saffron items-center text-white">
-          <Utensils size={24} />
-        </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold text-maroon">
-          Indian Restaurant OS
-        </h2>
-        <p className="mt-2 text-center text-sm text-gray-600">
-          Sign in to your dashboard
-        </p>
-      </div>
+    <div className="relative min-h-screen bg-cream flex items-center justify-center p-4 sm:p-6 lg:p-8 overflow-hidden">
+      {/* Subtle warm ambient background accents */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-saffron/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-36 -right-32 w-[28rem] h-[28rem] rounded-full bg-turmeric/20 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.35]"
+        style={{
+          backgroundImage: 'radial-gradient(#d8b99c 1px, transparent 1px)',
+          backgroundSize: '24px 24px',
+        }}
+      />
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10 border-t-4 border-saffron">
+      <div className="relative z-10 w-full max-w-4xl bg-white/95 backdrop-blur-sm rounded-3xl shadow-[0_20px_60px_-15px_rgba(128,0,0,0.14)] border border-brand-100 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        {/* ── Left Brand Showcase Panel (Light Warm Cream/Saffron) ── */}
+        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between p-8 xl:p-10 bg-gradient-to-br from-[#FFF8F0] via-[#FFF1E0] to-[#FFE4C4] border-r border-brand-100 relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="absolute -bottom-16 -right-16 w-56 h-56 rounded-full bg-saffron/15 blur-2xl"
+          />
+
+          <div className="relative space-y-6">
+            <div className="inline-flex items-center gap-3">
+              <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-saffron to-maroon flex items-center justify-center text-white shadow-md shadow-saffron/25">
+                <Utensils size={20} />
+              </div>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-saffron">RestoOS</p>
+                <h1 className="text-lg font-extrabold text-maroon leading-tight">Indian Restaurant OS</h1>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/80 text-maroon border border-brand-200 shadow-sm">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Multi-Branch POS Platform
+              </span>
+              <h2 className="text-2xl xl:text-3xl font-extrabold text-maroon leading-snug tracking-tight">
+                Run every table, kitchen &amp; counter in sync.
+              </h2>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                Fast billing, live KOT routing, inventory tracking, and automated WhatsApp invoices in one workspace.
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-2">
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/75 border border-brand-100 shadow-sm">
+                <div className="p-2 rounded-xl bg-brand-50 text-saffron shrink-0">
+                  <ChefHat size={18} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-maroon">Live KDS &amp; Order Flow</p>
+                  <p className="text-xs text-gray-500">Instant dine-in, takeaway &amp; delivery sync</p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/75 border border-brand-100 shadow-sm">
+                <div className="p-2 rounded-xl bg-brand-50 text-maroon shrink-0">
+                  <Receipt size={18} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-maroon">GST Billing &amp; WhatsApp Receipts</p>
+                  <p className="text-xs text-gray-500">One-click thermal print &amp; customer invoices</p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/75 border border-brand-100 shadow-sm">
+                <div className="p-2 rounded-xl bg-brand-50 text-saffron shrink-0">
+                  <BarChart3 size={18} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-maroon">Real-Time Branch Analytics</p>
+                  <p className="text-xs text-gray-500">Daily EOD, P&amp;L, staff &amp; inventory insights</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="relative pt-6 flex items-center gap-2 text-xs text-gray-500 font-medium">
+            <ShieldCheck size={15} className="text-maroon shrink-0" />
+            <span>Protected by Firebase Auth &amp; role-based access</span>
+          </div>
+        </div>
+
+        {/* ── Right Auth Panel ── */}
+        <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center bg-white">
+          {/* Mobile Brand Header */}
+          <div className="flex lg:hidden items-center justify-center gap-3 mb-6">
+            <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-saffron to-maroon flex items-center justify-center text-white shadow-md shadow-saffron/25">
+              <Utensils size={20} />
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-saffron">RestoOS</p>
+              <h1 className="text-xl font-extrabold text-maroon leading-tight">Indian Restaurant OS</h1>
+            </div>
+          </div>
+
+          <div className="mb-6">
+            <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">
+              {confirmationResult ? 'Verify your identity' : 'Sign in to your dashboard'}
+            </h2>
+            <p className="mt-1 text-sm text-gray-500">
+              {confirmationResult
+                ? 'Complete the one-time security check to continue'
+                : 'Choose your preferred sign-in method below'}
+            </p>
+          </div>
 
           {error && (
-            <div className="mb-4 bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-md text-sm">
-              {error}
+            <div className="mb-5 flex items-start gap-2.5 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm animate-fade-in">
+              <span className="mt-0.5 h-2 w-2 rounded-full bg-red-500 shrink-0" />
+              <span>{error}</span>
             </div>
           )}
 
-          {/* Login Method Tabs */}
-          <div className="flex border-b mb-6 text-sm">
-            <button
-              onClick={() => { setLoginMethod('phone'); setError(''); }}
-              className={`flex-1 pb-2 font-semibold transition-colors ${loginMethod === 'phone' ? 'text-maroon border-b-2 border-maroon' : 'text-gray-500 hover:text-gray-700'}`}
-            >
-              Mobile Number
-            </button>
-            <button
-              onClick={() => { setLoginMethod('email'); setError(''); }}
-              className={`flex-1 pb-2 font-semibold transition-colors ${loginMethod === 'email' ? 'text-maroon border-b-2 border-maroon' : 'text-gray-500 hover:text-gray-700'}`}
-            >
-              Email & Password
-            </button>
-          </div>
+          {/* Modern Segmented Pill Tabs */}
+          {!confirmationResult && (
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-brand-50 border border-brand-100 rounded-xl mb-6">
+              <button
+                type="button"
+                onClick={() => { setLoginMethod('phone'); setError(''); }}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-all ${
+                  loginMethod === 'phone'
+                    ? 'bg-white text-maroon shadow-sm ring-1 ring-brand-100'
+                    : 'text-gray-500 hover:text-maroon'
+                }`}
+              >
+                <Smartphone size={16} />
+                Mobile Number
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginMethod('email'); setError(''); }}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-all ${
+                  loginMethod === 'email'
+                    ? 'bg-white text-maroon shadow-sm ring-1 ring-brand-100'
+                    : 'text-gray-500 hover:text-maroon'
+                }`}
+              >
+                <Mail size={16} />
+                Email &amp; Password
+              </button>
+            </div>
+          )}
 
           {loginMethod === 'phone' ? (
             !confirmationResult ? (
-              <form className="space-y-6" onSubmit={handleSendOtp}>
+              <form className="space-y-5" onSubmit={handleSendOtp}>
                 <div>
-                  <label htmlFor="phone" className="block text-sm font-medium text-gray-700">
+                  <label htmlFor="phone" className="block text-sm font-semibold text-gray-700 mb-1.5">
                     Phone Number
                   </label>
-                  <div className="mt-1 flex rounded-md shadow-sm">
-                    <span className="inline-flex items-center px-3 rounded-l-md border border-r-0 border-gray-300 bg-gray-50 text-gray-500 sm:text-sm">
-                      +91
+                  <div className="flex items-stretch rounded-xl border border-gray-300 bg-white overflow-hidden transition-all focus-within:border-maroon focus-within:ring-2 focus-within:ring-saffron/25 shadow-sm">
+                    <span className="inline-flex items-center gap-1.5 px-3.5 bg-brand-50 border-r border-gray-200 text-sm font-semibold text-maroon select-none">
+                      <span>🇮🇳</span>
+                      <span>+91</span>
                     </span>
                     <input
                       type="tel"
                       name="phone"
                       id="phone"
                       maxLength={10}
-                      className="flex-1 min-w-0 block w-full px-3 py-2 rounded-none rounded-r-md border border-gray-300 focus:ring-saffron focus:border-saffron sm:text-sm"
-                      placeholder="9876543210"
+                      className="flex-1 min-w-0 block w-full px-3.5 py-3 border-0 bg-transparent text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-0 text-sm font-medium tracking-wide"
+                      placeholder="98765 43210"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                       required
                     />
                   </div>
-                </div>
-                <div>
-                  <button
-                    type="submit"
-                    disabled={phone.length !== 10 || loading}
-                    className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-maroon hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {loading ? 'Sending OTP...' : 'Send OTP'}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form className="space-y-5" onSubmit={handleVerifyOtp}>
-                <div className="text-center space-y-1">
-                  <h3 className="text-lg font-bold text-maroon">
-                    {otpStatus === 'verifying'
-                      ? 'Checking your code'
-                      : otpStatus === 'success'
-                      ? 'Code verified'
-                      : otpStatus === 'error'
-                      ? 'Incorrect code'
-                      : 'Enter your code'}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-gray-600">
-                    {otpStatus === 'verifying'
-                      ? 'One moment — we’re confirming it'
-                      : otpStatus === 'success'
-                      ? 'Signing you in to your dashboard...'
-                      : `We texted a 6-digit code to +91 ${phone}`}
+                  <p className="mt-1.5 text-xs text-gray-400">
+                    We&apos;ll send a 6-digit verification code via SMS.
                   </p>
                 </div>
 
-                <div className="py-2 flex justify-center">
-                  <OTPInput
-                    value={otp}
-                    onChange={setOtp}
-                    length={6}
-                    status={otpStatus}
-                    onComplete={verifyOtpCode}
-                  />
+                <button
+                  type="submit"
+                  disabled={phone.length !== 10 || loading}
+                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl shadow-md shadow-maroon/20 text-sm font-semibold text-white bg-gradient-to-r from-maroon to-[#9b1c1c] hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:shadow-none transition-all"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" />
+                      Sending OTP...
+                    </>
+                  ) : (
+                    <>
+                      Send OTP
+                      <ArrowRight size={17} />
+                    </>
+                  )}
+                </button>
+              </form>
+            ) : (
+              <form className="space-y-5" onSubmit={handleVerifyOtp}>
+                <div className="rounded-2xl bg-brand-50/70 border border-brand-100 px-4 py-5 space-y-4">
+                  <div className="text-center space-y-1">
+                    <h3 className="text-lg font-bold text-maroon">
+                      {otpStatus === 'verifying'
+                        ? 'Checking your code'
+                        : otpStatus === 'success'
+                        ? 'Code verified'
+                        : otpStatus === 'error'
+                        ? 'Incorrect code'
+                        : 'Enter your code'}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-gray-600">
+                      {otpStatus === 'verifying'
+                        ? 'One moment — we’re confirming it'
+                        : otpStatus === 'success'
+                        ? 'Signing you in to your dashboard...'
+                        : `We texted a 6-digit code to +91 ${phone}`}
+                    </p>
+                  </div>
+
+                  <div className="py-1 flex justify-center">
+                    <OTPInput
+                      value={otp}
+                      onChange={setOtp}
+                      length={6}
+                      status={otpStatus}
+                      onComplete={verifyOtpCode}
+                    />
+                  </div>
                 </div>
 
-                <div>
+                <button
+                  type="submit"
+                  disabled={otp.length !== 6 || loading || otpStatus !== 'idle'}
+                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl shadow-md shadow-maroon/20 text-sm font-semibold text-white bg-gradient-to-r from-maroon to-[#9b1c1c] hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:shadow-none transition-all"
+                >
+                  {otpStatus === 'verifying' ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" />
+                      Checking code...
+                    </>
+                  ) : otpStatus === 'success' ? (
+                    'Verified!'
+                  ) : (
+                    <>
+                      Verify &amp; Login
+                      <ArrowRight size={17} />
+                    </>
+                  )}
+                </button>
+
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1 text-sm">
                   <button
-                    type="submit"
-                    disabled={otp.length !== 6 || loading || otpStatus !== 'idle'}
-                    className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-maroon hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    type="button"
+                    disabled={otpStatus === 'verifying' || otpStatus === 'success'}
+                    onClick={() => {
+                      setConfirmationResult(null);
+                      setOtp('');
+                      setOtpStatus('idle');
+                      setError('');
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-maroon font-medium transition-colors disabled:opacity-50"
                   >
-                    {otpStatus === 'verifying'
-                      ? 'Checking code...'
-                      : otpStatus === 'success'
-                      ? 'Verified!'
-                      : 'Verify & Login'}
+                    <ArrowLeft size={14} />
+                    Change Phone Number
                   </button>
-                </div>
 
-                <div className="flex flex-col items-center gap-2 pt-1 text-sm">
-                  <div className="text-gray-500">
+                  <div className="text-xs text-gray-500">
                     Didn&apos;t get a code?{' '}
                     <button
                       type="button"
@@ -353,77 +517,109 @@ export default function Login() {
                         : 'Resend'}
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={otpStatus === 'verifying' || otpStatus === 'success'}
-                    onClick={() => {
-                      setConfirmationResult(null);
-                      setOtp('');
-                      setOtpStatus('idle');
-                      setError('');
-                    }}
-                    className="text-xs text-gray-500 hover:text-maroon font-medium transition-colors disabled:opacity-50"
-                  >
-                    Change Phone Number
-                  </button>
                 </div>
               </form>
             )
           ) : (
-            <form className="space-y-6" onSubmit={handleEmailSignIn}>
+            <form className="space-y-4" onSubmit={handleEmailSignIn}>
               <div>
-                <label className="block text-sm font-medium text-gray-700">Email Address</label>
-                <input
-                  type="email"
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-saffron focus:border-saffron sm:text-sm"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder="staff@restaurant.com"
-                  required
-                />
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Email Address</label>
+                <div className="relative flex items-center rounded-xl border border-gray-300 bg-white overflow-hidden transition-all focus-within:border-maroon focus-within:ring-2 focus-within:ring-saffron/25 shadow-sm">
+                  <Mail size={16} className="ml-3.5 text-gray-400 shrink-0" />
+                  <input
+                    type="email"
+                    className="w-full px-3 py-3 border-0 bg-transparent text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-0 text-sm"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder="staff@restaurant.com"
+                    required
+                  />
+                </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700">Password</label>
-                <input
-                  type="password"
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-saffron focus:border-saffron sm:text-sm"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                />
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
+                <div className="relative flex items-center rounded-xl border border-gray-300 bg-white overflow-hidden transition-all focus-within:border-maroon focus-within:ring-2 focus-within:ring-saffron/25 shadow-sm">
+                  <Lock size={16} className="ml-3.5 text-gray-400 shrink-0" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    className="w-full px-3 py-3 border-0 bg-transparent text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-0 text-sm"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="pr-3.5 pl-2 text-gray-400 hover:text-maroon transition-colors"
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
-              <div>
+              <div className="pt-1">
                 <button
                   type="submit"
                   disabled={!email || !password || loading}
-                  className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-maroon hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl shadow-md shadow-maroon/20 text-sm font-semibold text-white bg-gradient-to-r from-maroon to-[#9b1c1c] hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:shadow-none transition-all"
                 >
-                  {loading ? 'Signing in...' : 'Sign In'}
+                  {loading ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      Sign In
+                      <ArrowRight size={17} />
+                    </>
+                  )}
                 </button>
               </div>
             </form>
           )}
 
-          <div className="mt-6">
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-300" />
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-white text-gray-500">Or continue with</span>
-              </div>
-            </div>
-
+          {!confirmationResult && (
             <div className="mt-6">
-              <button
-                onClick={handleGoogleSignIn}
-                className="w-full flex justify-center py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-saffron"
-              >
-                Google
-              </button>
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-gray-200" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase tracking-wider">
+                  <span className="px-3 bg-white text-gray-400 font-medium">Or continue with</span>
+                </div>
+              </div>
+
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 border border-gray-200 rounded-xl shadow-sm text-sm font-semibold text-gray-700 bg-white hover:bg-brand-50/60 hover:border-brand-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-saffron transition-all"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.08.73-2.46 1.16-4.225 1.16-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.04 21.15 7.21 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.03 14.02A7.18 7.18 0 0 1 4.65 12c0-.7.13-1.38.38-2.02V6.84H1.03A11.98 11.98 0 0 0 0 12c0 1.94.46 3.78 1.03 5.16l4-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.85c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.04 2.85 1.03 6.84l4 3.14c.98-2.94 3.73-5.13 6.97-5.13Z"
+                    />
+                  </svg>
+                  Continue with Google
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
