@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { Order } from '../models/Order';
 import { Table } from '../models/Table';
 import { KOT } from '../models/KOT';
+import { Invoice } from '../models/Invoice';
 import { MenuItem } from '../models/MenuItem';
 import { MenuCategory } from '../models/MenuCategory';
 import { io } from '../index';
@@ -87,12 +88,52 @@ export const getAllOrders = async (req: AuthRequest, res: Response) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [orders, total] = await Promise.all([
-      Order.find(query).sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit)).lean(),
+      Order.find(query)
+        .populate('branchId', 'name')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
       Order.countDocuments(query),
     ]);
 
     return res.json({ orders, total, page: parseInt(page), limit: parseInt(limit) });
   } catch (error) {
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
+export const getOrderDetails = async (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const restaurantId = req.user!.restaurantId;
+
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+
+    const query: any = { _id: id, restaurantId };
+    if (req.user!.branchId) {
+      query.branchId = req.user!.branchId;
+    }
+
+    const order = await Order.findOne(query)
+      .populate('branchId', 'name address contactNumber')
+      .populate('tableId', 'number name section')
+      .lean();
+
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const [invoice, kots] = await Promise.all([
+      Invoice.findOne({ orderId: order._id }).lean(),
+      KOT.find({ orderId: order._id }).sort({ createdAt: 1 }).lean(),
+    ]);
+
+    return res.json({ order, invoice, kots });
+  } catch (error) {
+    console.error('getOrderDetails error:', error);
     return res.status(500).json({ error: 'Server error' });
   }
 };

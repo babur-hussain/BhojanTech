@@ -8,6 +8,7 @@ import { api } from '../utils/api';
 
 import { printReceipt, toWordsEN, type ReceiptData } from '../utils/thermalPrint';
 import InvoicePrint from '../components/Billing/InvoicePrint';
+import OrderDetailsPanel, { type OrderDetailsData } from '../components/Orders/OrderDetailsPanel';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import { useBranchStore } from '../store/branchStore';
@@ -30,6 +31,9 @@ export default function AllOrders() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailsCache, setDetailsCache] = useState<
+    Record<string, { loading: boolean; data?: OrderDetailsData; error?: string }>
+  >({});
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [sendingWaId, setSendingWaId] = useState<string | null>(null);
   const [restaurant, setRestaurant] = useState<any>(null);
@@ -143,6 +147,34 @@ export default function AllOrders() {
     } finally {
       setPrintingId(null);
       setPrintPreview(null);
+    }
+  };
+
+  const toggleExpand = async (orderId: string) => {
+    if (expandedId === orderId) {
+      setExpandedId(null);
+      return;
+    }
+
+    setExpandedId(orderId);
+    const cached = detailsCache[orderId];
+    if (cached?.data || cached?.loading) return;
+
+    setDetailsCache((prev) => ({ ...prev, [orderId]: { loading: true } }));
+    try {
+      const res = await api.get(`/orders/${orderId}/details`);
+      setDetailsCache((prev) => ({
+        ...prev,
+        [orderId]: { loading: false, data: res.data },
+      }));
+    } catch (err: any) {
+      setDetailsCache((prev) => ({
+        ...prev,
+        [orderId]: {
+          loading: false,
+          error: err?.response?.data?.error || 'Could not fetch invoice/KOT details',
+        },
+      }));
     }
   };
 
@@ -326,10 +358,19 @@ export default function AllOrders() {
                 const isExpanded = expandedId === order._id;
                 return (
                   <React.Fragment key={order._id}>
-                    <tr className="hover:bg-gray-50 transition-colors">
+                    <tr
+                      onClick={() => toggleExpand(order._id)}
+                      className={`transition-colors cursor-pointer ${isExpanded ? 'bg-brand-50/40' : 'hover:bg-gray-50'}`}
+                    >
                       <td className="px-4 py-3 text-center">
-                        <button onClick={() => setExpandedId(isExpanded ? null : order._id)}
-                          className="text-gray-400 hover:text-maroon transition">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleExpand(order._id);
+                          }}
+                          className="text-gray-400 hover:text-maroon transition"
+                        >
                           {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                         </button>
                       </td>
@@ -369,7 +410,7 @@ export default function AllOrders() {
                       <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">
                         {formatTime(order.createdAt)}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-4 py-3 text-center" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1.5">
                           <button
                             onClick={() => handlePrint(order._id)}
@@ -401,26 +442,19 @@ export default function AllOrders() {
                       </td>
                     </tr>
 
-                    {/* Expanded Items Row */}
+                    {/* Expanded Full Order Details */}
                     {isExpanded && (
-                      <tr className="bg-amber-50/40">
-                        <td colSpan={9} className="px-8 py-4">
-                          <div className="grid grid-cols-2 gap-3">
-                            {(order.items || []).map((item: any, i: number) => (
-                              <div key={i} className="flex items-center justify-between bg-white rounded-lg border border-gray-100 px-3 py-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-6 h-6 rounded-full bg-maroon bg-opacity-10 text-maroon text-xs font-black flex items-center justify-center">{item.quantity}</span>
-                                  <div>
-                                    <p className="text-sm font-semibold text-gray-800">{item.name}</p>
-                                    {item.variantName && item.variantName !== 'Regular' && (
-                                      <p className="text-xs text-gray-400">{item.variantName}</p>
-                                    )}
-                                  </div>
-                                </div>
-                                <p className="font-bold text-gray-700 text-sm">₹{item.priceAtOrderTime * item.quantity}</p>
-                              </div>
-                            ))}
-                          </div>
+                      <tr>
+                        <td colSpan={9} className="p-0">
+                          <OrderDetailsPanel
+                            order={order}
+                            detailsState={detailsCache[order._id]}
+                            onPrint={handlePrint}
+                            onResendWhatsApp={handleResendWhatsApp}
+                            onNavigate={(path) => navigate(path)}
+                            printingId={printingId}
+                            sendingWaId={sendingWaId}
+                          />
                         </td>
                       </tr>
                     )}

@@ -11,6 +11,7 @@ router.use(requireAuth);
 
 router.get('/active', requirePermission(Permission.ORDER_VIEW), orderCtrl.getActiveOrders);
 router.get('/all', requirePermission(Permission.ORDER_VIEW), orderCtrl.getAllOrders);
+router.get('/:id/details', requirePermission(Permission.ORDER_VIEW), orderCtrl.getOrderDetails);
 router.post('/', validate(createOrderSchema), requirePermission(Permission.ORDER_MANAGE), orderCtrl.createOrder);
 router.post('/takeaway', validate(createTakeawaySchema), requirePermission(Permission.ORDER_MANAGE), orderCtrl.createTakeawayOrder);
 router.post('/:id/items', validate(addItemsSchema), requirePermission(Permission.ORDER_MANAGE), orderCtrl.addItemsToOrder);
