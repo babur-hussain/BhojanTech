@@ -11,6 +11,7 @@ export default function WhatsappTemplateModal({ integrationId, onClose }: Props)
     const [templates, setTemplates] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     // Config state
     const [invoiceTemplateName, setInvoiceTemplateName] = useState('');
@@ -51,11 +52,19 @@ export default function WhatsappTemplateModal({ integrationId, onClose }: Props)
     const fetchTemplates = async () => {
         try {
             setLoading(true);
+            setErrorMsg(null);
             const res = await api.get(`/integrations/${integrationId}/whatsapp-templates`);
+            if (res.data?.error) {
+                setErrorMsg(res.data.error);
+                setTemplates([]);
+                return;
+            }
             setTemplates(res.data?.data || []);
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
-            alert('Failed to fetch templates. Check your LoomiFlow credentials.');
+            const msg = err?.response?.data?.error || 'Failed to fetch templates. Check your LoomiFlow credentials.';
+            setErrorMsg(msg);
+            alert(`${msg}\n\nIf your keys expired, use "Edit Keys" on the WhatsApp (LoomiFlow) card to save new credentials.`);
         } finally {
             setLoading(false);
         }
@@ -175,6 +184,12 @@ export default function WhatsappTemplateModal({ integrationId, onClose }: Props)
                             Refresh Templates
                         </button>
                     </div>
+
+                    {errorMsg && (
+                        <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+                            {errorMsg} — if your keys expired, close this dialog and click <strong>Edit Keys</strong> on the WhatsApp (LoomiFlow) card.
+                        </div>
+                    )}
 
                     {renderMappingForm('Invoice', invoiceTemplateName, setInvoiceTemplateName, invoiceMapping, setInvoiceMapping)}
                     {renderMappingForm('Booking', bookingTemplateName, setBookingTemplateName, bookingMapping, setBookingMapping)}

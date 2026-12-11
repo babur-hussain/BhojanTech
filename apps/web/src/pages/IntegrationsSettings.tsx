@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useBranchStore } from '../store/branchStore';
 import { api } from '../utils/api';
-import { RefreshCw, Play, Pause, Save, MessageCircle, Globe, MapPin, List, Trash2 } from 'lucide-react';
+import { RefreshCw, Play, Pause, Save, MessageCircle, Globe, MapPin, List, Trash2, Key, X } from 'lucide-react';
 import WhatsappTemplateModal from '../components/Settings/WhatsappTemplateModal';
 
 interface Branch {
@@ -40,6 +40,14 @@ export default function IntegrationsSettings() {
     const [selectedBranch, setSelectedBranch] = useState('');
     const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
     const [whatsappModalIntegration, setWhatsappModalIntegration] = useState<string | null>(null);
+
+    // Inline credential editing & deletion states
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [editKey, setEditKey] = useState('');
+    const [editSecret, setEditSecret] = useState('');
+    const [editActivate, setEditActivate] = useState(true);
+    const [editSaving, setEditSaving] = useState(false);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
 
     useEffect(() => {
         if (user?.restaurantId) {
@@ -84,13 +92,15 @@ export default function IntegrationsSettings() {
 
         setSaving(true);
         try {
+            const trimmedId = newId.trim();
+            const trimmedSecret = newSecret.trim();
             const payload: any = {
                 platform: newPlatform,
                 scope: branchScope,
-                restaurantIdOnPlatform: newId,
-                webhookSecret: newSecret,
-                apiKey: newPlatform === 'LOOMIFLOW' ? newId : undefined,
-                apiSecret: newPlatform === 'LOOMIFLOW' ? newSecret : undefined,
+                restaurantIdOnPlatform: trimmedId,
+                webhookSecret: trimmedSecret,
+                apiKey: newPlatform === 'LOOMIFLOW' ? trimmedId : undefined,
+                apiSecret: newPlatform === 'LOOMIFLOW' ? trimmedSecret : undefined,
                 autoAccept: true,
                 prepTimeMinutes: 30,
             };
@@ -101,18 +111,101 @@ export default function IntegrationsSettings() {
                 payload.branchIds = selectedBranches;
             }
 
-            await api.post(`/integrations`, payload);
+            const res = await api.post(`/integrations`, payload);
             fetchIntegrations();
             setNewId('');
             setNewSecret('');
             setSelectedBranch('');
             setSelectedBranches([]);
-            alert(`Successfully connected ${newPlatform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : newPlatform}`);
+            const platformLabel = newPlatform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : newPlatform;
+            if (res.data?.message) {
+                alert(res.data.message);
+            } else if (res.data?.updated) {
+                alert(`Successfully updated ${platformLabel} credentials`);
+            } else {
+                alert(`Successfully connected ${platformLabel}`);
+            }
         } catch (err: any) {
             console.error(err);
             alert(err?.response?.data?.error || 'Failed to configure integration');
         } finally {
             setSaving(false);
+        }
+    };
+
+    const startEditCredentials = (intg: IntegrationSetting) => {
+        if (editingId === intg._id) {
+            setEditingId(null);
+            return;
+        }
+        setEditingId(intg._id || null);
+        setEditKey(intg.restaurantIdOnPlatform || '');
+        setEditSecret('');
+        setEditActivate(true);
+    };
+
+    const handleUpdateCredentials = async (e: React.FormEvent, intg: IntegrationSetting) => {
+        e.preventDefault();
+        if (!intg._id) return;
+
+        const trimmedKey = editKey.trim();
+        const trimmedSecret = editSecret.trim();
+        if (!trimmedKey) {
+            alert(intg.platform === 'LOOMIFLOW' ? 'API Key is required.' : 'Restaurant ID is required.');
+            return;
+        }
+
+        setEditSaving(true);
+        try {
+            const payload: Record<string, any> = {
+                restaurantIdOnPlatform: trimmedKey,
+            };
+            if (intg.platform === 'LOOMIFLOW') {
+                payload.apiKey = trimmedKey;
+                if (trimmedSecret) {
+                    payload.apiSecret = trimmedSecret;
+                    payload.webhookSecret = trimmedSecret;
+                }
+            } else if (trimmedSecret) {
+                payload.webhookSecret = trimmedSecret;
+            }
+            if (editActivate) {
+                payload.status = 'ACTIVE';
+            }
+
+            await api.put(`/integrations/${intg._id}`, payload);
+            setEditingId(null);
+            setEditKey('');
+            setEditSecret('');
+            await fetchIntegrations();
+            alert(`Successfully updated ${intg.platform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : intg.platform} credentials`);
+        } catch (err: any) {
+            console.error(err);
+            alert(err?.response?.data?.error || 'Failed to update credentials');
+        } finally {
+            setEditSaving(false);
+        }
+    };
+
+    const handleDelete = async (intg: IntegrationSetting) => {
+        if (!intg._id) return;
+        const name = intg.platform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : intg.platform;
+        if (!window.confirm(`Remove ${name} integration (${getBranchLabel(intg)})?`)) {
+            return;
+        }
+
+        setDeletingId(intg._id);
+        try {
+            await api.delete(`/integrations/${intg._id}`);
+            if (editingId === intg._id) {
+                setEditingId(null);
+            }
+            await fetchIntegrations();
+        } catch (err: any) {
+            console.error(err);
+            alert(err?.response?.data?.error || 'Failed to remove integration');
+        } finally {
+            setDeletingId(null);
         }
     };
 
@@ -158,6 +251,20 @@ export default function IntegrationsSettings() {
         if (!intg.branchId) return 'bg-blue-50 text-blue-700 border-blue-200';
         return 'bg-purple-50 text-purple-700 border-purple-200';
     };
+
+    const matchingExistingCount = (() => {
+        if (branchScope === 'all') {
+            return integrations.filter(i => i.platform === newPlatform && !i.branchId).length;
+        }
+        if (branchScope === 'specific') {
+            return selectedBranch
+                ? integrations.filter(i => i.platform === newPlatform && i.branchId?._id === selectedBranch).length
+                : 0;
+        }
+        return selectedBranches.filter(bid =>
+            integrations.some(i => i.platform === newPlatform && i.branchId?._id === bid)
+        ).length;
+    })();
 
     if (loading && integrations.length === 0) return <div className="p-8 flex justify-center text-gray-500">Loading settings...</div>;
 
@@ -315,12 +422,19 @@ export default function IntegrationsSettings() {
                             />
                         </div>
 
+                        {matchingExistingCount > 0 && (
+                            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                                An integration for <strong>{newPlatform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : newPlatform}</strong> already exists for{' '}
+                                {branchScope === 'all' ? 'All Branches' : `${matchingExistingCount} selected branch(es)`}. Submitting will replace its credentials and activate it.
+                            </div>
+                        )}
+
                         <button
                             type="submit"
                             disabled={saving}
                             className="w-full bg-maroon text-white font-bold py-3 rounded-lg hover:bg-opacity-90 transition mt-2 disabled:opacity-50"
                         >
-                            {saving ? 'Connecting...' : 'CONNECT PLATFORM'}
+                            {saving ? 'Saving...' : matchingExistingCount > 0 ? 'UPDATE CREDENTIALS' : 'CONNECT PLATFORM'}
                         </button>
                     </form>
                 </div>
@@ -356,7 +470,7 @@ export default function IntegrationsSettings() {
                                         </div>
                                     </div>
                                     
-                                    <div className="flex items-center gap-3 border-t pt-4 mt-2">
+                                    <div className="flex flex-wrap items-center gap-2 border-t pt-4 mt-2">
                                         <button onClick={() => togglePause(intg._id!, intg.status)} className="flex items-center gap-1.5 text-sm font-semibold border px-3 py-1.5 rounded-lg text-gray-700 hover:bg-gray-50 transition">
                                             {intg.status === 'PAUSED' ? <Play size={14}/> : <Pause size={14}/>}
                                             {intg.status === 'PAUSED' ? 'Resume' : 'Pause'}
@@ -380,7 +494,81 @@ export default function IntegrationsSettings() {
                                                 Configure Templates
                                             </button>
                                         )}
+
+                                        <button
+                                            type="button"
+                                            onClick={() => startEditCredentials(intg)}
+                                            className={`flex items-center gap-1.5 text-sm font-semibold border px-3 py-1.5 rounded-lg transition ${editingId === intg._id ? 'bg-gray-900 text-white border-gray-900' : 'text-gray-700 hover:bg-gray-50'}`}
+                                        >
+                                            {editingId === intg._id ? <X size={14} /> : <Key size={14} />}
+                                            {editingId === intg._id ? 'Cancel' : 'Edit Keys'}
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDelete(intg)}
+                                            disabled={deletingId === intg._id}
+                                            title="Remove integration"
+                                            className="ml-auto flex items-center gap-1 text-sm font-semibold border border-red-200 text-red-600 px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition disabled:opacity-50"
+                                        >
+                                            <Trash2 size={14} />
+                                        </button>
                                     </div>
+
+                                    {editingId === intg._id && (
+                                        <form onSubmit={(e) => handleUpdateCredentials(e, intg)} className="mt-4 pt-4 border-t border-dashed space-y-3 bg-gray-50 p-4 rounded-lg">
+                                            <div>
+                                                <label className="block text-xs font-semibold mb-1 text-gray-700">
+                                                    {intg.platform === 'LOOMIFLOW' ? 'New API Key' : 'Restaurant ID on Platform'}
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={editKey}
+                                                    onChange={(e) => setEditKey(e.target.value)}
+                                                    className="w-full p-2 text-sm bg-white border rounded-lg focus:ring-saffron"
+                                                    placeholder={intg.platform === 'LOOMIFLOW' ? 'Enter LoomiFlow API Key' : 'Enter Restaurant ID'}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold mb-1 text-gray-700">
+                                                    {intg.platform === 'LOOMIFLOW' ? 'New API Secret' : 'Webhook Secret / API Key'}
+                                                </label>
+                                                <input
+                                                    type="password"
+                                                    value={editSecret}
+                                                    onChange={(e) => setEditSecret(e.target.value)}
+                                                    className="w-full p-2 text-sm bg-white border rounded-lg focus:ring-saffron"
+                                                    placeholder="Paste new secret (leave blank to keep existing)"
+                                                />
+                                            </div>
+                                            <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={editActivate}
+                                                    onChange={(e) => setEditActivate(e.target.checked)}
+                                                    className="accent-maroon rounded"
+                                                />
+                                                Activate integration after saving
+                                            </label>
+                                            <div className="flex justify-end gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditingId(null)}
+                                                    className="px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-200 rounded-lg transition"
+                                                >
+                                                    Cancel
+                                                </button>
+                                                <button
+                                                    type="submit"
+                                                    disabled={editSaving}
+                                                    className="px-4 py-1.5 text-xs font-bold text-white bg-maroon hover:bg-opacity-90 rounded-lg transition disabled:opacity-50"
+                                                >
+                                                    {editSaving ? 'Saving...' : 'Save Credentials'}
+                                                </button>
+                                            </div>
+                                        </form>
+                                    )}
                                 </div>
                             ))}
                         </div>

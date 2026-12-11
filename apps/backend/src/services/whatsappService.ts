@@ -58,9 +58,14 @@ function isCircuitOpen(): boolean {
     return true;
 }
 
-function recordSuccess(): void {
+export function resetLoomiFlowCircuitBreaker(): void {
     circuitBreaker.consecutiveFailures = 0;
+    circuitBreaker.lastFailureTime = 0;
     circuitBreaker.isOpen = false;
+}
+
+function recordSuccess(): void {
+    resetLoomiFlowCircuitBreaker();
 }
 
 function recordFailure(): void {
@@ -159,10 +164,10 @@ async function callLoomiFlow(
             if (!response.ok) {
                 const errorBody = await response.text().catch(() => 'Unable to read error body');
 
-                // Don't retry on client errors (4xx) — these won't fix themselves
+                // Don't retry on client errors (4xx) — these won't fix themselves.
+                // Do not trip the global circuit breaker on 4xx (e.g. expired tenant keys).
                 if (response.status >= 400 && response.status < 500) {
                     logger.error(`[WhatsApp] LoomiFlow client error ${response.status}: ${errorBody}`);
-                    recordFailure();
                     return { success: false, error: `LoomiFlow API error: ${response.status}` };
                 }
 
@@ -298,6 +303,35 @@ export const sendStaffInviteWA = async (phone: string, restaurantName: string, i
     return sendWhatsAppNotification(phone, msg, `staff-invite-${phone}`);
 };
 
+async function findActiveLoomiFlowIntegration(restaurantId: string, branchId?: string) {
+    if (branchId) {
+        const branchIntegration = await Integration.findOne({
+            restaurantId,
+            branchId,
+            platform: 'LOOMIFLOW',
+            status: 'ACTIVE'
+        });
+        if (branchIntegration) return branchIntegration;
+    }
+
+    // Fallback: use restaurant-wide integration (branchId: null), never another branch's keys
+    const restaurantIntegration = await Integration.findOne({
+        restaurantId,
+        branchId: null,
+        platform: 'LOOMIFLOW',
+        status: 'ACTIVE'
+    });
+    if (restaurantIntegration || branchId) {
+        return restaurantIntegration;
+    }
+
+    return Integration.findOne({
+        restaurantId,
+        platform: 'LOOMIFLOW',
+        status: 'ACTIVE'
+    }).sort({ updatedAt: -1 });
+}
+
 export const sendInvoiceWA = async (
     phone: string,
     invoiceUrl: string,
@@ -309,21 +343,7 @@ export const sendInvoiceWA = async (
 
     if (context?.restaurantId) {
         try {
-            let integration = await Integration.findOne({
-                restaurantId: context.restaurantId,
-                branchId: context.branchId,
-                platform: 'LOOMIFLOW',
-                status: 'ACTIVE'
-            });
-
-            // Fallback: if no branch-specific integration, try restaurant-level
-            if (!integration) {
-                integration = await Integration.findOne({
-                    restaurantId: context.restaurantId,
-                    platform: 'LOOMIFLOW',
-                    status: 'ACTIVE'
-                });
-            }
+            const integration = await findActiveLoomiFlowIntegration(context.restaurantId, context.branchId);
 
             if (integration) {
                 apiKey = integration.apiKey;
@@ -413,21 +433,7 @@ export const sendBookingWA = async (
     context: { restaurantId: string, branchId: string, customerName?: string, bookingDate?: Date, bookingTime?: string, guests?: number, tableNumber?: string, restaurantName?: string, bookingStatus?: string }
 ) => {
     try {
-        let integration = await Integration.findOne({
-            restaurantId: context.restaurantId,
-            branchId: context.branchId,
-            platform: 'LOOMIFLOW',
-            status: 'ACTIVE'
-        });
-
-        // Fallback: if no branch-specific integration, try restaurant-level
-        if (!integration) {
-            integration = await Integration.findOne({
-                restaurantId: context.restaurantId,
-                platform: 'LOOMIFLOW',
-                status: 'ACTIVE'
-            });
-        }
+        const integration = await findActiveLoomiFlowIntegration(context.restaurantId, context.branchId);
 
         if (integration && integration.whatsappConfig?.bookingTemplateName) {
             const config = integration.whatsappConfig;

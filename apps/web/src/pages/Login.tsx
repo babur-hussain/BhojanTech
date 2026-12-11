@@ -1,10 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { signInWithPopup, RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, googleProvider } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { Utensils } from 'lucide-react';
-import { OTPInput } from '../components/OTPInput';
+import { OTPInput, OTPDeckStatus } from '../components/OTPInput';
 
 export default function Login() {
   const { login } = useAuth();
@@ -17,8 +17,19 @@ export default function Login() {
   const [password, setPassword] = useState('');
   
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
+  const [otpStatus, setOtpStatus] = useState<OTPDeckStatus>('idle');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendLoading, setResendLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!confirmationResult || resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [confirmationResult, resendCooldown]);
 
   // Stable refs — survive re-renders, never touch React-owned DOM
   const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
@@ -71,47 +82,107 @@ export default function Login() {
     }
   };
 
+  const mapSendOtpError = (error: any): string => {
+    const errorCode = error?.code || '';
+    switch (errorCode) {
+      case 'auth/invalid-phone-number':
+        return 'Invalid phone number. Please check and try again.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please wait a few minutes before trying again.';
+      case 'auth/invalid-app-credential':
+        return 'Authentication configuration error. Please contact support.';
+      case 'auth/captcha-check-failed':
+        return 'reCAPTCHA verification failed. Please try again.';
+      case 'auth/quota-exceeded':
+        return 'SMS quota exceeded. Please try again later.';
+      case 'auth/missing-phone-number':
+        return 'Please enter a valid phone number.';
+      case 'auth/operation-not-allowed':
+        return 'Phone authentication is not enabled. Please contact support.';
+      default:
+        return 'Failed to send OTP. Please try again.';
+    }
+  };
+
+  const requestPhoneOtp = async () => {
+    const verifier = await getVerifier();
+    const formattedPhone = phone.startsWith('+91') ? phone : `+91${phone}`;
+    const result = await signInWithPhoneNumber(auth, formattedPhone, verifier);
+    setConfirmationResult(result);
+    setResendCooldown(30);
+  };
+
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
     try {
-      const verifier = await getVerifier();
-      const formattedPhone = phone.startsWith('+91') ? phone : `+91${phone}`;
-      const result = await signInWithPhoneNumber(auth, formattedPhone, verifier);
-      setConfirmationResult(result);
+      await requestPhoneOtp();
     } catch (error: any) {
       console.error('Send OTP error', error);
+      setError(mapSendOtpError(error));
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      // Map Firebase error codes to user-friendly messages
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || resendLoading || otpStatus !== 'idle') return;
+    setError('');
+    setResendLoading(true);
+
+    try {
+      setOtp('');
+      await requestPhoneOtp();
+    } catch (error: any) {
+      console.error('Resend OTP error', error);
+      setError(mapSendOtpError(error));
+    } finally {
+      setResendLoading(false);
+    }
+  };
+
+  const verifyOtpCode = async (codeToVerify: string) => {
+    if (!confirmationResult || otpStatus !== 'idle') return;
+    if (codeToVerify.length !== 6) {
+      setError('Please enter a complete 6-digit OTP');
+      return;
+    }
+
+    setError('');
+    setLoading(true);
+    setOtpStatus('verifying');
+
+    try {
+      const [result] = await Promise.all([
+        confirmationResult.confirm(codeToVerify),
+        new Promise((resolve) => window.setTimeout(resolve, 680)),
+      ]);
+      const token = await result.user.getIdToken();
+      await login(token);
+      setOtpStatus('success');
+      await new Promise((resolve) => window.setTimeout(resolve, 480));
+      navigate('/');
+    } catch (error: any) {
+      console.error('Verify OTP error', error);
+      setOtpStatus('error');
       const errorCode = error.code || '';
-      switch (errorCode) {
-        case 'auth/invalid-phone-number':
-          setError('Invalid phone number. Please check and try again.');
-          break;
-        case 'auth/too-many-requests':
-          setError('Too many attempts. Please wait a few minutes before trying again.');
-          break;
-        case 'auth/invalid-app-credential':
-          setError('Authentication configuration error. Please contact support.');
-          break;
-        case 'auth/captcha-check-failed':
-          setError('reCAPTCHA verification failed. Please try again.');
-          break;
-        case 'auth/quota-exceeded':
-          setError('SMS quota exceeded. Please try again later.');
-          break;
-        case 'auth/missing-phone-number':
-          setError('Please enter a valid phone number.');
-          break;
-        case 'auth/operation-not-allowed':
-          setError('Phone authentication is not enabled. Please contact support.');
-          break;
-        default:
-          setError('Failed to send OTP. Please try again.');
-          break;
+      if (errorCode === 'auth/invalid-verification-code') {
+        setError('Invalid OTP. Please check and try again.');
+      } else if (errorCode === 'auth/code-expired') {
+        setError('OTP has expired. Please request a new one.');
+      } else {
+        setError('Verification failed. Please try again.');
       }
+
+      window.setTimeout(() => {
+        setOtpStatus('idle');
+        if (errorCode === 'auth/code-expired') {
+          setConfirmationResult(null);
+          setOtp('');
+        }
+      }, 620);
     } finally {
       setLoading(false);
     }
@@ -119,34 +190,7 @@ export default function Login() {
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!confirmationResult) return;
-    if (otp.length !== 6) {
-      setError('Please enter a complete 6-digit OTP');
-      return;
-    }
-
-    setError('');
-    setLoading(true);
-    try {
-      const result = await confirmationResult.confirm(otp);
-      const token = await result.user.getIdToken();
-      await login(token);
-      navigate('/');
-    } catch (error: any) {
-      console.error('Verify OTP error', error);
-      const errorCode = error.code || '';
-      if (errorCode === 'auth/invalid-verification-code') {
-        setError('Invalid OTP. Please check and try again.');
-      } else if (errorCode === 'auth/code-expired') {
-        setError('OTP has expired. Please request a new one.');
-        setConfirmationResult(null);
-        setOtp('');
-      } else {
-        setError('Verification failed. Please try again.');
-      }
-    } finally {
-      setLoading(false);
-    }
+    await verifyOtpCode(otp);
   };
 
   const handleEmailSignIn = async (e: React.FormEvent) => {
@@ -249,33 +293,76 @@ export default function Login() {
                 </div>
               </form>
             ) : (
-              <form className="space-y-6" onSubmit={handleVerifyOtp}>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 text-center mb-4">
-                    Enter 6-digit OTP sent to +91 {phone}
-                  </label>
-                  <div className="mt-1 flex justify-center">
-                    <OTPInput value={otp} onChange={setOtp} length={6} />
-                  </div>
+              <form className="space-y-5" onSubmit={handleVerifyOtp}>
+                <div className="text-center space-y-1">
+                  <h3 className="text-lg font-bold text-maroon">
+                    {otpStatus === 'verifying'
+                      ? 'Checking your code'
+                      : otpStatus === 'success'
+                      ? 'Code verified'
+                      : otpStatus === 'error'
+                      ? 'Incorrect code'
+                      : 'Enter your code'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-gray-600">
+                    {otpStatus === 'verifying'
+                      ? 'One moment — we’re confirming it'
+                      : otpStatus === 'success'
+                      ? 'Signing you in to your dashboard...'
+                      : `We texted a 6-digit code to +91 ${phone}`}
+                  </p>
                 </div>
+
+                <div className="py-2 flex justify-center">
+                  <OTPInput
+                    value={otp}
+                    onChange={setOtp}
+                    length={6}
+                    status={otpStatus}
+                    onComplete={verifyOtpCode}
+                  />
+                </div>
+
                 <div>
                   <button
                     type="submit"
-                    disabled={otp.length !== 6 || loading}
-                    className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-maroon hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={otp.length !== 6 || loading || otpStatus !== 'idle'}
+                    className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-maroon hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
-                    {loading ? 'Verifying...' : 'Verify & Login'}
+                    {otpStatus === 'verifying'
+                      ? 'Checking code...'
+                      : otpStatus === 'success'
+                      ? 'Verified!'
+                      : 'Verify & Login'}
                   </button>
                 </div>
-                <div className="text-center mt-2">
+
+                <div className="flex flex-col items-center gap-2 pt-1 text-sm">
+                  <div className="text-gray-500">
+                    Didn&apos;t get a code?{' '}
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={resendCooldown > 0 || resendLoading || otpStatus !== 'idle'}
+                      className="font-semibold text-maroon hover:text-saffron disabled:text-gray-400 disabled:cursor-not-allowed transition-colors"
+                    >
+                      {resendLoading
+                        ? 'Sending...'
+                        : resendCooldown > 0
+                        ? `Resend in ${resendCooldown}s`
+                        : 'Resend'}
+                    </button>
+                  </div>
                   <button
                     type="button"
+                    disabled={otpStatus === 'verifying' || otpStatus === 'success'}
                     onClick={() => {
                       setConfirmationResult(null);
                       setOtp('');
+                      setOtpStatus('idle');
                       setError('');
                     }}
-                    className="text-sm text-maroon hover:text-saffron font-medium"
+                    className="text-xs text-gray-500 hover:text-maroon font-medium transition-colors disabled:opacity-50"
                   >
                     Change Phone Number
                   </button>

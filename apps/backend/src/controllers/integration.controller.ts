@@ -8,7 +8,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import mongoose from 'mongoose';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { menuSyncQueue } from '../workers/menuSync.worker';
-import { fetchLoomiFlowTemplates } from '../services/whatsappService';
+import { fetchLoomiFlowTemplates, resetLoomiFlowCircuitBreaker } from '../services/whatsappService';
 
 export const handleZomatoWebhook = async (req: Request, res: Response): Promise<any> => {
     try {
@@ -295,18 +295,70 @@ export const syncMenu = async (req: AuthRequest, res: Response): Promise<any> =>
     }
 };
 
+const trimIfString = (val: unknown): string | undefined =>
+    typeof val === 'string' ? val.trim() : undefined;
+
+const sanitizeIntegration = (integration: any) => {
+    if (!integration) return integration;
+    const obj = typeof integration.toObject === 'function' ? integration.toObject() : { ...integration };
+    delete obj.webhookSecret;
+    delete obj.apiSecret;
+    return obj;
+};
+
+const upsertScopedIntegration = async (
+    restaurantId: string,
+    branchId: string | null,
+    platform: string,
+    baseData: Record<string, any>
+) => {
+    const existing = await Integration.findOne({ restaurantId, branchId, platform });
+    if (existing) {
+        const updateFields: Record<string, any> = {
+            status: 'ACTIVE',
+            autoAccept: baseData.autoAccept,
+            prepTimeMinutes: baseData.prepTimeMinutes,
+        };
+        if (baseData.restaurantIdOnPlatform) updateFields.restaurantIdOnPlatform = baseData.restaurantIdOnPlatform;
+        if (baseData.storeId) updateFields.storeId = baseData.storeId;
+        if (baseData.apiKey) updateFields.apiKey = baseData.apiKey;
+        if (baseData.apiSecret) updateFields.apiSecret = baseData.apiSecret;
+        if (baseData.webhookSecret) updateFields.webhookSecret = baseData.webhookSecret;
+        if (baseData.whatsappConfig !== undefined) updateFields.whatsappConfig = baseData.whatsappConfig;
+
+        const updated = await Integration.findByIdAndUpdate(
+            existing._id,
+            { $set: updateFields },
+            { new: true }
+        );
+        return { integration: sanitizeIntegration(updated), updated: true };
+    }
+
+    const created = await Integration.create({ ...baseData, branchId });
+    return { integration: sanitizeIntegration(created), updated: false };
+};
+
 export const createIntegration = async (req: AuthRequest, res: Response): Promise<any> => {
     try {
         const { platform, branchId, branchIds, scope, apiKey, apiSecret, webhookSecret, restaurantIdOnPlatform, storeId, isActive, whatsappConfig, autoAccept, prepTimeMinutes } = req.body;
         const restaurantId = req.user!.restaurantId;
+        if (!restaurantId) {
+            return res.status(400).json({ error: 'Restaurant context is required' });
+        }
+
+        const trimmedApiKey = trimIfString(apiKey);
+        const trimmedApiSecret = trimIfString(apiSecret);
+        const trimmedWebhookSecret = trimIfString(webhookSecret);
+        const trimmedRestId = trimIfString(restaurantIdOnPlatform);
+        const trimmedStoreId = trimIfString(storeId);
 
         const baseData = {
             platform,
-            apiKey,
-            apiSecret,
-            webhookSecret,
-            restaurantIdOnPlatform: restaurantIdOnPlatform || storeId,
-            storeId,
+            apiKey: trimmedApiKey,
+            apiSecret: trimmedApiSecret,
+            webhookSecret: trimmedWebhookSecret,
+            restaurantIdOnPlatform: trimmedRestId || trimmedStoreId || trimmedApiKey,
+            storeId: trimmedStoreId,
             whatsappConfig,
             autoAccept: autoAccept ?? true,
             prepTimeMinutes: prepTimeMinutes ?? 30,
@@ -315,30 +367,36 @@ export const createIntegration = async (req: AuthRequest, res: Response): Promis
             restaurantId,
         };
 
-        // Scope: 'all' — restaurant-wide integration (branchId = null)
-        if (scope === 'all') {
-            const existing = await Integration.findOne({ restaurantId, branchId: null, platform });
-            if (existing) {
-                return res.status(409).json({ error: `A restaurant-wide ${platform} integration already exists` });
-            }
-            const integration = await Integration.create({ ...baseData, branchId: null });
-            return res.status(201).json(integration);
+        if (platform === 'LOOMIFLOW') {
+            resetLoomiFlowCircuitBreaker();
         }
 
-        // Scope: 'multiple' — create one per selected branch
+        // Scope: 'all' — restaurant-wide integration (branchId = null)
+        if (scope === 'all') {
+            const result = await upsertScopedIntegration(restaurantId, null, platform, baseData);
+            return res.status(result.updated ? 200 : 201).json({
+                ...result.integration,
+                updated: result.updated,
+            });
+        }
+
+        // Scope: 'multiple' — create or update one per selected branch
         if (scope === 'multiple' && Array.isArray(branchIds) && branchIds.length > 0) {
             const created = [];
-            const skipped = [];
+            const updated = [];
             for (const bid of branchIds) {
-                const existing = await Integration.findOne({ restaurantId, branchId: bid, platform });
-                if (existing) {
-                    skipped.push(bid);
-                    continue;
+                const result = await upsertScopedIntegration(restaurantId, bid, platform, baseData);
+                if (result.updated) {
+                    updated.push(result.integration);
+                } else {
+                    created.push(result.integration);
                 }
-                const integration = await Integration.create({ ...baseData, branchId: bid });
-                created.push(integration);
             }
-            return res.status(201).json({ created, skipped, message: `Created ${created.length} integration(s)${skipped.length ? `, ${skipped.length} already existed` : ''}` });
+            return res.status(created.length > 0 ? 201 : 200).json({
+                created,
+                updated,
+                message: `Connected ${created.length} branch(es)${updated.length ? `, updated ${updated.length} existing` : ''}`
+            });
         }
 
         // Scope: 'specific' (default) — single branch
@@ -346,12 +404,11 @@ export const createIntegration = async (req: AuthRequest, res: Response): Promis
         if (!targetBranchId) {
             return res.status(400).json({ error: 'branchId is required for specific scope' });
         }
-        const existing = await Integration.findOne({ restaurantId, branchId: targetBranchId, platform });
-        if (existing) {
-            return res.status(409).json({ error: `${platform} integration already exists for this branch` });
-        }
-        const integration = await Integration.create({ ...baseData, branchId: targetBranchId });
-        return res.status(201).json(integration);
+        const result = await upsertScopedIntegration(restaurantId, targetBranchId, platform, baseData);
+        return res.status(result.updated ? 200 : 201).json({
+            ...result.integration,
+            updated: result.updated,
+        });
     } catch (error) {
         console.error('createIntegration error:', error);
         return res.status(500).json({ error: 'Server error' });
@@ -360,23 +417,60 @@ export const createIntegration = async (req: AuthRequest, res: Response): Promis
 
 export const updateIntegration = async (req: AuthRequest, res: Response): Promise<any> => {
     try {
-        const { apiKey, apiSecret, webhookSecret, storeId, isActive, whatsappConfig } = req.body;
+        const { apiKey, apiSecret, webhookSecret, restaurantIdOnPlatform, storeId, status, autoAccept, prepTimeMinutes, isActive, whatsappConfig } = req.body;
         const updateData: any = {};
-        if (apiKey !== undefined) updateData.apiKey = apiKey;
-        if (apiSecret !== undefined) updateData.apiSecret = apiSecret;
-        if (webhookSecret !== undefined) updateData.webhookSecret = webhookSecret;
-        if (storeId !== undefined) updateData.storeId = storeId;
+
+        const trimmedApiKey = trimIfString(apiKey);
+        const trimmedApiSecret = trimIfString(apiSecret);
+        const trimmedWebhookSecret = trimIfString(webhookSecret);
+        const trimmedRestId = trimIfString(restaurantIdOnPlatform);
+        const trimmedStoreId = trimIfString(storeId);
+
+        if (trimmedApiKey) updateData.apiKey = trimmedApiKey;
+        if (trimmedApiSecret) updateData.apiSecret = trimmedApiSecret;
+        if (trimmedWebhookSecret) updateData.webhookSecret = trimmedWebhookSecret;
+        if (trimmedRestId) updateData.restaurantIdOnPlatform = trimmedRestId;
+        else if (trimmedApiKey) updateData.restaurantIdOnPlatform = trimmedApiKey;
+        if (trimmedStoreId !== undefined) updateData.storeId = trimmedStoreId;
+        if (status !== undefined && ['ACTIVE', 'PAUSED', 'ERROR'].includes(status)) updateData.status = status;
+        if (autoAccept !== undefined) updateData.autoAccept = autoAccept;
+        if (prepTimeMinutes !== undefined) updateData.prepTimeMinutes = prepTimeMinutes;
         if (isActive !== undefined) updateData.isActive = isActive;
         if (whatsappConfig !== undefined) updateData.whatsappConfig = whatsappConfig;
 
         const integration = await Integration.findOneAndUpdate(
             { _id: req.params.id, restaurantId: req.user!.restaurantId },
-            updateData,
+            { $set: updateData },
             { new: true }
-        );
+        ).select('-webhookSecret -apiSecret').populate('branchId', 'name');
+
         if (!integration) return res.status(404).json({ error: 'Not found' });
+
+        if (integration.platform === 'LOOMIFLOW' && (trimmedApiKey || trimmedApiSecret)) {
+            resetLoomiFlowCircuitBreaker();
+        }
+
         return res.json(integration);
     } catch (error) {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const deleteIntegration = async (req: AuthRequest, res: Response): Promise<any> => {
+    try {
+        const integration = await Integration.findOneAndDelete({
+            _id: req.params.id,
+            restaurantId: req.user!.restaurantId
+        });
+        if (!integration) {
+            return res.status(404).json({ error: 'Integration not found' });
+        }
+        if (integration.platform === 'LOOMIFLOW') {
+            resetLoomiFlowCircuitBreaker();
+        }
+        return res.json({ message: 'Integration removed successfully' });
+    } catch (error) {
+        console.error('deleteIntegration error:', error);
         return res.status(500).json({ error: 'Server error' });
     }
 };
@@ -475,6 +569,9 @@ export const getWhatsappTemplates = async (req: AuthRequest, res: Response): Pro
         }
         
         const templates = await fetchLoomiFlowTemplates(apiKey, apiSecret);
+        if (!templates || templates.success === false) {
+            return res.status(400).json({ error: templates?.error || 'Failed to fetch LoomiFlow templates' });
+        }
         return res.json(templates);
     } catch (error: any) {
         console.error('getWhatsappTemplates error:', error);

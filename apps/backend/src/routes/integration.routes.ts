@@ -1,5 +1,5 @@
 import express from 'express';
-import { handleZomatoWebhook, handleSwiggyWebhook, handleOndcWebhook, getIntegrations, createIntegration, updateIntegration, toggleIntegrationStatus, getReconciliationReport, syncMenu, getWhatsappTemplates } from '../controllers/integration.controller';
+import { handleZomatoWebhook, handleSwiggyWebhook, handleOndcWebhook, getIntegrations, createIntegration, updateIntegration, deleteIntegration, toggleIntegrationStatus, getReconciliationReport, syncMenu, getWhatsappTemplates } from '../controllers/integration.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 
 const router: express.Router = express.Router();
@@ -14,6 +14,7 @@ router.get('/reconciliation', getReconciliationReport);
 router.get('/', getIntegrations);
 router.post('/', createIntegration);
 router.put('/:id', updateIntegration);
+router.delete('/:id', deleteIntegration);
 router.post('/:id/pause', toggleIntegrationStatus);
 router.post('/:id/sync-menu', syncMenu);
 router.get('/:id/whatsapp-templates', getWhatsappTemplates);
