@@ -228,7 +228,7 @@ export interface Order {
   paymentMode?: string;
   paymentStatus?: 'PENDING' | 'PAID' | 'FAILED';
   items: OrderItem[];
-  status: 'OPEN' | 'BILLED' | 'PAID' | 'CANCELLED';
+  status: 'OPEN' | 'BILLED' | 'PAID' | 'COMPLETED' | 'CANCELLED';
   totalAmountINR: number;
   deliveryPlatform?: IntegrationPlatform;
   externalOrderId?: string;

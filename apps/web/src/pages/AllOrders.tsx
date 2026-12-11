@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Filter, ChevronLeft, ChevronRight, RefreshCw, Loader2,
-  UtensilsCrossed, Globe, ShoppingBag, CheckCircle2, Clock, Receipt, XCircle, ChevronDown, ChevronUp, ExternalLink, Printer
+  UtensilsCrossed, Globe, ShoppingBag, CheckCircle2, Clock, Receipt, XCircle, ChevronDown, ChevronUp, ExternalLink, Printer, MessageCircle
 } from 'lucide-react';
 import { api } from '../utils/api';
 
@@ -13,10 +13,11 @@ import { UserRole } from '@restaurant/types';
 import { useBranchStore } from '../store/branchStore';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  OPEN:   { label: 'Open',   color: 'bg-green-100 text-green-700 border-green-200',   icon: <Clock size={11} /> },
-  BILLED: { label: 'Billed', color: 'bg-yellow-100 text-yellow-700 border-yellow-200', icon: <Receipt size={11} /> },
-  PAID:   { label: 'Paid',   color: 'bg-blue-100 text-blue-700 border-blue-200',       icon: <CheckCircle2 size={11} /> },
-  CANCELLED: { label: 'Cancelled', color: 'bg-red-100 text-red-600 border-red-200',   icon: <XCircle size={11} /> },
+  OPEN:      { label: 'Open',      color: 'bg-green-100 text-green-700 border-green-200',     icon: <Clock size={11} /> },
+  BILLED:    { label: 'Billed',    color: 'bg-yellow-100 text-yellow-700 border-yellow-200', icon: <Receipt size={11} /> },
+  PAID:      { label: 'Paid',      color: 'bg-blue-100 text-blue-700 border-blue-200',       icon: <CheckCircle2 size={11} /> },
+  COMPLETED: { label: 'Completed', color: 'bg-emerald-100 text-emerald-700 border-emerald-200', icon: <CheckCircle2 size={11} /> },
+  CANCELLED: { label: 'Cancelled', color: 'bg-red-100 text-red-600 border-red-200',         icon: <XCircle size={11} /> },
 };
 
 const PAGE_LIMIT = 20;
@@ -30,6 +31,7 @@ export default function AllOrders() {
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [printingId, setPrintingId] = useState<string | null>(null);
+  const [sendingWaId, setSendingWaId] = useState<string | null>(null);
   const [restaurant, setRestaurant] = useState<any>(null);
   const receiptRef = useRef<HTMLDivElement>(null);
   const [printPreview, setPrintPreview] = useState<any>(null);
@@ -151,13 +153,15 @@ export default function AllOrders() {
       if (!p) return;
       targetPhone = p;
     }
-    
+
     try {
-      
+      setSendingWaId(orderId);
       await api.post(`/billing/whatsapp/${orderId}`, { customerPhone: targetPhone });
       alert('WhatsApp Receipt Sent Successfully!');
     } catch (err: any) {
       alert(err.response?.data?.error || 'Failed to send WhatsApp');
+    } finally {
+      setSendingWaId(null);
     }
   };
 
@@ -180,7 +184,7 @@ export default function AllOrders() {
     return date.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
-  const totalRevenue = orders.filter(o => o.status === 'PAID').reduce((s, o) => s + (o.totalAmountINR || 0), 0);
+  const totalRevenue = orders.filter(o => o.status === 'PAID' || o.status === 'COMPLETED').reduce((s, o) => s + (o.totalAmountINR || 0), 0);
   const openCount = orders.filter(o => o.status === 'OPEN').length;
   const billedCount = orders.filter(o => o.status === 'BILLED').length;
 
@@ -239,6 +243,7 @@ export default function AllOrders() {
             <option value="OPEN">Open</option>
             <option value="BILLED">Billed</option>
             <option value="PAID">Paid</option>
+            <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
         </div>
@@ -382,10 +387,14 @@ export default function AllOrders() {
                               <ExternalLink size={12} /> Bill
                             </button>
                           )}
-                          {(order.status === 'PAID' || order.status === 'BILLED') && (
-                            <button onClick={() => handleResendWhatsApp(order._id, order.customerPhone)}
-                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-green-500 text-white rounded-lg hover:bg-green-600 font-semibold transition">
-                              <i className="fa-brands fa-whatsapp"></i> WA
+                          {(order.status === 'PAID' || order.status === 'BILLED' || order.status === 'COMPLETED') && (
+                            <button
+                              onClick={() => handleResendWhatsApp(order._id, order.customerPhone)}
+                              disabled={sendingWaId === order._id}
+                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-green-500 text-white rounded-lg hover:bg-green-600 font-semibold transition disabled:opacity-50"
+                            >
+                              {sendingWaId === order._id ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
+                              WA
                             </button>
                           )}
                         </div>
