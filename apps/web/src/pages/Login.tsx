@@ -12,7 +12,6 @@ import {
   EyeOff,
   ArrowRight,
   Loader2,
-  ShieldCheck,
   Receipt,
   ChefHat,
   BarChart3,
@@ -256,7 +255,7 @@ export default function Login() {
 
       <div className="relative z-10 w-full max-w-4xl bg-white/95 backdrop-blur-sm rounded-3xl shadow-[0_20px_60px_-15px_rgba(128,0,0,0.14)] border border-brand-100 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
         {/* ── Left Brand Showcase Panel (Light Warm Cream/Saffron) ── */}
-        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between p-8 xl:p-10 bg-gradient-to-br from-[#FFF8F0] via-[#FFF1E0] to-[#FFE4C4] border-r border-brand-100 relative overflow-hidden">
+        <div className="hidden lg:flex lg:col-span-5 flex-col justify-center p-8 xl:p-10 bg-gradient-to-br from-[#FFF8F0] via-[#FFF1E0] to-[#FFE4C4] border-r border-brand-100 relative overflow-hidden">
           <div
             aria-hidden="true"
             className="absolute -bottom-16 -right-16 w-56 h-56 rounded-full bg-saffron/15 blur-2xl"
@@ -317,11 +316,6 @@ export default function Login() {
                 </div>
               </div>
             </div>
-          </div>
-
-          <div className="relative pt-6 flex items-center gap-2 text-xs text-gray-500 font-medium">
-            <ShieldCheck size={15} className="text-maroon shrink-0" />
-            <span>Protected by Firebase Auth &amp; role-based access</span>
           </div>
         </div>
 
