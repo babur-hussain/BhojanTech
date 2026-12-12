@@ -119,16 +119,14 @@ export default function DashboardLayout() {
                   ? 'QZ Tray connected (Silent ESC/POS printing active)'
                   : 'QZ Tray offline — browser print fallback active. Click to configure in Settings.'
               }
-              className={`hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${
-                qzConnected
+              className={`hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${qzConnected
                   ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
                   : 'bg-black/[0.04] text-gray-700 border-black/[0.06] hover:bg-black/[0.07]'
-              }`}
+                }`}
             >
               <span
-                className={`w-2 h-2 rounded-full ${
-                  qzConnected ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
+                className={`w-2 h-2 rounded-full ${qzConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
               />
               <Printer size={14} />
               <span>{qzConnected ? 'QZ Ready' : 'Browser Print'}</span>
@@ -139,11 +137,10 @@ export default function DashboardLayout() {
               <button
                 type="button"
                 onClick={() => setSoundPopoverOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] font-semibold transition-colors ${
-                  globalMuted
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] font-semibold transition-colors ${globalMuted
                     ? 'bg-rose-50 text-rose-600 border-rose-200/70'
                     : 'bg-black/[0.04] hover:bg-black/[0.07] text-[#1D1D1F] border-black/[0.06]'
-                }`}
+                  }`}
                 title="Sound & Alerts"
                 aria-label="Open sound controls"
               >
@@ -200,14 +197,12 @@ export default function DashboardLayout() {
         </header>
 
         <main className="flex-1 overflow-x-hidden overflow-y-auto bg-[#F5F5F7] p-4 md:p-6">
-          <div className="max-w-[1600px] mx-auto w-full">
-            <GlobalSoundPlayer />
-            <ErrorBoundary resetKey={location.pathname}>
-              <Suspense fallback={<PageLoader />}>
-                <Outlet />
-              </Suspense>
-            </ErrorBoundary>
-          </div>
+          <GlobalSoundPlayer />
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={<PageLoader />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 

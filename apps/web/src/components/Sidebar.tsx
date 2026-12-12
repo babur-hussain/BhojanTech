@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import {
@@ -12,7 +12,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { getFilteredNavCategories, findCategoryIdForPath } from '../config/navigation';
+import { getFilteredNavCategories } from '../config/navigation';
 
 interface SidebarProps {
   mobileOpen?: boolean;
@@ -21,7 +21,7 @@ interface SidebarProps {
 }
 
 const STORAGE_COLLAPSED_KEY = 'resto_sidebar_collapsed';
-const STORAGE_SECTIONS_KEY = 'resto_sidebar_sections_v2';
+const STORAGE_SECTIONS_KEY = 'resto_sidebar_sections';
 
 export default function Sidebar({
   mobileOpen = false,
@@ -29,8 +29,6 @@ export default function Sidebar({
   onOpenCommandPalette,
 }: SidebarProps) {
   const { user, logout } = useAuth();
-  const location = useLocation();
-  const navCategories = useMemo(() => getFilteredNavCategories(user), [user]);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
@@ -45,30 +43,14 @@ export default function Sidebar({
       const saved = localStorage.getItem(STORAGE_SECTIONS_KEY);
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
-    const isAccountant = user?.role === UserRole.ACCOUNTANT;
     return {
-      operations: !isAccountant,
-      catalog: false,
-      crm: false,
-      finance: isAccountant,
-      admin: false,
+      operations: true,
+      catalog: true,
+      crm: true,
+      finance: true,
+      admin: true,
     };
   });
-
-  // Auto-expand whichever section contains the current active route
-  useEffect(() => {
-    const activeCatId = findCategoryIdForPath(location.pathname, navCategories);
-    if (activeCatId) {
-      setOpenSections((prev) => {
-        if (prev[activeCatId]) return prev;
-        const next = { ...prev, [activeCatId]: true };
-        try {
-          localStorage.setItem(STORAGE_SECTIONS_KEY, JSON.stringify(next));
-        } catch { /* ignore */ }
-        return next;
-      });
-    }
-  }, [location.pathname, navCategories]);
 
   useEffect(() => {
     try {
@@ -86,6 +68,7 @@ export default function Sidebar({
     });
   };
 
+  const navCategories = getFilteredNavCategories(user);
   const canOpenSettings =
     user && ([UserRole.SUPER_OWNER, UserRole.OWNER] as UserRole[]).includes(user.role);
 
@@ -99,9 +82,8 @@ export default function Sidebar({
     const compact = !isDrawer && isCollapsed;
     return (
       <div
-        className={`flex flex-col bg-[#FBFBFD]/90 backdrop-blur-2xl border-r border-black/[0.07] h-full transition-all duration-200 select-none ${
-          compact ? 'w-[72px]' : 'w-64'
-        }`}
+        className={`flex flex-col bg-[#FBFBFD]/90 backdrop-blur-2xl border-r border-black/[0.07] h-full transition-all duration-200 select-none ${compact ? 'w-[72px]' : 'w-64'
+          }`}
       >
         {/* Top brand bar */}
         <div className="flex items-center justify-between h-16 px-3.5 border-b border-black/[0.05] shrink-0">
@@ -133,9 +115,8 @@ export default function Sidebar({
             <button
               type="button"
               onClick={() => setIsCollapsed((v) => !v)}
-              className={`p-1.5 text-gray-400 hover:text-gray-700 hover:bg-black/[0.05] rounded-lg transition-colors ${
-                compact ? 'mx-auto' : ''
-              }`}
+              className={`p-1.5 text-gray-400 hover:text-gray-700 hover:bg-black/[0.05] rounded-lg transition-colors ${compact ? 'mx-auto' : ''
+                }`}
               title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
             >
@@ -154,9 +135,8 @@ export default function Sidebar({
                 onOpenCommandPalette();
               }}
               title="Spotlight Search (Cmd+K / Ctrl+K)"
-              className={`w-full flex items-center gap-2 rounded-xl bg-black/[0.04] hover:bg-black/[0.07] text-gray-600 hover:text-[#1D1D1F] border border-black/[0.05] transition-colors px-3 py-2 text-[13px] font-semibold ${
-                compact ? 'justify-center' : 'justify-between'
-              }`}
+              className={`w-full flex items-center gap-2 rounded-xl bg-black/[0.04] hover:bg-black/[0.07] text-gray-600 hover:text-[#1D1D1F] border border-black/[0.05] transition-colors px-3 py-2 text-[13px] font-semibold ${compact ? 'justify-center' : 'justify-between'
+                }`}
             >
               <span className="flex items-center gap-2">
                 <Search size={15} className="shrink-0 text-gray-500" />
@@ -181,17 +161,10 @@ export default function Sidebar({
                   <button
                     type="button"
                     onClick={() => toggleSection(category.id)}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-gray-500 hover:text-[#1D1D1F] rounded-lg hover:bg-black/[0.03] transition-colors"
+                    className="w-full flex items-center justify-between px-2.5 py-1 text-xs font-bold uppercase tracking-[0.06em] text-gray-500 hover:text-[#1D1D1F] transition-colors"
                   >
                     <span>{category.label}</span>
-                    <span className="flex items-center gap-1.5">
-                      {!isSectionOpen && (
-                        <span className="text-[11px] font-bold text-gray-400 bg-black/[0.05] px-1.5 py-0.2 rounded-full tabular-nums">
-                          {category.items.length}
-                        </span>
-                      )}
-                      {isSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    </span>
+                    {isSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   </button>
                 ) : (
                   <div className="border-t border-black/[0.06] my-1.5" />
@@ -210,21 +183,18 @@ export default function Sidebar({
                         }}
                         title={compact ? item.name : undefined}
                         className={({ isActive }) =>
-                          `group flex items-center cursor-pointer ${
-                            compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
-                          } text-[14.5px] rounded-xl transition-all duration-150 ${
-                            isActive
-                              ? 'bg-maroon/[0.1] text-maroon font-bold'
-                              : 'text-[#2C2C2E] font-semibold hover:bg-black/[0.05] hover:text-[#1D1D1F]'
+                          `group flex items-center cursor-pointer ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+                          } text-[14.5px] rounded-xl transition-all duration-150 ${isActive
+                            ? 'bg-maroon/[0.1] text-maroon font-bold'
+                            : 'text-[#2C2C2E] font-semibold hover:bg-black/[0.05] hover:text-[#1D1D1F]'
                           }`
                         }
                       >
                         {({ isActive }) => (
                           <>
                             <item.icon
-                              className={`${compact ? '' : 'mr-2.5'} flex-shrink-0 h-[18px] w-[18px] transition-colors ${
-                                isActive ? 'text-maroon' : 'text-gray-500 group-hover:text-gray-700'
-                              }`}
+                              className={`${compact ? '' : 'mr-2.5'} flex-shrink-0 h-[18px] w-[18px] transition-colors ${isActive ? 'text-maroon' : 'text-gray-500 group-hover:text-gray-700'
+                                }`}
                               aria-hidden="true"
                             />
                             {!compact && <span className="truncate">{item.name}</span>}
@@ -266,12 +236,10 @@ export default function Sidebar({
               }}
               title={compact ? 'Global Settings' : undefined}
               className={({ isActive }) =>
-                `flex w-full items-center cursor-pointer ${
-                  compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
-                } mb-1 text-[14.5px] rounded-xl transition-colors ${
-                  isActive
-                    ? 'bg-maroon/[0.1] text-maroon font-bold'
-                    : 'text-[#2C2C2E] font-semibold hover:bg-black/[0.05] hover:text-[#1D1D1F]'
+                `flex w-full items-center cursor-pointer ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+                } mb-1 text-[14.5px] rounded-xl transition-colors ${isActive
+                  ? 'bg-maroon/[0.1] text-maroon font-bold'
+                  : 'text-[#2C2C2E] font-semibold hover:bg-black/[0.05] hover:text-[#1D1D1F]'
                 }`
               }
             >
@@ -284,9 +252,8 @@ export default function Sidebar({
             type="button"
             onClick={logout}
             title={compact ? 'Logout' : undefined}
-            className={`flex w-full items-center ${
-              compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
-            } text-[14.5px] font-semibold text-gray-600 rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-colors`}
+            className={`flex w-full items-center ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+              } text-[14.5px] font-semibold text-gray-600 rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-colors`}
           >
             <LogOut className={`${compact ? '' : 'mr-2.5'} h-[18px] w-[18px] opacity-80`} />
             {!compact && <span>Logout</span>}

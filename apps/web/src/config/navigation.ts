@@ -9,13 +9,13 @@ import {
   Users,
   UtensilsCrossed,
   Package,
-  Plug,
+  Settings,
   Receipt,
   TrendingUp,
   BarChart2,
-  BarChart3,
   Building,
   Megaphone,
+  FileText,
   PieChart,
   ShoppingBag,
   ClipboardList,
@@ -23,12 +23,6 @@ import {
   Calendar,
   MonitorPlay,
   CreditCard,
-  LayoutGrid,
-  Wallet,
-  FileCheck2,
-  Briefcase,
-  Landmark,
-  FileSpreadsheet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -79,7 +73,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'Tables',
         to: '/tables',
-        icon: LayoutGrid,
+        icon: Receipt,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER, UserRole.WAITER],
         permissions: [Permission.TABLE_MANAGE],
         keywords: 'dine-in floor qr',
@@ -163,7 +157,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'Outstanding',
         to: '/reports/outstanding',
-        icon: Wallet,
+        icon: Receipt,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.CUSTOMER_VIEW],
         keywords: 'credit ledger dues balance',
@@ -201,7 +195,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'Reports',
         to: '/reports',
-        icon: BarChart3,
+        icon: Receipt,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.REPORTS_VIEW],
         keywords: 'sales export excel',
@@ -209,7 +203,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'EOD Report',
         to: '/eod',
-        icon: FileCheck2,
+        icon: Receipt,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.EOD_REPORT_VIEW],
         keywords: 'closing day cash card upi',
@@ -217,7 +211,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'CA Dashboard',
         to: '/ca',
-        icon: Briefcase,
+        icon: LayoutDashboard,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.ACCOUNTANT],
         permissions: [Permission.REPORTS_VIEW],
         keywords: 'chartered accountant accounting',
@@ -225,7 +219,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'GST Filing',
         to: '/ca/gst',
-        icon: Landmark,
+        icon: FileText,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.ACCOUNTANT],
         permissions: [Permission.REPORTS_VIEW],
         keywords: 'gstr1 gstr3b tax',
@@ -233,7 +227,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'Profit & Loss',
         to: '/ca/pnl',
-        icon: Receipt,
+        icon: TrendingUp,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.ACCOUNTANT],
         permissions: [Permission.REPORTS_VIEW],
         keywords: 'pnl revenue margin',
@@ -241,7 +235,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'Invoice Register',
         to: '/ca/invoices',
-        icon: FileSpreadsheet,
+        icon: Receipt,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.ACCOUNTANT],
         permissions: [Permission.INVOICE_VIEW],
         keywords: 'invoices tax register',
@@ -279,7 +273,7 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
       {
         name: 'Integrations',
         to: '/integrations',
-        icon: Plug,
+        icon: Settings,
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.SETTINGS_MANAGE],
         keywords: 'zomato swiggy ondc whatsapp webhooks',
@@ -313,20 +307,4 @@ export function getFilteredNavCategories(user: NavUserLike | null): NavCategoryC
     ...cat,
     items: cat.items.filter((item) => canAccessNavItem(user, item)),
   })).filter((cat) => cat.items.length > 0);
-}
-
-export function findCategoryIdForPath(
-  pathname: string,
-  categories: NavCategoryConfig[]
-): string | null {
-  for (const cat of categories) {
-    if (
-      cat.items.some((item) =>
-        item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(item.to + '/')
-      )
-    ) {
-      return cat.id;
-    }
-  }
-  return null;
 }
