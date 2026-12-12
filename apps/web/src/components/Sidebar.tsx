@@ -97,7 +97,7 @@ export default function Sidebar({
                   Resto<span className="text-saffron">OS</span>
                 </p>
                 <p className="text-[11px] font-semibold text-gray-500 truncate leading-tight">
-                  BhojanTech Cloud
+                  Cloud
                 </p>
               </div>
             </div>
