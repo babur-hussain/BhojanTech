@@ -191,125 +191,7 @@ export default function AnalyticsDashboard() {
       {/* AI Insights Widget */}
       <InsightsWidget />
 
-      {/* Quick Actions */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
-        <Link
-          to="/live-orders"
-          className="apple-card relative flex flex-col items-center justify-center p-4 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
-        >
-          {liveOrders.length > 0 && (
-            <span className="absolute top-2.5 right-2.5 min-w-[22px] h-[22px] flex items-center justify-center bg-rose-500 text-white text-xs font-bold tabular-nums rounded-full px-1.5 shadow-sm">
-              {liveOrders.length}
-            </span>
-          )}
-          <div className="w-11 h-11 bg-rose-50 text-maroon rounded-2xl flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
-            <ListOrdered size={22} />
-          </div>
-          <span className="text-sm font-bold text-[#1D1D1F]">View Orders</span>
-        </Link>
-        <Link
-          to="/bookings"
-          className="apple-card relative flex flex-col items-center justify-center p-4 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
-        >
-          {pendingBookings > 0 && (
-            <span className="absolute top-2.5 right-2.5 min-w-[22px] h-[22px] flex items-center justify-center bg-saffron text-white text-xs font-bold tabular-nums rounded-full px-1.5 shadow-sm">
-              {pendingBookings}
-            </span>
-          )}
-          <div className="w-11 h-11 bg-pink-50 text-pink-600 rounded-2xl flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
-            <Calendar size={22} />
-          </div>
-          <span className="text-sm font-bold text-[#1D1D1F]">Bookings</span>
-        </Link>
-        <Link
-          to="/pos"
-          className="apple-card flex flex-col items-center justify-center p-4 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
-        >
-          <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
-            <Receipt size={22} />
-          </div>
-          <span className="text-sm font-bold text-[#1D1D1F]">Create Invoice</span>
-        </Link>
-        <Link
-          to="/tables"
-          className="apple-card flex flex-col items-center justify-center p-4 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
-        >
-          <div className="w-11 h-11 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
-            <Table size={22} />
-          </div>
-          <span className="text-sm font-bold text-[#1D1D1F]">Tables</span>
-        </Link>
-        <Link
-          to="/reports"
-          className="apple-card flex flex-col items-center justify-center p-4 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group col-span-2 sm:col-span-1"
-        >
-          <div className="w-11 h-11 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
-            <FileBarChart size={22} />
-          </div>
-          <span className="text-sm font-bold text-[#1D1D1F]">Reports</span>
-        </Link>
-      </div>
-
-      {/* Live Table Orders Panel */}
-      <div className="apple-card overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-black/[0.06] flex justify-between items-center bg-white">
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                liveOrders.length > 0 ? 'bg-rose-500 animate-pulse' : 'bg-gray-300'
-              }`}
-            />
-            <h2 className="text-base font-bold tracking-tight text-[#1D1D1F]">
-              Live Table Orders
-            </h2>
-            <span
-              className={`text-xs font-bold tabular-nums px-2.5 py-0.5 rounded-full ${
-                liveOrders.length > 0
-                  ? 'bg-rose-50 text-rose-600 border border-rose-200/70'
-                  : 'bg-black/[0.05] text-gray-600'
-              }`}
-            >
-              {liveOrders.length} OPEN
-            </span>
-          </div>
-          <Link to="/live-orders" className="text-[13px] font-bold text-maroon hover:underline">
-            View All →
-          </Link>
-        </div>
-        <div className="divide-y divide-black/[0.05] overflow-y-auto max-h-72">
-          {liveOrders.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-gray-500 gap-1.5">
-              <Activity size={28} className="text-gray-300" />
-              <p className="text-sm font-semibold text-gray-600">No open table orders right now</p>
-              <p className="text-[13px] font-medium text-gray-400">Orders will appear here as soon as a table is occupied</p>
-            </div>
-          ) : liveOrders.map((order: any, i: number) => (
-            <Link to={`/bill/${order._id}`} key={i} className="px-5 py-3.5 flex items-center justify-between hover:bg-black/[0.02] transition-colors block">
-              <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-maroon/10 text-maroon rounded-xl flex items-center justify-center font-bold text-[13px]">
-                    {order.tableNumber || 'TK'}
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#1D1D1F]">
-                      {order.isOnlineOrder ? 'Delivery Order' : `Table ${order.tableNumber}`}
-                    </p>
-                    <p className="text-[13px] font-medium text-gray-500">
-                      {order.waiterName || 'Staff'} · {order.items?.length || 0} item{(order.items?.length || 0) !== 1 ? 's' : ''} · {timeAgo(order.createdAt)}
-                    </p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p className="font-bold text-[#1D1D1F] text-[15px] tabular-nums">{inrFormat(order.totalAmountINR || 0)}</p>
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700">OPEN</span>
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      {/* KPI Cards */}
+      {/* 1. Primary Hero KPIs Above the Fold */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KPICard
           title={selectedBranchId === 'all' ? 'Consolidated Revenue' : 'Revenue'}
@@ -341,6 +223,65 @@ export default function AnalyticsDashboard() {
           icon={<Activity size={18} className="text-emerald-600" />}
           iconBg="bg-emerald-50"
         />
+      </div>
+
+      {/* 2. Compact Apple Quick Launch Dock */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+        <Link
+          to="/pos"
+          className="apple-card flex items-center gap-3 px-4 py-3 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
+        >
+          <div className="w-9 h-9 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <Receipt size={18} />
+          </div>
+          <span className="text-sm font-bold text-[#1D1D1F] truncate">Create Invoice</span>
+        </Link>
+        <Link
+          to="/live-orders"
+          className="apple-card relative flex items-center gap-3 px-4 py-3 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
+        >
+          <div className="w-9 h-9 bg-rose-50 text-maroon rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <ListOrdered size={18} />
+          </div>
+          <span className="text-sm font-bold text-[#1D1D1F] truncate flex-1">Live Orders</span>
+          {liveOrders.length > 0 && (
+            <span className="min-w-[20px] h-[20px] flex items-center justify-center bg-rose-500 text-white text-xs font-bold tabular-nums rounded-full px-1.5">
+              {liveOrders.length}
+            </span>
+          )}
+        </Link>
+        <Link
+          to="/tables"
+          className="apple-card flex items-center gap-3 px-4 py-3 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
+        >
+          <div className="w-9 h-9 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <Table size={18} />
+          </div>
+          <span className="text-sm font-bold text-[#1D1D1F] truncate">Tables</span>
+        </Link>
+        <Link
+          to="/bookings"
+          className="apple-card relative flex items-center gap-3 px-4 py-3 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group"
+        >
+          <div className="w-9 h-9 bg-pink-50 text-pink-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <Calendar size={18} />
+          </div>
+          <span className="text-sm font-bold text-[#1D1D1F] truncate flex-1">Bookings</span>
+          {pendingBookings > 0 && (
+            <span className="min-w-[20px] h-[20px] flex items-center justify-center bg-saffron text-white text-xs font-bold tabular-nums rounded-full px-1.5">
+              {pendingBookings}
+            </span>
+          )}
+        </Link>
+        <Link
+          to="/reports"
+          className="apple-card flex items-center gap-3 px-4 py-3 hover:shadow-apple-card hover:-translate-y-0.5 transition-all group col-span-2 sm:col-span-1"
+        >
+          <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <FileBarChart size={18} />
+          </div>
+          <span className="text-sm font-bold text-[#1D1D1F] truncate">Reports</span>
+        </Link>
       </div>
 
       {/* Charts Row 1 */}
@@ -399,7 +340,107 @@ export default function AnalyticsDashboard() {
         </div>
       </div>
 
-      {/* Charts Row 2 */}
+      {/* 4. Side-by-Side Live Operations Pulse */}
+      <div className="grid lg:grid-cols-2 gap-4">
+        {/* Live Table Orders */}
+        <div className="apple-card overflow-hidden flex flex-col">
+          <div className="px-5 py-3.5 border-b border-black/[0.06] flex justify-between items-center bg-white">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  liveOrders.length > 0 ? 'bg-rose-500 animate-pulse' : 'bg-gray-300'
+                }`}
+              />
+              <h2 className="text-base font-bold tracking-tight text-[#1D1D1F]">
+                Live Table Orders
+              </h2>
+              <span
+                className={`text-xs font-bold tabular-nums px-2.5 py-0.5 rounded-full ${
+                  liveOrders.length > 0
+                    ? 'bg-rose-50 text-rose-600 border border-rose-200/70'
+                    : 'bg-black/[0.05] text-gray-600'
+                }`}
+              >
+                {liveOrders.length} OPEN
+              </span>
+            </div>
+            <Link to="/live-orders" className="text-[13px] font-bold text-maroon hover:underline">
+              View All →
+            </Link>
+          </div>
+          <div className="divide-y divide-black/[0.05] overflow-y-auto max-h-72 flex-1">
+            {liveOrders.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-10 text-gray-500 gap-1.5 px-4 text-center">
+                <Activity size={26} className="text-gray-300" />
+                <p className="text-sm font-semibold text-gray-600">No open table orders right now</p>
+                <p className="text-[13px] font-medium text-gray-400">Active tables will appear here automatically</p>
+              </div>
+            ) : liveOrders.map((order: any, i: number) => (
+              <Link to={`/bill/${order._id}`} key={i} className="px-5 py-3 flex items-center justify-between hover:bg-black/[0.02] transition-colors block">
+                <div className="flex items-center justify-between w-full">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 bg-maroon/10 text-maroon rounded-xl flex items-center justify-center font-bold text-[13px]">
+                      {order.tableNumber || 'TK'}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#1D1D1F]">
+                        {order.isOnlineOrder ? 'Delivery Order' : `Table ${order.tableNumber}`}
+                      </p>
+                      <p className="text-[13px] font-medium text-gray-500">
+                        {order.waiterName || 'Staff'} · {order.items?.length || 0} item{(order.items?.length || 0) !== 1 ? 's' : ''} · {timeAgo(order.createdAt)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-[#1D1D1F] text-[15px] tabular-nums">{inrFormat(order.totalAmountINR || 0)}</p>
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700">OPEN</span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Order Feed */}
+        <div className="apple-card overflow-hidden flex flex-col">
+          <div className="px-5 py-3.5 border-b border-black/[0.06] flex justify-between items-center bg-white">
+            <h2 className="text-base font-bold tracking-tight text-[#1D1D1F]">Recent Bills</h2>
+            <span className="flex items-center gap-1.5 text-[13px] text-emerald-600 font-semibold">
+              <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" /> Live Feed
+            </span>
+          </div>
+          <div className="divide-y divide-black/[0.05] overflow-y-auto max-h-72 flex-1">
+            {kpi.recentOrders.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-10 text-gray-500 gap-1.5 px-4 text-center">
+                <Receipt size={26} className="text-gray-300" />
+                <p className="text-sm font-semibold text-gray-600">No recent invoices today</p>
+                <p className="text-[13px] font-medium text-gray-400">Completed bills will stream here in real time</p>
+              </div>
+            ) : kpi.recentOrders.map((order: any, i: number) => (
+              <div key={i} className="px-5 py-3 flex items-center justify-between hover:bg-black/[0.02] transition-colors">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-[2.25rem] px-2 h-9 bg-black/[0.05] rounded-xl flex items-center justify-center text-maroon font-bold text-[13px]">
+                    {order.tableNumber || 'TK'}
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-[#1D1D1F] tabular-nums">{order.invoiceNumber}</p>
+                    <p className="text-[13px] font-medium text-gray-500">{order.waiterName} · {timeAgo(order.createdAt)}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-bold"
+                    style={{ backgroundColor: MODE_COLORS[order.paymentMode] + '1A', color: MODE_COLORS[order.paymentMode] }}>
+                    {order.paymentMode}
+                  </span>
+                  <span className="font-bold text-[#1D1D1F] text-[15px] tabular-nums">{inrFormat(order.grandTotal)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Secondary Analytics Row */}
       <div className="grid lg:grid-cols-2 gap-4">
         {/* Hourly Volume */}
         <div className="apple-card p-5">
@@ -428,38 +469,6 @@ export default function AnalyticsDashboard() {
               <Bar dataKey="revenue" fill="#7C1D1D" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Live Orders Feed */}
-      <div className="apple-card overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-black/[0.06] flex justify-between items-center">
-          <h2 className="text-base font-bold tracking-tight text-[#1D1D1F]">Live Order Feed</h2>
-          <span className="flex items-center gap-1.5 text-[13px] text-emerald-600 font-semibold">
-            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" /> Live
-          </span>
-        </div>
-        <div className="divide-y divide-black/[0.05]">
-          {kpi.recentOrders.map((order: any, i: number) => (
-            <div key={i} className="px-5 py-3.5 flex items-center justify-between hover:bg-black/[0.02] transition-colors">
-              <div className="flex items-center gap-3">
-                <div className="min-w-[2.25rem] px-2 h-8 bg-black/[0.05] rounded-lg flex items-center justify-center text-maroon font-bold text-[13px]">
-                  {order.tableNumber || 'TK'}
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[#1D1D1F] tabular-nums">{order.invoiceNumber}</p>
-                  <p className="text-[13px] font-medium text-gray-500">{order.waiterName} · {timeAgo(order.createdAt)}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold"
-                  style={{ backgroundColor: MODE_COLORS[order.paymentMode] + '1A', color: MODE_COLORS[order.paymentMode] }}>
-                  {order.paymentMode}
-                </span>
-                <span className="font-bold text-[#1D1D1F] text-[15px] tabular-nums">{inrFormat(order.grandTotal)}</span>
-              </div>
-            </div>
-          ))}
         </div>
       </div>
     </div>

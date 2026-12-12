@@ -200,12 +200,14 @@ export default function DashboardLayout() {
         </header>
 
         <main className="flex-1 overflow-x-hidden overflow-y-auto bg-[#F5F5F7] p-4 md:p-6">
-          <GlobalSoundPlayer />
-          <ErrorBoundary resetKey={location.pathname}>
-            <Suspense fallback={<PageLoader />}>
-              <Outlet />
-            </Suspense>
-          </ErrorBoundary>
+          <div className="max-w-[1600px] mx-auto w-full">
+            <GlobalSoundPlayer />
+            <ErrorBoundary resetKey={location.pathname}>
+              <Suspense fallback={<PageLoader />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
         </main>
       </div>
 

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import {
@@ -12,7 +12,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { getFilteredNavCategories } from '../config/navigation';
+import { getFilteredNavCategories, findCategoryIdForPath } from '../config/navigation';
 
 interface SidebarProps {
   mobileOpen?: boolean;
@@ -21,7 +21,7 @@ interface SidebarProps {
 }
 
 const STORAGE_COLLAPSED_KEY = 'resto_sidebar_collapsed';
-const STORAGE_SECTIONS_KEY = 'resto_sidebar_sections';
+const STORAGE_SECTIONS_KEY = 'resto_sidebar_sections_v2';
 
 export default function Sidebar({
   mobileOpen = false,
@@ -29,6 +29,8 @@ export default function Sidebar({
   onOpenCommandPalette,
 }: SidebarProps) {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const navCategories = useMemo(() => getFilteredNavCategories(user), [user]);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
@@ -43,14 +45,30 @@ export default function Sidebar({
       const saved = localStorage.getItem(STORAGE_SECTIONS_KEY);
       if (saved) return JSON.parse(saved);
     } catch { /* ignore */ }
+    const isAccountant = user?.role === UserRole.ACCOUNTANT;
     return {
-      operations: true,
-      catalog: true,
-      crm: true,
-      finance: true,
-      admin: true,
+      operations: !isAccountant,
+      catalog: false,
+      crm: false,
+      finance: isAccountant,
+      admin: false,
     };
   });
+
+  // Auto-expand whichever section contains the current active route
+  useEffect(() => {
+    const activeCatId = findCategoryIdForPath(location.pathname, navCategories);
+    if (activeCatId) {
+      setOpenSections((prev) => {
+        if (prev[activeCatId]) return prev;
+        const next = { ...prev, [activeCatId]: true };
+        try {
+          localStorage.setItem(STORAGE_SECTIONS_KEY, JSON.stringify(next));
+        } catch { /* ignore */ }
+        return next;
+      });
+    }
+  }, [location.pathname, navCategories]);
 
   useEffect(() => {
     try {
@@ -68,7 +86,6 @@ export default function Sidebar({
     });
   };
 
-  const navCategories = getFilteredNavCategories(user);
   const canOpenSettings =
     user && ([UserRole.SUPER_OWNER, UserRole.OWNER] as UserRole[]).includes(user.role);
 
@@ -164,10 +181,17 @@ export default function Sidebar({
                   <button
                     type="button"
                     onClick={() => toggleSection(category.id)}
-                    className="w-full flex items-center justify-between px-2.5 py-1 text-xs font-bold uppercase tracking-[0.06em] text-gray-500 hover:text-[#1D1D1F] transition-colors"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-gray-500 hover:text-[#1D1D1F] rounded-lg hover:bg-black/[0.03] transition-colors"
                   >
                     <span>{category.label}</span>
-                    {isSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <span className="flex items-center gap-1.5">
+                      {!isSectionOpen && (
+                        <span className="text-[11px] font-bold text-gray-400 bg-black/[0.05] px-1.5 py-0.2 rounded-full tabular-nums">
+                          {category.items.length}
+                        </span>
+                      )}
+                      {isSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    </span>
                   </button>
                 ) : (
                   <div className="border-t border-black/[0.06] my-1.5" />
