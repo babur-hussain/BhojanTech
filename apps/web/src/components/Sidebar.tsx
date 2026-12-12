@@ -183,7 +183,7 @@ export default function Sidebar({
                         }}
                         title={compact ? item.name : undefined}
                         className={({ isActive }) =>
-                          `group flex items-center cursor-pointer ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+                          `group flex items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30 ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
                           } text-[14.5px] rounded-xl transition-all duration-150 ${isActive
                             ? 'bg-maroon/[0.1] text-maroon font-bold'
                             : 'text-[#2C2C2E] font-semibold hover:bg-black/[0.05] hover:text-[#1D1D1F]'
@@ -236,7 +236,7 @@ export default function Sidebar({
               }}
               title={compact ? 'Global Settings' : undefined}
               className={({ isActive }) =>
-                `flex w-full items-center cursor-pointer ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+                `flex w-full items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30 ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
                 } mb-1 text-[14.5px] rounded-xl transition-colors ${isActive
                   ? 'bg-maroon/[0.1] text-maroon font-bold'
                   : 'text-[#2C2C2E] font-semibold hover:bg-black/[0.05] hover:text-[#1D1D1F]'
