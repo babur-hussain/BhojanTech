@@ -140,8 +140,8 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
                     <Icon size={16} />
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate">{entry.name}</p>
-                    <p className={`text-[11px] truncate ${isSelected ? 'text-maroon/70' : 'text-gray-400'}`}>
+                    <p className="text-[15px] font-bold truncate">{entry.name}</p>
+                    <p className={`text-xs font-medium truncate ${isSelected ? 'text-maroon/75' : 'text-gray-500'}`}>
                       {entry.category} · {entry.to}
                     </p>
                   </div>

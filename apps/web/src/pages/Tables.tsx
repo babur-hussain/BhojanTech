@@ -228,25 +228,25 @@ export default function Tables() {
               >
                 <Settings size={15} />
               </button>
-              <span className="text-[28px] font-semibold tracking-tight text-[#1D1D1F] tabular-nums mb-1">
+              <span className="text-3xl font-bold tracking-tight text-[#1D1D1F] tabular-nums mb-1">
                 {table.number}
               </span>
-              <span className="text-xs text-gray-400 font-medium mb-2 tabular-nums">
+              <span className="text-[13px] text-gray-500 font-semibold mb-2 tabular-nums">
                 {table.capacity} Seats
               </span>
               {table.status === 'OCCUPIED' && table.seatedAt && (
-                <div className="mt-auto flex items-center text-rose-700 bg-rose-100/80 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums">
-                  <Clock size={11} className="mr-1" />
+                <div className="mt-auto flex items-center text-rose-700 bg-rose-100/90 px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums">
+                  <Clock size={12} className="mr-1" />
                   {formatTurnTime(table.seatedAt)}
                 </div>
               )}
               {table.status === 'RESERVED' && (
-                <div className="mt-auto text-amber-700 bg-amber-100/80 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">
+                <div className="mt-auto text-amber-700 bg-amber-100/90 px-2.5 py-0.5 rounded-full text-xs font-bold">
                   Reserved
                 </div>
               )}
               {table.status === 'AVAILABLE' && (
-                <div className="mt-auto text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">
+                <div className="mt-auto text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full text-xs font-bold">
                   Available
                 </div>
               )}

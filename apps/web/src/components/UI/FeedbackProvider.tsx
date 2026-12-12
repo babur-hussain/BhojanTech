@@ -101,7 +101,7 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
               className={`pointer-events-auto flex items-start gap-2.5 p-3.5 rounded-2xl border bg-white/95 backdrop-blur-xl shadow-apple-float text-sm transition-all animate-fadeIn ${meta.classes}`}
             >
               {meta.icon}
-              <p className="flex-1 font-medium leading-snug whitespace-pre-line">{t.message}</p>
+              <p className="flex-1 font-semibold leading-snug whitespace-pre-line">{t.message}</p>
               <button
                 type="button"
                 onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
@@ -125,17 +125,17 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
             className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] max-w-md w-full p-6 space-y-4 animate-fadeIn"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[17px] font-semibold tracking-tight text-[#1D1D1F]">
+            <h3 className="text-lg font-bold tracking-tight text-[#1D1D1F]">
               {activeConfirm.title || 'Please Confirm'}
             </h3>
-            <p className="text-sm text-gray-600 whitespace-pre-line leading-relaxed">
+            <p className="text-sm font-medium text-gray-600 whitespace-pre-line leading-relaxed">
               {activeConfirm.message}
             </p>
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => closeConfirm(false)}
-                className="px-4 py-2 rounded-full border border-black/[0.08] bg-black/[0.03] text-sm font-medium text-[#1D1D1F] hover:bg-black/[0.06] transition-colors"
+                className="px-4 py-2 rounded-full border border-black/[0.08] bg-black/[0.03] text-sm font-semibold text-[#1D1D1F] hover:bg-black/[0.06] transition-colors"
               >
                 {activeConfirm.cancelText || 'Cancel'}
               </button>
@@ -143,7 +143,7 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
                 type="button"
                 autoFocus
                 onClick={() => closeConfirm(true)}
-                className={`px-4 py-2 rounded-full text-sm font-semibold text-white shadow-apple-sm transition-colors ${
+                className={`px-4 py-2 rounded-full text-sm font-bold text-white shadow-apple-sm transition-colors ${
                   activeConfirm.destructive
                     ? 'bg-rose-600 hover:bg-rose-700'
                     : 'bg-maroon hover:bg-maroon/90'

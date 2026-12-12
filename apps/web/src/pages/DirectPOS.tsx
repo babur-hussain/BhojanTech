@@ -1182,10 +1182,10 @@ export default function DirectPOS() {
                   : 'bg-white text-gray-700 border-black/[0.07] hover:bg-gray-50'
               }`}
             >
-              <span className="text-[13px] font-semibold">Order {idx + 1}</span>
+              <span className="text-sm font-bold">Order {idx + 1}</span>
               {tab.cart.length > 0 && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold tabular-nums ${
+                  className={`text-xs px-1.5 py-0.5 rounded-full font-bold tabular-nums ${
                     activeTab.id === tab.id ? 'bg-white text-maroon' : 'bg-maroon text-white'
                   }`}
                 >
@@ -1228,18 +1228,18 @@ export default function DirectPOS() {
 
         <div className="w-full bg-white rounded-2xl shadow-apple-card border border-black/[0.06] flex flex-col overflow-hidden flex-1 min-h-0">
           <div className="bg-gradient-to-r from-maroon to-[#9E2A2B] text-white px-4 py-3 flex items-center justify-between shrink-0">
-            <h2 className="font-semibold flex items-center gap-2 text-sm tracking-tight">
-              <ShoppingCart size={16} /> Current Order
+            <h2 className="font-bold flex items-center gap-2 text-[15px] tracking-tight">
+              <ShoppingCart size={17} /> Current Order
             </h2>
             <div className="flex items-center gap-2">
-              <span className="bg-white/20 px-2.5 py-0.5 rounded-full text-xs font-medium tabular-nums">
+              <span className="bg-white/20 px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums">
                 {totalItems} items
               </span>
               {cart.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setCart([])}
-                  className="bg-white/10 hover:bg-white/20 px-2.5 py-0.5 rounded-full text-xs transition"
+                  className="bg-white/10 hover:bg-white/20 px-2.5 py-0.5 rounded-full text-xs font-semibold transition"
                 >
                   Clear
                 </button>
@@ -1402,7 +1402,7 @@ export default function DirectPOS() {
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-base font-semibold tracking-tight text-maroon pt-1 tabular-nums">
+              <div className="flex justify-between text-[17px] font-bold tracking-tight text-maroon pt-1 tabular-nums">
                 <span>Payable Total</span>
                 <span>₹{payableTotal}</span>
               </div>
@@ -1532,7 +1532,7 @@ export default function DirectPOS() {
               type="button"
               onClick={handleProceed}
               disabled={cart.length === 0 || paying || splitInvalid}
-              className="w-full py-3.5 bg-maroon hover:bg-maroon/90 text-white font-semibold text-[15px] tracking-tight rounded-xl shadow-apple-sm disabled:opacity-50 flex items-center justify-center gap-2 transition-all active:scale-[0.98] tabular-nums"
+              className="w-full py-3.5 bg-maroon hover:bg-maroon/90 text-white font-bold text-base tracking-tight rounded-xl shadow-apple-sm disabled:opacity-50 flex items-center justify-center gap-2 transition-all active:scale-[0.98] tabular-nums"
             >
               {paying ? <Loader2 size={18} className="animate-spin" /> : null}
               {paying

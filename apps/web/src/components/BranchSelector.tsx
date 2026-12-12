@@ -72,7 +72,7 @@ export default function BranchSelector() {
         <select
           value={selectedBranchId || ''}
           onChange={(e) => setSelectedBranchId(e.target.value)}
-          className="appearance-none bg-transparent font-medium text-[#1D1D1F] pr-5 py-0.5 cursor-pointer outline-none focus:outline-none text-[13px] border-0 max-w-[180px] truncate"
+          className="appearance-none bg-transparent font-semibold text-[#1D1D1F] pr-5 py-0.5 cursor-pointer outline-none focus:outline-none text-sm border-0 max-w-[185px] truncate"
           aria-label="Select branch"
         >
           {isOwner && branches.length > 1 && (

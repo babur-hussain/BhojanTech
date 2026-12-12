@@ -45,10 +45,10 @@ export default function InsightsWidget() {
 
             <div className="flex items-center gap-2.5 mb-3.5">
                 <div className="w-8 h-8 rounded-xl bg-orange-50 flex items-center justify-center">
-                    <Lightbulb className="text-saffron" size={17} />
+                    <Lightbulb className="text-saffron" size={18} />
                 </div>
-                <h3 className="text-[15px] font-semibold tracking-tight text-[#1D1D1F]">Daily AI Insights</h3>
-                <span className="text-[11px] bg-orange-50 text-saffron px-2 py-0.5 rounded-full font-semibold border border-orange-200/60">
+                <h3 className="text-[17px] font-bold tracking-tight text-[#1D1D1F]">Daily AI Insights</h3>
+                <span className="text-xs bg-orange-50 text-saffron px-2.5 py-0.5 rounded-full font-bold border border-orange-200/70">
                     New today
                 </span>
             </div>
@@ -57,11 +57,11 @@ export default function InsightsWidget() {
                 {insights.map((insight, idx) => (
                     <div
                         key={insight._id || idx}
-                        className="flex items-start gap-2.5 bg-white/90 px-3.5 py-2.5 rounded-xl border border-black/[0.05]"
+                        className="flex items-start gap-2.5 bg-white/90 px-4 py-3 rounded-xl border border-black/[0.06]"
                     >
-                        <span className="w-1.5 h-1.5 rounded-full bg-saffron mt-2 shrink-0" />
-                        <p className="text-[13px] text-[#3A3A3C] leading-relaxed">
-                            {insight.title ? <strong className="font-semibold text-[#1D1D1F]">{insight.title}: </strong> : null}
+                        <span className="w-2 h-2 rounded-full bg-saffron mt-2 shrink-0" />
+                        <p className="text-sm font-medium text-[#2C2C2E] leading-relaxed">
+                            {insight.title ? <strong className="font-bold text-[#1D1D1F]">{insight.title}: </strong> : null}
                             {insight.insightText || insight.insight}
                         </p>
                     </div>

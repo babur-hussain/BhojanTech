@@ -90,20 +90,20 @@ export default function DashboardLayout() {
             >
               <MenuIcon size={20} />
             </button>
-            <div className="lg:hidden text-[17px] font-semibold tracking-tight text-[#1D1D1F] truncate">
+            <div className="lg:hidden text-[18px] font-bold tracking-tight text-[#1D1D1F] truncate">
               Resto<span className="text-saffron">OS</span>
             </div>
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="hidden sm:inline-flex items-center justify-between gap-6 w-52 lg:w-64 px-3 py-1.5 rounded-full border border-black/[0.06] bg-black/[0.035] hover:bg-black/[0.06] text-[13px] text-gray-500 transition-colors"
+              className="hidden sm:inline-flex items-center justify-between gap-6 w-56 lg:w-72 px-3.5 py-2 rounded-full border border-black/[0.08] bg-black/[0.035] hover:bg-black/[0.06] text-sm font-medium text-gray-600 transition-colors"
               title="Spotlight Search (Ctrl+K / Cmd+K)"
             >
               <span className="flex items-center gap-2 truncate">
-                <Search size={14} className="text-gray-400 shrink-0" />
+                <Search size={15} className="text-gray-500 shrink-0" />
                 <span className="truncate">Search pages…</span>
               </span>
-              <kbd className="font-mono text-[10px] text-gray-400 bg-white px-1.5 py-0.5 rounded-md border border-black/[0.06] shrink-0">
+              <kbd className="font-mono text-[11px] font-semibold text-gray-500 bg-white px-1.5 py-0.5 rounded-md border border-black/[0.08] shrink-0">
                 ⌘K
               </kbd>
             </button>
@@ -119,18 +119,18 @@ export default function DashboardLayout() {
                   ? 'QZ Tray connected (Silent ESC/POS printing active)'
                   : 'QZ Tray offline — browser print fallback active. Click to configure in Settings.'
               }
-              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+              className={`hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${
                 qzConnected
                   ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
-                  : 'bg-black/[0.04] text-gray-600 border-black/[0.06] hover:bg-black/[0.07]'
+                  : 'bg-black/[0.04] text-gray-700 border-black/[0.06] hover:bg-black/[0.07]'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
+                className={`w-2 h-2 rounded-full ${
                   qzConnected ? 'bg-emerald-500' : 'bg-amber-500'
                 }`}
               />
-              <Printer size={13} />
+              <Printer size={14} />
               <span>{qzConnected ? 'QZ Ready' : 'Browser Print'}</span>
             </button>
 
@@ -139,16 +139,16 @@ export default function DashboardLayout() {
               <button
                 type="button"
                 onClick={() => setSoundPopoverOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] font-semibold transition-colors ${
                   globalMuted
                     ? 'bg-rose-50 text-rose-600 border-rose-200/70'
-                    : 'bg-black/[0.04] hover:bg-black/[0.07] text-gray-700 border-black/[0.05]'
+                    : 'bg-black/[0.04] hover:bg-black/[0.07] text-[#1D1D1F] border-black/[0.06]'
                 }`}
                 title="Sound & Alerts"
                 aria-label="Open sound controls"
               >
-                {globalMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                <span className="hidden sm:inline tabular-nums text-[12px]">
+                {globalMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                <span className="hidden sm:inline tabular-nums text-[13px] font-semibold">
                   {globalMuted ? 'Muted' : `${Math.round(globalVolume * 100)}%`}
                 </span>
               </button>
