@@ -1,13 +1,20 @@
-import Anthropic from '@anthropic-ai/sdk';
 import mongoose from 'mongoose';
+import { anthropic, openrouter, OPENROUTER_MODEL } from '../config/claude';
 import { Invoice } from '../models/Invoice';
 import { Order } from '../models/Order';
 import { InventoryItem } from '../models/InventoryItem';
 import { StaffMember } from '../models/StaffMember';
 import { Attendance } from '../models/Attendance';
-import { MenuItem } from '../models/MenuItem';
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+function useOpenRouter(): boolean {
+  return Boolean(process.env.OPENROUTER_API_KEY?.trim());
+}
+
+function requireAIClient(): void {
+  if (!useOpenRouter() && !process.env.ANTHROPIC_API_KEY?.trim()) {
+    throw new Error('AI API key missing (set OPENROUTER_API_KEY or ANTHROPIC_API_KEY)');
+  }
+}
 
 export const SYSTEM_PROMPT = `You are an expert restaurant management consultant for an Indian restaurant. You have deep knowledge of:
 - Indian cuisine, ingredients, and cooking methods
@@ -98,6 +105,8 @@ export async function streamChatResponse(
   onChunk: (text: string) => void,
   onDone: (totalTokens: number) => void,
 ) {
+  requireAIClient();
+
   const contextBlock = `\n\n---\nCURRENT RESTAURANT DATA (use this for your answer):\n${JSON.stringify(context, null, 2)}\n---\n`;
 
   // Inject context into the first user message
@@ -108,9 +117,39 @@ export async function streamChatResponse(
       : msg.content,
   }));
 
+  if (useOpenRouter()) {
+    let totalTokens = 0;
+    let outputChars = 0;
+
+    const stream = await openrouter.chat.completions.create({
+      model: OPENROUTER_MODEL,
+      max_tokens: 2048,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        ...augmentedMessages,
+      ],
+    });
+
+    for await (const chunk of stream) {
+      const deltaText = chunk.choices?.[0]?.delta?.content;
+      if (deltaText) {
+        outputChars += deltaText.length;
+        onChunk(deltaText);
+      }
+      if (chunk.usage?.total_tokens) {
+        totalTokens = chunk.usage.total_tokens;
+      }
+    }
+
+    onDone(totalTokens || Math.ceil(outputChars / 4));
+    return;
+  }
+
   let totalInputTokens = 0, totalOutputTokens = 0;
 
-  const stream = await client.messages.stream({
+  const stream = await anthropic.messages.stream({
     model:      'claude-opus-4-5',
     max_tokens: 1024,
     system:     SYSTEM_PROMPT,
@@ -134,10 +173,12 @@ export async function streamChatResponse(
 
 // ─── Generate daily AI insights ──────────────────────────────────────────────
 
-export async function generateDailyInsights(restaurantId: string, context: Record<string, any>): Promise<string> {
+export async function generateDailyInsights(_restaurantId: string, context: Record<string, any>): Promise<string> {
+  requireAIClient();
+
   const prompt = `Based on the restaurant data provided, generate exactly 3 specific, actionable insights for the restaurant owner. Each insight must be based on actual numbers from the data.
 
-Format your response as a JSON array with this exact structure:
+Format your response as a JSON array with this exact structure (output ONLY valid JSON, no markdown code fences):
 [
   { "type": "SALES|INVENTORY|STAFF|MENU|GENERAL", "title": "Short title (max 8 words)", "body": "Specific actionable insight with exact numbers", "priority": "HIGH|MEDIUM|LOW" },
   ...
@@ -145,17 +186,34 @@ Format your response as a JSON array with this exact structure:
 
 Focus on: unusual patterns, opportunities, risks, and immediate actions needed.`;
 
-  const response = await client.messages.create({
-    model:      'claude-opus-4-5',
-    max_tokens: 800,
-    system:     SYSTEM_PROMPT,
-    messages: [{
-      role: 'user',
-      content: `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\n${prompt}`,
-    }],
-  });
+  let text = '[]';
 
-  const text = response.content[0].type === 'text' ? response.content[0].text : '[]';
+  if (useOpenRouter()) {
+    const response = await openrouter.chat.completions.create({
+      model: OPENROUTER_MODEL,
+      max_tokens: 2048,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\n${prompt}`,
+        },
+      ],
+    });
+    text = response.choices?.[0]?.message?.content || '[]';
+  } else {
+    const response = await anthropic.messages.create({
+      model:      'claude-opus-4-5',
+      max_tokens: 800,
+      system:     SYSTEM_PROMPT,
+      messages: [{
+        role: 'user',
+        content: `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\n${prompt}`,
+      }],
+    });
+    text = response.content[0].type === 'text' ? response.content[0].text : '[]';
+  }
+
   // Extract JSON from response
   const match = text.match(/\[[\s\S]*\]/);
   return match ? match[0] : '[]';
@@ -163,14 +221,30 @@ Focus on: unusual patterns, opportunities, risks, and immediate actions needed.`
 
 // ─── Menu Intelligence ────────────────────────────────────────────────────────
 
-export async function generateMenuSuggestions(restaurantId: string, context: Record<string, any>, ownerNote: string): Promise<string> {
-  const stream = await client.messages.stream({
+export async function generateMenuSuggestions(_restaurantId: string, context: Record<string, any>, ownerNote: string): Promise<string> {
+  requireAIClient();
+
+  const userPrompt = `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\nOwner's note: ${ownerNote}\n\nPlease analyze our menu performance and provide:\n1. **Today's Special Suggestions** (based on available inventory)\n2. **Slow-Moving Items to Bundle** (combo deal recommendations with pricing)\n3. **Price Optimization** (items to reprice based on demand)\n4. **Festival Menu Ideas** (based on upcoming Indian festivals this month)\n\nBe specific with prices in ₹ and item names from our data.`;
+
+  if (useOpenRouter()) {
+    const response = await openrouter.chat.completions.create({
+      model: OPENROUTER_MODEL,
+      max_tokens: 2048,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: userPrompt },
+      ],
+    });
+    return response.choices?.[0]?.message?.content || '';
+  }
+
+  const stream = await anthropic.messages.stream({
     model:      'claude-opus-4-5',
     max_tokens: 1200,
     system:     SYSTEM_PROMPT,
     messages: [{
       role: 'user',
-      content: `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\nOwner's note: ${ownerNote}\n\nPlease analyze our menu performance and provide:\n1. **Today's Special Suggestions** (based on available inventory)\n2. **Slow-Moving Items to Bundle** (combo deal recommendations with pricing)\n3. **Price Optimization** (items to reprice based on demand)\n4. **Festival Menu Ideas** (based on upcoming Indian festivals this month)\n\nBe specific with prices in ₹ and item names from our data.`,
+      content: userPrompt,
     }],
   });
 

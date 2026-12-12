@@ -6,6 +6,7 @@ interface AIInsight {
     _id?: string;
     insightText?: string;
     insight?: string;
+    body?: string;
     title?: string;
     category?: string;
     dateGenerated?: string;
@@ -62,7 +63,7 @@ export default function InsightsWidget() {
                         <span className="w-2 h-2 rounded-full bg-saffron mt-2 shrink-0" />
                         <p className="text-sm font-medium text-[#2C2C2E] leading-relaxed">
                             {insight.title ? <strong className="font-bold text-[#1D1D1F]">{insight.title}: </strong> : null}
-                            {insight.insightText || insight.insight}
+                            {insight.insightText || insight.insight || insight.body}
                         </p>
                     </div>
                 ))}
