@@ -180,10 +180,13 @@ export default function Sidebar({
                         key={item.to}
                         to={item.to}
                         end={item.to === '/'}
-                        onClick={() => isDrawer && onCloseMobile?.()}
+                        draggable={false}
+                        onClick={() => {
+                          if (isDrawer) onCloseMobile?.();
+                        }}
                         title={compact ? item.name : undefined}
                         className={({ isActive }) =>
-                          `group flex items-center ${
+                          `group flex items-center cursor-pointer ${
                             compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
                           } text-[14.5px] rounded-xl transition-all duration-150 ${
                             isActive
@@ -233,10 +236,13 @@ export default function Sidebar({
           {canOpenSettings && (
             <NavLink
               to="/settings"
-              onClick={() => isDrawer && onCloseMobile?.()}
+              draggable={false}
+              onClick={() => {
+                if (isDrawer) onCloseMobile?.();
+              }}
               title={compact ? 'Global Settings' : undefined}
               className={({ isActive }) =>
-                `flex w-full items-center ${
+                `flex w-full items-center cursor-pointer ${
                   compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
                 } mb-1 text-[14.5px] rounded-xl transition-colors ${
                   isActive
@@ -269,7 +275,7 @@ export default function Sidebar({
   return (
     <>
       {/* Desktop persistent sidebar */}
-      <aside className="hidden lg:block h-full shrink-0">{sidebarContent(false)}</aside>
+      <aside className="hidden lg:block h-full shrink-0 relative z-20">{sidebarContent(false)}</aside>
 
       {/* Mobile / Tablet slide-over drawer */}
       {mobileOpen && (

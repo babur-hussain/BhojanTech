@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, type ComponentType } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { PermissionGuard } from './components/Auth/PermissionGuard';
@@ -8,38 +8,56 @@ import Login from './pages/Login';
 import DashboardLayout from './layouts/DashboardLayout';
 import PageLoader from './components/PageLoader';
 
-const SetupRestaurant = lazy(() => import('./pages/SetupRestaurant'));
-const BranchManagement = lazy(() => import('./pages/BranchManagement'));
-const MenuManagement = lazy(() => import('./pages/Menu'));
-const Tables = lazy(() => import('./pages/Tables'));
-const OrderDetails = lazy(() => import('./pages/OrderDetails'));
-const KDS = lazy(() => import('./pages/KDS'));
-const LiveOrders = lazy(() => import('./pages/LiveOrders'));
-const BillingScreen = lazy(() => import('./pages/BillingScreen'));
-const InvoiceScreen = lazy(() => import('./pages/InvoiceScreen'));
-const EODReport = lazy(() => import('./pages/EODReport'));
-const Inventory = lazy(() => import('./pages/Inventory'));
-const StaffManagement = lazy(() => import('./pages/StaffManagement'));
-const AnalyticsDashboard = lazy(() => import('./pages/AnalyticsDashboard'));
-const ReportsPage = lazy(() => import('./pages/ReportsPage'));
-const DeliveryOrdersLive = lazy(() => import('./pages/DeliveryOrdersLive'));
-const IntegrationsSettings = lazy(() => import('./pages/IntegrationsSettings'));
-const Customers = lazy(() => import('./pages/Customers'));
-const CustomerLedger = lazy(() => import('./pages/CustomerLedger'));
-const OutstandingReport = lazy(() => import('./pages/OutstandingReport'));
-const Campaigns = lazy(() => import('./pages/Campaigns'));
-const CustomerAnalytics = lazy(() => import('./pages/CustomerAnalytics'));
-const LiveAnalytics = lazy(() => import('./pages/LiveAnalytics'));
-const AccountantDashboard = lazy(() => import('./pages/accounting/AccountantDashboard'));
-const GSTFiling = lazy(() => import('./pages/accounting/GSTFiling'));
-const ProfitLoss = lazy(() => import('./pages/accounting/ProfitLoss'));
-const ExpenseTds = lazy(() => import('./pages/accounting/ExpenseTds'));
-const InvoiceRegister = lazy(() => import('./pages/accounting/InvoiceRegister'));
-const DirectPOS = lazy(() => import('./pages/DirectPOS'));
-const RestaurantSettings = lazy(() => import('./pages/RestaurantSettings'));
-const AllOrders = lazy(() => import('./pages/AllOrders'));
-const RetailItems = lazy(() => import('./pages/RetailItems'));
-const Bookings = lazy(() => import('./pages/Bookings'));
+/** Retry dynamic chunk imports once (handles stale asset hashes after a new deploy). */
+function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      const mod = await factory();
+      sessionStorage.removeItem('resto_chunk_reload');
+      return mod;
+    } catch (err) {
+      const alreadyReloaded = sessionStorage.getItem('resto_chunk_reload') === '1';
+      if (!alreadyReloaded) {
+        sessionStorage.setItem('resto_chunk_reload', '1');
+        window.location.reload();
+      }
+      throw err;
+    }
+  });
+}
+
+const SetupRestaurant = lazyRetry(() => import('./pages/SetupRestaurant'));
+const BranchManagement = lazyRetry(() => import('./pages/BranchManagement'));
+const MenuManagement = lazyRetry(() => import('./pages/Menu'));
+const Tables = lazyRetry(() => import('./pages/Tables'));
+const OrderDetails = lazyRetry(() => import('./pages/OrderDetails'));
+const KDS = lazyRetry(() => import('./pages/KDS'));
+const LiveOrders = lazyRetry(() => import('./pages/LiveOrders'));
+const BillingScreen = lazyRetry(() => import('./pages/BillingScreen'));
+const InvoiceScreen = lazyRetry(() => import('./pages/InvoiceScreen'));
+const EODReport = lazyRetry(() => import('./pages/EODReport'));
+const Inventory = lazyRetry(() => import('./pages/Inventory'));
+const StaffManagement = lazyRetry(() => import('./pages/StaffManagement'));
+const AnalyticsDashboard = lazyRetry(() => import('./pages/AnalyticsDashboard'));
+const ReportsPage = lazyRetry(() => import('./pages/ReportsPage'));
+const DeliveryOrdersLive = lazyRetry(() => import('./pages/DeliveryOrdersLive'));
+const IntegrationsSettings = lazyRetry(() => import('./pages/IntegrationsSettings'));
+const Customers = lazyRetry(() => import('./pages/Customers'));
+const CustomerLedger = lazyRetry(() => import('./pages/CustomerLedger'));
+const OutstandingReport = lazyRetry(() => import('./pages/OutstandingReport'));
+const Campaigns = lazyRetry(() => import('./pages/Campaigns'));
+const CustomerAnalytics = lazyRetry(() => import('./pages/CustomerAnalytics'));
+const LiveAnalytics = lazyRetry(() => import('./pages/LiveAnalytics'));
+const AccountantDashboard = lazyRetry(() => import('./pages/accounting/AccountantDashboard'));
+const GSTFiling = lazyRetry(() => import('./pages/accounting/GSTFiling'));
+const ProfitLoss = lazyRetry(() => import('./pages/accounting/ProfitLoss'));
+const ExpenseTds = lazyRetry(() => import('./pages/accounting/ExpenseTds'));
+const InvoiceRegister = lazyRetry(() => import('./pages/accounting/InvoiceRegister'));
+const DirectPOS = lazyRetry(() => import('./pages/DirectPOS'));
+const RestaurantSettings = lazyRetry(() => import('./pages/RestaurantSettings'));
+const AllOrders = lazyRetry(() => import('./pages/AllOrders'));
+const RetailItems = lazyRetry(() => import('./pages/RetailItems'));
+const Bookings = lazyRetry(() => import('./pages/Bookings'));
 
 const pg = (perms: Permission[], component: React.ReactNode) => (
   <PermissionGuard requiredPermissions={perms}>{component}</PermissionGuard>
@@ -49,14 +67,27 @@ function App() {
   return (
     <AuthProvider>
       <FeedbackProvider>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/setup" element={<SetupRestaurant />} />
-              <Route path="/kds" element={pg([Permission.KITCHEN_DISPLAY_ACCESS], <KDS />)} />
+        <BrowserRouter future={{ v7_relativeSplatPath: true }}>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route
+              path="/setup"
+              element={
+                <Suspense fallback={<PageLoader />}>
+                  <SetupRestaurant />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/kds"
+              element={
+                <Suspense fallback={<PageLoader />}>
+                  {pg([Permission.KITCHEN_DISPLAY_ACCESS], <KDS />)}
+                </Suspense>
+              }
+            />
 
-              <Route path="/" element={<DashboardLayout />}>
+            <Route path="/" element={<DashboardLayout />}>
                 <Route index element={pg([Permission.DASHBOARD_VIEW], <AnalyticsDashboard />)} />
                 <Route path="pos" element={pg([Permission.POS_ACCESS], <DirectPOS />)} />
                 <Route path="branches" element={pg([Permission.BRANCH_MANAGE], <BranchManagement />)} />
@@ -91,8 +122,7 @@ function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
-        </Suspense>
-      </BrowserRouter>
+        </BrowserRouter>
       </FeedbackProvider>
     </AuthProvider>
   );
