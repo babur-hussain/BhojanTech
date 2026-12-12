@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { Clock, Plus, X, Settings, Trash2 } from 'lucide-react';
 import { api } from '../utils/api';
 import { useBranchStore } from '../store/branchStore';
+import { toast, confirmDialog } from '../utils/feedback';
 
 export default function Tables() {
   const { user } = useAuth();
@@ -37,7 +38,7 @@ export default function Tables() {
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error('Failed to download PDF', error);
-      alert('Failed to download QR PDF. Please ensure you have the correct permissions.');
+      toast.error('Failed to download QR PDF. Please ensure you have the correct permissions.');
     } finally {
       setIsDownloading(false);
     }
@@ -57,7 +58,7 @@ export default function Tables() {
       setTables(res.data);
     } catch (err) {
       console.error(err);
-      alert('Failed to add table');
+      toast.error('Failed to add table');
     } finally {
       setIsSubmitting(false);
     }
@@ -80,7 +81,7 @@ export default function Tables() {
       setTables(res.data);
     } catch (err) {
       console.error(err);
-      alert('Failed to update table');
+      toast.error('Failed to update table');
     } finally {
       setIsSubmitting(false);
     }
@@ -88,7 +89,12 @@ export default function Tables() {
 
   const handleDeleteTable = async () => {
     if (!editingTable) return;
-    if (!window.confirm(`Are you sure you want to delete ${editingTable.number}?`)) return;
+    const ok = await confirmDialog(`Are you sure you want to delete ${editingTable.number}?`, {
+      title: 'Delete Table',
+      confirmText: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       setIsSubmitting(true);
       await api.delete(`/tables/${(editingTable as any)._id || editingTable.id}`);
@@ -97,9 +103,10 @@ export default function Tables() {
       const branchQuery = selectedBranchId && selectedBranchId !== 'all' ? `?branchId=${selectedBranchId}` : '';
       const res = await api.get(`/tables${branchQuery}`);
       setTables(res.data);
+      toast.success('Table deleted');
     } catch (err) {
       console.error(err);
-      alert('Failed to delete table');
+      toast.error('Failed to delete table');
     } finally {
       setIsSubmitting(false);
     }
@@ -136,9 +143,11 @@ export default function Tables() {
     navigate(`/order/${(table as any)._id || table.id}`);
   };
 
-  const formatTurnTime = (seatedAt?: Date) => {
+  const formatTurnTime = (seatedAt?: Date | string) => {
     if (!seatedAt) return '';
-    const diffMins = Math.floor((currentTime.getTime() - seatedAt.getTime()) / 60000);
+    const seatedDate = seatedAt instanceof Date ? seatedAt : new Date(seatedAt);
+    if (isNaN(seatedDate.getTime())) return '';
+    const diffMins = Math.floor((currentTime.getTime() - seatedDate.getTime()) / 60000);
     const hrs = Math.floor(diffMins / 60);
     const mins = diffMins % 60;
     return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
@@ -200,8 +209,10 @@ export default function Tables() {
                 }`}
             >
               <button
+                type="button"
                 onClick={(e) => { e.stopPropagation(); setEditingTable(table); }}
-                className="absolute top-2 right-2 p-1.5 text-gray-400 hover:text-gray-700 bg-white/80 rounded-full opacity-0 group-hover:opacity-100 transition-opacity z-10"
+                className="absolute top-2 right-2 p-1.5 text-gray-500 hover:text-gray-800 bg-white/90 rounded-full opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus:opacity-100 transition-opacity z-10 shadow-sm"
+                aria-label={`Settings for Table ${table.number}`}
               >
                 <Settings size={18} />
               </button>

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { fieldEncryption } from 'mongoose-field-encryption';
+import { getFieldEncryptionSecret } from '../utils/security';
 
 const tdsLogSchema = new mongoose.Schema({
     restaurantId: { type: String, required: true, index: true },
@@ -17,7 +18,7 @@ const tdsLogSchema = new mongoose.Schema({
 // Encrypt PAN number at rest — requires FIELD_ENCRYPTION_SECRET env var (min 32 chars)
 tdsLogSchema.plugin(fieldEncryption, {
     fields: ['panNumber'],
-    secret: process.env.FIELD_ENCRYPTION_SECRET || 'change-me-to-a-32-char-secret!!',
+    secret: getFieldEncryptionSecret(),
     saltGenerator: (secret: string) => secret.substring(0, 16),
 });
 

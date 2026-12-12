@@ -10,21 +10,43 @@ import { WastageLog } from '../models/WastageLog';
 import { PurchaseLog } from '../models/PurchaseLog';
 import { redis } from '../config/redis';
 import { getBaseQuery } from '../utils/queryHelpers';
+import { getISTDateISO, getISTDayRange, getISTMonthISO, getISTMonthRange } from '../utils/istDate';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const toINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
 function dayRange(dateStr: string) {
-  const d = new Date(dateStr);
-  const start = new Date(d); start.setHours(0, 0, 0, 0);
-  const end = new Date(d); end.setHours(23, 59, 59, 999);
-  return { start, end };
+  return getISTDayRange(dateStr);
 }
 
 function monthRange(ym: string) { // YYYY-MM
-  const [y, m] = ym.split('-').map(Number);
-  return { start: new Date(y, m - 1, 1), end: new Date(y, m, 0, 23, 59, 59) };
+  return getISTMonthRange(ym);
+}
+
+function getBranchCacheKey(req: AuthRequest, baseQuery: any): string {
+  const b = baseQuery.branchId;
+  if (!b) return 'all';
+  if (typeof b === 'string' || b instanceof mongoose.Types.ObjectId) return b.toString();
+  if (b.$in && Array.isArray(b.$in)) return b.$in.map((x: any) => x.toString()).sort().join(',');
+  return 'scoped';
+}
+
+function toAggregateMatch(baseQuery: any): Record<string, any> {
+  const match: Record<string, any> = { ...baseQuery };
+  if (typeof match.restaurantId === 'string') {
+    match.restaurantId = new mongoose.Types.ObjectId(match.restaurantId);
+  }
+  if (typeof match.branchId === 'string') {
+    match.branchId = new mongoose.Types.ObjectId(match.branchId);
+  } else if (match.branchId?.$in && Array.isArray(match.branchId.$in)) {
+    match.branchId = {
+      $in: match.branchId.$in.map((id: any) =>
+        typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id
+      ),
+    };
+  }
+  return match;
 }
 
 // ─── Live Activity (Deep Real-Time Monitor) ───────────────────────────────────
@@ -133,41 +155,59 @@ export const liveActivity = async (req: AuthRequest, res: Response) => {
 export const liveDashboard = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const bId = req.query.branchId || req.user!.branchId || 'all';
+    const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
     const cacheKey = `analytics:liveDashboard:${rid.toString()}:${bId}`;
     try {
       const cached = await redis.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getISTDateISO();
     const { start: todayStart, end: todayEnd } = dayRange(todayStr);
 
-    const yday = new Date(todayStart); yday.setDate(yday.getDate() - 1);
-    const lastWeekSameDay = new Date(todayStart); lastWeekSameDay.setDate(lastWeekSameDay.getDate() - 7);
+    const ydayStr = getISTDateISO(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    const lwStr = getISTDateISO(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
+    const { start: ydayStart, end: ydayEnd } = dayRange(ydayStr);
+    const { start: lwStart, end: lwEnd } = dayRange(lwStr);
 
-    const query = getBaseQuery(req);
+    const matchBase = toAggregateMatch(query);
 
-    const [todayInvoices, ydayInvoices, lwInvoices, tables, activeOrders, recentOrders] = await Promise.all([
-      Invoice.find({ ...query, createdAt: { $gte: todayStart, $lte: todayEnd } }).lean(),
-      Invoice.find({ ...query, createdAt: { $gte: new Date(yday.setHours(0, 0, 0, 0)), $lte: new Date(yday.setHours(23, 59, 59, 999)) } }).lean(),
-      Invoice.find({ ...query, createdAt: { $gte: new Date(lastWeekSameDay.setHours(0, 0, 0, 0)), $lte: new Date(lastWeekSameDay.setHours(23, 59, 59, 999)) } }).lean(),
-      Table.find(query).lean(),
+    const [todayAgg, ydayAgg, lwAgg, tables, activeOrders, recentOrders] = await Promise.all([
+      Invoice.aggregate([
+        { $match: { ...matchBase, createdAt: { $gte: todayStart, $lte: todayEnd } } },
+        { $group: { _id: null, revenue: { $sum: '$grandTotalINR' }, count: { $sum: 1 } } },
+      ]),
+      Invoice.aggregate([
+        { $match: { ...matchBase, createdAt: { $gte: ydayStart, $lte: ydayEnd } } },
+        { $group: { _id: null, revenue: { $sum: '$grandTotalINR' } } },
+      ]),
+      Invoice.aggregate([
+        { $match: { ...matchBase, createdAt: { $gte: lwStart, $lte: lwEnd } } },
+        { $group: { _id: null, revenue: { $sum: '$grandTotalINR' } } },
+      ]),
+      Table.find(query).select('status').lean(),
       Order.countDocuments({ ...query, status: 'OPEN' }),
-      Invoice.find(query).sort('-createdAt').limit(10).populate('branchId', 'name').lean(),
+      Invoice.find(query)
+        .sort('-createdAt')
+        .limit(10)
+        .select('invoiceNumber tableNumber waiterName grandTotalINR paymentMode createdAt branchId')
+        .populate('branchId', 'name')
+        .lean(),
     ]);
 
-    const todayRevenue = todayInvoices.reduce((s, i) => s + i.grandTotalINR, 0);
-    const ydayRevenue = ydayInvoices.reduce((s, i) => s + i.grandTotalINR, 0);
-    const lwRevenue = lwInvoices.reduce((s, i) => s + i.grandTotalINR, 0);
+    const todayRevenue = +(todayAgg[0]?.revenue || 0).toFixed(2);
+    const todayOrders = todayAgg[0]?.count || 0;
+    const ydayRevenue = ydayAgg[0]?.revenue || 0;
+    const lwRevenue = lwAgg[0]?.revenue || 0;
 
     const occupiedTables = tables.filter(t => t.status === 'OCCUPIED').length;
     const occupancyRate = tables.length > 0 ? Math.round((occupiedTables / tables.length) * 100) : 0;
 
     const payload = {
       todayRevenue,
-      todayOrders: todayInvoices.length,
-      avgOrderValue: todayInvoices.length > 0 ? +(todayRevenue / todayInvoices.length).toFixed(2) : 0,
+      todayOrders,
+      avgOrderValue: todayOrders > 0 ? +(todayRevenue / todayOrders).toFixed(2) : 0,
       vsYesterday: ydayRevenue > 0 ? +((todayRevenue - ydayRevenue) / ydayRevenue * 100).toFixed(1) : 0,
       vsLastWeek: lwRevenue > 0 ? +((todayRevenue - lwRevenue) / lwRevenue * 100).toFixed(1) : 0,
       occupancyRate,
@@ -195,25 +235,35 @@ export const liveDashboard = async (req: AuthRequest, res: Response) => {
 export const revenueTrend = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const bId = req.user!.branchId || 'all';
+    const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
     const cacheKey = `analytics:revenueTrend:${rid.toString()}:${bId}`;
     try {
       const cached = await redis.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(); d.setDate(d.getDate() - (6 - i)); return d.toISOString().slice(0, 10);
+    const days = Array.from({ length: 7 }, (_, i) =>
+      getISTDateISO(new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000))
+    );
+    const { start } = dayRange(days[0]);
+    const { end } = dayRange(days[days.length - 1]);
+
+    const agg = await Invoice.aggregate([
+      { $match: { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } },
+          revenue: { $sum: '$grandTotalINR' },
+          orders: { $sum: 1 },
+        },
+      },
+    ]);
+    const aggMap = new Map(agg.map((a: any) => [a._id, a]));
+    const data = days.map((date) => {
+      const row = aggMap.get(date);
+      return { date, revenue: +(row?.revenue || 0).toFixed(2), orders: row?.orders || 0 };
     });
-
-    const query = getBaseQuery(req);
-
-    const data = await Promise.all(days.map(async date => {
-      const { start, end } = dayRange(date);
-      const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } }).lean();
-      const revenue = invoices.reduce((s, i) => s + i.grandTotalINR, 0);
-      return { date, revenue: +revenue.toFixed(2), orders: invoices.length };
-    }));
 
     try { await redis.set(cacheKey, JSON.stringify(data), 'EX', 300); } catch { /* ignore */ }
     return res.json(data);
@@ -225,24 +275,34 @@ export const revenueTrend = async (req: AuthRequest, res: Response) => {
 export const hourlyVolume = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const bId = req.user!.branchId || 'all';
+    const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
     const cacheKey = `analytics:hourlyVolume:${rid.toString()}:${bId}`;
     try {
       const cached = await redis.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getISTDateISO();
     const { start, end } = dayRange(todayStr);
 
-    const query = getBaseQuery(req);
-    const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } }).lean();
+    const agg = await Invoice.aggregate([
+      { $match: { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } } },
+      {
+        $group: {
+          _id: { $hour: { date: '$createdAt', timezone: 'Asia/Kolkata' } },
+          orders: { $sum: 1 },
+          revenue: { $sum: '$grandTotalINR' },
+        },
+      },
+    ]);
     const hourMap = Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: 0, revenue: 0 }));
-    invoices.forEach(inv => {
-      const h = new Date(inv.createdAt as Date).getHours();
-      hourMap[h].orders++;
-      hourMap[h].revenue += inv.grandTotalINR;
-    });
+    for (const row of agg) {
+      if (row._id >= 0 && row._id < 24) {
+        hourMap[row._id].orders = row.orders;
+        hourMap[row._id].revenue = +row.revenue.toFixed(2);
+      }
+    }
 
     const payload = hourMap.filter(h => h.hour >= 7 && h.hour <= 23);
     try { await redis.set(cacheKey, JSON.stringify(payload), 'EX', 300); } catch { /* ignore */ }
@@ -255,8 +315,9 @@ export const hourlyVolume = async (req: AuthRequest, res: Response) => {
 export const revenueByCategory = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const bId = req.user!.branchId || 'all';
-    const dateStr = (req.query.date as string) || new Date().toISOString().slice(0, 10);
+    const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
+    const dateStr = (req.query.date as string) || getISTDateISO();
     const cacheKey = `analytics:revenueByCategory:${rid.toString()}:${bId}:${dateStr}`;
     try {
       const cached = await redis.get(cacheKey);
@@ -264,17 +325,31 @@ export const revenueByCategory = async (req: AuthRequest, res: Response) => {
     } catch { /* Redis unavailable — fall through to DB */ }
 
     const { start, end } = dayRange(dateStr);
-    const query = getBaseQuery(req);
-    // aggregate match needs raw object
-    const matchQuery = { ...query, createdAt: { $gte: start, $lte: end } };
-    // Mongoose convert objectid
-    matchQuery.restaurantId = rid;
-    if (matchQuery.branchId) matchQuery.branchId = new mongoose.Types.ObjectId(matchQuery.branchId as string);
+    const matchQuery = { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } };
 
     const result = await Invoice.aggregate([
       { $match: matchQuery },
       { $unwind: '$lineItems' },
-      { $group: { _id: '$lineItems.hsnCode', total: { $sum: '$lineItems.lineTotal' } } },
+      {
+        $lookup: {
+          from: 'menuitems',
+          let: { itemName: '$lineItems.name', restId: '$restaurantId' },
+          pipeline: [
+            { $match: { $expr: { $and: [{ $eq: ['$restaurantId', '$$restId'] }, { $eq: ['$name', '$$itemName'] }] } } },
+            { $limit: 1 },
+            { $lookup: { from: 'menucategories', localField: 'categoryId', foreignField: '_id', as: 'cat' } },
+            { $project: { categoryName: { $arrayElemAt: ['$cat.name', 0] } } },
+          ],
+          as: 'menuMeta',
+        },
+      },
+      {
+        $group: {
+          _id: { $ifNull: [{ $arrayElemAt: ['$menuMeta.categoryName', 0] }, 'Retail / Other'] },
+          total: { $sum: '$lineItems.lineTotal' },
+        },
+      },
+      { $sort: { total: -1 } },
     ]);
     try { await redis.set(cacheKey, JSON.stringify(result), 'EX', 300); } catch { /* ignore */ }
     return res.json(result);
@@ -425,42 +500,69 @@ export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
 export const salesReport = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const bId = req.user!.branchId || 'all';
+    const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
     const { from, to } = req.query as { from: string; to: string };
     const cacheKey = `analytics:salesReport:${rid.toString()}:${bId}:${from || 'all'}:${to || 'all'}`;
-    const cached = await redis.get(cacheKey);
-    if (cached) return res.json(JSON.parse(cached));
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) return res.json(JSON.parse(cached));
+    } catch { /* ignore */ }
 
-    const start = from ? new Date(from) : new Date(new Date().setDate(new Date().getDate() - 30));
-    const end = to ? new Date(to) : new Date();
-    end.setHours(23, 59, 59, 999);
+    const defaultFrom = getISTDateISO(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
+    const start = from ? dayRange(from).start : dayRange(defaultFrom).start;
+    const end = to ? dayRange(to).end : dayRange(getISTDateISO()).end;
 
-    const query = getBaseQuery(req);
-    const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } }).read('secondaryPreferred').lean();
+    const matchStage = { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } };
 
-    // Payment mode split
+    const [facetResult] = await Invoice.aggregate([
+      { $match: matchStage },
+      {
+        $facet: {
+          totals: [
+            { $group: { _id: null, totalRevenue: { $sum: '$grandTotalINR' }, totalOrders: { $sum: 1 } } },
+          ],
+          modes: [
+            { $group: { _id: '$paymentMode', amount: { $sum: '$grandTotalINR' } } },
+          ],
+          items: [
+            { $unwind: '$lineItems' },
+            {
+              $group: {
+                _id: {
+                  $concat: [
+                    '$lineItems.name',
+                    { $cond: [{ $ifNull: ['$lineItems.variantName', false] }, { $concat: [' (', '$lineItems.variantName', ')'] }, ''] },
+                  ],
+                },
+                qty: { $sum: '$lineItems.quantity' },
+                revenue: { $sum: '$lineItems.lineTotal' },
+              },
+            },
+            { $project: { _id: 0, name: '$_id', qty: 1, revenue: { $round: ['$revenue', 2] } } },
+            { $sort: { revenue: -1 } },
+          ],
+        },
+      },
+    ]).read('secondaryPreferred');
+
+    const totalRevenue = +(facetResult?.totals?.[0]?.totalRevenue || 0).toFixed(2);
+    const totalOrders = facetResult?.totals?.[0]?.totalOrders || 0;
     const modeMap: Record<string, number> = { CASH: 0, CARD: 0, UPI: 0, SPLIT: 0 };
-    invoices.forEach(i => { modeMap[i.paymentMode] = (modeMap[i.paymentMode] || 0) + i.grandTotalINR; });
-
-    // Top items
-    const itemMap: Record<string, { name: string; qty: number; revenue: number }> = {};
-    invoices.forEach(inv => inv.lineItems.forEach(l => {
-      const k = l.name + (l.variantName ? ` (${l.variantName})` : '');
-      if (!itemMap[k]) itemMap[k] = { name: k, qty: 0, revenue: 0 };
-      itemMap[k].qty += l.quantity;
-      itemMap[k].revenue += l.lineTotal;
-    }));
-    const sortedItems = Object.values(itemMap).sort((a, b) => b.revenue - a.revenue);
+    for (const m of facetResult?.modes || []) {
+      modeMap[m._id] = +(m.amount || 0).toFixed(2);
+    }
+    const sortedItems = facetResult?.items || [];
 
     const payload = {
-      totalRevenue: +invoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(2),
-      totalOrders: invoices.length,
-      avgBillValue: invoices.length > 0 ? +(invoices.reduce((s, i) => s + i.grandTotalINR, 0) / invoices.length).toFixed(2) : 0,
+      totalRevenue,
+      totalOrders,
+      avgBillValue: totalOrders > 0 ? +(totalRevenue / totalOrders).toFixed(2) : 0,
       paymentModeSplit: modeMap,
       top10Items: sortedItems.slice(0, 10),
       bottom10Items: sortedItems.slice(-10).reverse(),
     };
-    await redis.set(cacheKey, JSON.stringify(payload), 'EX', 300);
+    try { await redis.set(cacheKey, JSON.stringify(payload), 'EX', 300); } catch { /* ignore */ }
     return res.json(payload);
   } catch { return res.status(500).json({ error: 'Server error' }); }
 };
@@ -470,7 +572,8 @@ export const salesReport = async (req: AuthRequest, res: Response) => {
 export const monthlyComparison = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const bId = req.user!.branchId || 'all';
+    const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
     const cacheKey = `analytics:monthlyComparison:${rid.toString()}:${bId}`;
     try {
       const cached = await redis.get(cacheKey);
@@ -479,18 +582,28 @@ export const monthlyComparison = async (req: AuthRequest, res: Response) => {
 
     const months = Array.from({ length: 6 }, (_, i) => {
       const d = new Date(); d.setMonth(d.getMonth() - (5 - i));
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      return getISTMonthISO(d);
+    });
+    const { start } = monthRange(months[0]);
+    const { end } = monthRange(months[months.length - 1]);
+
+    const agg = await Invoice.aggregate([
+      { $match: { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: 'Asia/Kolkata' } },
+          revenue: { $sum: '$grandTotalINR' },
+          orders: { $sum: 1 },
+        },
+      },
+    ]);
+    const aggMap = new Map(agg.map((a: any) => [a._id, a]));
+    const data = months.map((m) => {
+      const row = aggMap.get(m);
+      return { month: m, revenue: +(row?.revenue || 0).toFixed(2), orders: row?.orders || 0 };
     });
 
-    const query = getBaseQuery(req);
-
-    const data = await Promise.all(months.map(async m => {
-      const { start, end } = monthRange(m);
-      const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } }).lean();
-      const revenue = invoices.reduce((s, i) => s + i.grandTotalINR, 0);
-      return { month: m, revenue: +revenue.toFixed(2), orders: invoices.length };
-    }));
-
+    try { await redis.set(cacheKey, JSON.stringify(data), 'EX', 300); } catch { /* ignore */ }
     return res.json(data);
   } catch { return res.status(500).json({ error: 'Server error' }); }
 };

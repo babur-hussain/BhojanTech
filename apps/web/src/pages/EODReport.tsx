@@ -1,23 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import { EODSummary } from '@restaurant/types';
-import { TrendingUp, Banknote, CreditCard, Smartphone, Receipt, Tag, Download } from 'lucide-react';
+import { TrendingUp, Banknote, CreditCard, Smartphone, Receipt, Tag, Download, AlertTriangle, RefreshCw } from 'lucide-react';
 import { api } from '../utils/api';
 import { useBranchStore } from '../store/branchStore';
+import PageLoader from '../components/PageLoader';
 
 export default function EODReport() {
   const { selectedBranchId } = useBranchStore();
   const [date, setDate]     = useState(new Date().toISOString().slice(0, 10));
   const [eod, setEOD]       = useState<EODSummary | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const fetch_ = async () => {
     setLoading(true);
+    setError('');
     try {
       const qs = selectedBranchId === 'all' ? `date=${date}&branchId=all` : `date=${date}&branchId=${selectedBranchId}`;
       const res = await api.get(`/billing/eod?${qs}`);
       setEOD(res.data);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setError(e?.response?.data?.error || 'Failed to load EOD report.');
     } finally {
       setLoading(false);
     }
@@ -25,8 +29,28 @@ export default function EODReport() {
 
   useEffect(() => { fetch_(); }, [date, selectedBranchId]);
 
+  if (loading && !eod) {
+    return <PageLoader message="Loading EOD report…" />;
+  }
+
+  if (error && !eod) {
+    return (
+      <div className="max-w-md mx-auto mt-16 bg-white rounded-2xl border border-red-200 p-8 text-center space-y-4">
+        <AlertTriangle size={40} className="text-red-500 mx-auto" />
+        <p className="text-red-700 font-semibold">{error}</p>
+        <button
+          type="button"
+          onClick={fetch_}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-maroon text-white rounded-lg text-sm font-semibold hover:bg-opacity-90"
+        >
+          <RefreshCw size={15} /> Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!eod) {
-    return <div className="flex justify-center items-center h-96 text-gray-400">Loading EOD data…</div>;
+    return <PageLoader message="Loading EOD data…" />;
   }
 
   const pct = (v: number) => eod.totalRevenue ? ((v / eod.totalRevenue) * 100).toFixed(1) : '0';

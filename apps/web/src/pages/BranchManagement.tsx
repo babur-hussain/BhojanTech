@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, MapPin, Phone, Building, Save, X } from 'lucide-react';
+import { Plus, Edit2, MapPin, Phone, Building, Save, X, Loader2 } from 'lucide-react';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
+import { toast } from '../utils/feedback';
 
 interface Branch {
     _id?: string;
@@ -62,7 +63,7 @@ export default function BranchManagement() {
             const branchId = editingBranch._id || editingBranch.id;
 
             if (!editingBranch.name || !editingBranch.invoicePrefix || !editingBranch.address || !editingBranch.city || !editingBranch.pincode || !editingBranch.phone) {
-                alert('Please fill in all required fields (marked with *)');
+                toast.warning('Please fill in all required fields (marked with *)');
                 setSaving(false);
                 return;
             }
@@ -81,10 +82,11 @@ export default function BranchManagement() {
 
             setModalOpen(false);
             setEditingBranch({});
+            toast.success(branchId ? 'Branch updated!' : 'Branch created!');
             await fetchData();
         } catch (e: any) {
             console.error('Failed to save branch', e);
-            alert(e.response?.data?.error || 'Failed to save branch');
+            toast.error(e.response?.data?.error || 'Failed to save branch');
         } finally {
             setSaving(false);
         }
@@ -134,7 +136,7 @@ export default function BranchManagement() {
                                             {branch.isActive ? 'Active' : 'Offline'}
                                         </span>
                                     </div>
-                                    <button onClick={() => { setEditingBranch(branch); setModalOpen(true); }} className="text-gray-400 hover:text-brand-600 p-1.5 opacity-0 group-hover:opacity-100 transition-opacity bg-gray-50 rounded-md">
+                                    <button type="button" onClick={() => { setEditingBranch(branch); setModalOpen(true); }} className="text-gray-500 hover:text-brand-600 p-1.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus:opacity-100 transition-opacity bg-gray-50 rounded-md" aria-label={`Edit ${branch.name}`}>
                                         <Edit2 size={16} />
                                     </button>
                                 </div>
@@ -243,7 +245,7 @@ export default function BranchManagement() {
                                 Cancel
                             </button>
                             <button disabled={saving} onClick={handleSave} className="bg-saffron hover:bg-orange-600 disabled:opacity-50 text-white font-bold py-2.5 px-8 rounded-xl flex justify-center items-center gap-2 transition-all shadow-sm shadow-orange-200 hover:shadow-orange-300 hover:-translate-y-0.5">
-                                {saving ? <PageLoader /> : <Save size={18} />}
+                                {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
                                 {saving ? 'Saving...' : 'Save Branch'}
                             </button>
                         </div>

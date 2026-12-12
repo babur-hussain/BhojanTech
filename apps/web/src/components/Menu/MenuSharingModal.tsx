@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle, Share2, Loader2, Search } from 'lucide-react';
 import { api } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Props {
   categories: any[];
@@ -65,8 +66,14 @@ export default function MenuSharingModal({ categories, items, onClose, onSuccess
   };
 
   const handleSubmit = async () => {
-    if (selectedBranches.length === 0) return alert('Select at least one target branch.');
-    if (selectedCategories.length === 0 && selectedItems.length === 0) return alert('Select at least one category or item to share.');
+    if (selectedBranches.length === 0) {
+      toast.warning('Select at least one target branch.');
+      return;
+    }
+    if (selectedCategories.length === 0 && selectedItems.length === 0) {
+      toast.warning('Select at least one category or item to share.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -76,10 +83,10 @@ export default function MenuSharingModal({ categories, items, onClose, onSuccess
         itemIds: selectedItems,
         overwrite
       });
-      alert('Menu items shared successfully!');
+      toast.success('Menu items shared successfully!');
       onSuccess();
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to share menu');
+      toast.error(err.response?.data?.error || 'Failed to share menu');
     } finally {
       setIsSubmitting(false);
     }

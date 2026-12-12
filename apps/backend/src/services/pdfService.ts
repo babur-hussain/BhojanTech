@@ -5,6 +5,27 @@ import { IInvoice } from '../models/Invoice';
 import { IRestaurant } from '../models/Restaurant';
 
 import { IBranch } from '../models/Branch';
+import { extractS3Key, getS3Object } from '../utils/s3';
+
+function isSafeExternalLogoUrl(rawUrl: string): boolean {
+    try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'https:') return false;
+        const host = parsed.hostname.toLowerCase();
+        if (
+            host === 'localhost' ||
+            host.endsWith('.local') ||
+            host.endsWith('.internal') ||
+            /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
+            host === '::1'
+        ) {
+            return false;
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
 
 export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, branch?: IBranch | null): Promise<Buffer> => {
     return new Promise(async (resolve, reject) => {
@@ -34,22 +55,26 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
             
             if (restaurant.logoUrl) {
                 try {
-                    let fetchUrl = restaurant.logoUrl;
-                    if (fetchUrl.startsWith('/')) {
-                        const port = process.env.PORT || 8080;
-                        fetchUrl = `http://localhost:${port}${fetchUrl}`;
-                    } else if (fetchUrl.includes('.s3.amazonaws.com')) {
-                        // Convert S3 URL to proxy URL since direct S3 might have CORS or signature issues
-                        const s3Match = fetchUrl.match(/https?:\/\/[^/]*\.s3[^/]*\.amazonaws\.com\/(.+)$/);
-                        if (s3Match) {
-                            const port = process.env.PORT || 8080;
-                            fetchUrl = `http://localhost:${port}/api/media/${s3Match[1]}`;
+                    const s3Key = extractS3Key(restaurant.logoUrl);
+                    let rawBuffer: Buffer | null = null;
+                    if (s3Key) {
+                        const s3Obj = await getS3Object(s3Key);
+                        const chunks: Buffer[] = [];
+                        for await (const chunk of s3Obj.body) {
+                            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
                         }
+                        rawBuffer = Buffer.concat(chunks);
+                    } else if (isSafeExternalLogoUrl(restaurant.logoUrl)) {
+                        const response = await axios.get(restaurant.logoUrl, {
+                            responseType: 'arraybuffer',
+                            timeout: 5000,
+                            maxRedirects: 2,
+                        });
+                        rawBuffer = Buffer.from(response.data, 'binary');
                     }
-                    
-                    const response = await axios.get(fetchUrl, { responseType: 'arraybuffer', timeout: 5000 });
-                    const rawBuffer = Buffer.from(response.data, 'binary');
-                    logoBuffer = await sharp(rawBuffer).png().toBuffer();
+                    if (rawBuffer) {
+                        logoBuffer = await sharp(rawBuffer).png().toBuffer();
+                    }
                 } catch (e: any) {
                     console.error("Failed to load logo for PDF from url:", restaurant.logoUrl, e.message);
                 }

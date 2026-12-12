@@ -16,8 +16,8 @@ router.get('/*', async (req: Request, res: Response) => {
   try {
     // Extract the S3 key from the URL path after /api/media/
     const key = req.params[0];
-    if (!key) {
-      return res.status(400).json({ error: 'No media key specified' });
+    if (!key || key.includes('..') || key.includes('\\')) {
+      return res.status(400).json({ error: 'Invalid media key' });
     }
 
     // Security: only allow access to known prefixes
@@ -29,8 +29,16 @@ router.get('/*', async (req: Request, res: Response) => {
 
     const s3Object = await getS3Object(key);
 
-    // Set appropriate headers
-    res.setHeader('Content-Type', s3Object.contentType);
+    // Prevent Stored XSS via inline SVG/HTML served from the API origin
+    const safeInlineTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (safeInlineTypes.has(s3Object.contentType)) {
+      res.setHeader('Content-Type', s3Object.contentType);
+    } else {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment');
+    }
     if (s3Object.contentLength) {
       res.setHeader('Content-Length', s3Object.contentLength);
     }

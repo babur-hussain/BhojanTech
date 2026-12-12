@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { UserRole } from '@restaurant/types';
+import { UserRole, Permission } from '@restaurant/types';
 import { auth } from '../config/firebase';
 import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
 import axios from 'axios';
@@ -10,8 +10,28 @@ interface AuthUser {
   role: UserRole;
   restaurantId?: string;
   branchId?: string;
+  accessibleBranches?: string[];
+  selectedBranchId?: string | null;
   name?: string;
-  permissions?: string[];
+  permissions?: Permission[];
+}
+
+const USER_CACHE_KEY = 'authUserCache';
+
+function readCachedUser(): AuthUser | null {
+  try {
+    const raw = sessionStorage.getItem(USER_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(u: AuthUser | null) {
+  try {
+    if (u) sessionStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
+    else sessionStorage.removeItem(USER_CACHE_KEY);
+  } catch { /* ignore */ }
 }
 
 interface AuthContextType {
@@ -37,6 +57,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { user: backendUser, accessToken: jwt, refreshToken } = response.data;
 
     setUser(backendUser);
+    writeCachedUser(backendUser);
     setAccessToken(jwt);
     localStorage.setItem('accessToken', jwt);
     if (refreshToken) {
@@ -51,12 +72,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     const token = localStorage.getItem('accessToken');
-    if (token) {
+    const refreshToken = localStorage.getItem('refreshToken');
+    if (token || refreshToken) {
       try {
         await axios.post(
           `${API_BASE}/api/auth/logout`,
-          {},
-          { headers: { Authorization: `Bearer ${token}` } }
+          { refreshToken },
+          token ? { headers: { Authorization: `Bearer ${token}` } } : undefined
         );
       } catch {
         // Ignore logout errors — clear state regardless
@@ -64,14 +86,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     await firebaseSignOut(auth);
     setUser(null);
+    writeCachedUser(null);
     setAccessToken(null);
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
+    useBranchStore.getState().clearBranches();
   };
 
   useEffect(() => {
-    // On mount, if we have a stored token, try to restore the user session
-    // by getting the current Firebase user and re-fetching a fresh token
+    const onTokenRefresh = (ev: Event) => {
+      const nextToken = (ev as CustomEvent<string>).detail;
+      if (nextToken) setAccessToken(nextToken);
+    };
+    window.addEventListener('bhojantech:token_refreshed', onTokenRefresh);
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         try {
@@ -79,31 +107,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const response = await axios.post(`${API_BASE}/api/auth/login`, { firebaseToken: freshToken });
           const { user: backendUser, accessToken: jwt, refreshToken } = response.data;
           setUser(backendUser);
+          writeCachedUser(backendUser);
           setAccessToken(jwt);
           localStorage.setItem('accessToken', jwt);
           if (refreshToken) {
             localStorage.setItem('refreshToken', refreshToken);
           }
 
-          // Hydrate branch store from server — this syncs the branch across devices
           if (backendUser.selectedBranchId) {
             useBranchStore.getState().initFromServer(backendUser.selectedBranchId);
           }
         } catch (err: any) {
           const status = err?.response?.status;
           if (status === 401 || status === 403) {
-            // Genuine auth failure — clear session
             console.warn('Session restore: auth rejected, clearing session');
             localStorage.removeItem('accessToken');
             localStorage.removeItem('refreshToken');
+            writeCachedUser(null);
             setAccessToken(null);
             setUser(null);
           } else {
-            // Transient server error (429 rate limit, 500, network) — preserve existing session
-            console.warn('Session restore failed with transient error, keeping existing session:', status);
-            // Try to keep the user alive from stored token if available
+            // Transient server error (429 rate limit, 500, network) — restore cached user + token
+            console.warn('Session restore failed with transient error, preserving existing session:', status);
             const storedToken = localStorage.getItem('accessToken');
-            if (!storedToken) {
+            const cachedUser = readCachedUser();
+            if (storedToken && cachedUser) {
+              setAccessToken(storedToken);
+              setUser(cachedUser);
+            } else {
               setUser(null);
               setAccessToken(null);
             }
@@ -111,6 +142,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         setUser(null);
+        writeCachedUser(null);
         setAccessToken(null);
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
@@ -118,7 +150,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      window.removeEventListener('bhojantech:token_refreshed', onTokenRefresh);
+      unsubscribe();
+    };
   }, []);
 
   return (

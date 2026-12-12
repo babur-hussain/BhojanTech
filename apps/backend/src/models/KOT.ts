@@ -50,4 +50,7 @@ const KOTSchema: Schema = new Schema(
   { timestamps: true }
 );
 
+KOTSchema.index({ restaurantId: 1, branchId: 1, status: 1, createdAt: 1 });
+KOTSchema.index({ orderId: 1 });
+
 export const KOT = mongoose.model<IKOT>('KOT', KOTSchema);

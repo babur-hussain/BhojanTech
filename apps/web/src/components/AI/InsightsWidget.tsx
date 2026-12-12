@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Lightbulb, Sparkles } from 'lucide-react';
+import { api } from '../../utils/api';
 
 interface AIInsight {
-    _id: string;
-    insightText: string;
-    category: string;
-    dateGenerated: string;
+    _id?: string;
+    insightText?: string;
+    insight?: string;
+    title?: string;
+    category?: string;
+    dateGenerated?: string;
 }
 
 export default function InsightsWidget() {
@@ -13,11 +16,13 @@ export default function InsightsWidget() {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        fetch('https://server.bhojantech.lfvs.in/api/ai/insights')
-            .then(res => res.json())
-            .then(data => {
+        api.get('/ai/insights')
+            .then(res => {
+                const data = res.data;
                 if (Array.isArray(data)) {
                     setInsights(data);
+                } else if (Array.isArray(data?.insights)) {
+                    setInsights(data.insights);
                 }
             })
             .catch(err => console.error("Could not load insights:", err))
@@ -50,7 +55,10 @@ export default function InsightsWidget() {
                 {insights.map((insight, idx) => (
                     <div key={insight._id || idx} className="flex items-start space-x-3 bg-white p-3 rounded-lg shadow-sm border border-orange-50/50">
                         <span className="text-[#F47E3E] font-bold text-lg leading-none mt-1">•</span>
-                        <p className="text-gray-700 leading-snug">{insight.insightText}</p>
+                        <p className="text-gray-700 leading-snug">
+                            {insight.title ? <strong>{insight.title}: </strong> : null}
+                            {insight.insightText || insight.insight}
+                        </p>
                     </div>
                 ))}
             </div>

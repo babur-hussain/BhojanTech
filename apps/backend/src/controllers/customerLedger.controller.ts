@@ -32,6 +32,17 @@ export const createLedgerEntry = async (params: {
   createdBy?: string;
   createdByName?: string;
 }) => {
+  const customerExists = await Customer.exists({ _id: params.customerId, restaurantId: params.restaurantId });
+  if (!customerExists) {
+    throw new Error('Customer not found for this restaurant');
+  }
+  if (params.referenceType === 'Invoice' && params.referenceId) {
+    const invoiceExists = await Invoice.exists({ _id: params.referenceId, restaurantId: params.restaurantId });
+    if (!invoiceExists) {
+      throw new Error('Invoice not found for this restaurant');
+    }
+  }
+
   const balance = await getCurrentBalance(params.customerId, params.restaurantId);
   // DEBIT = customer owes more (positive balance = customer owes)
   // CREDIT = customer paid / refund (reduces balance)
@@ -300,7 +311,10 @@ export const applyAdvanceToInvoice = async (req: AuthRequest, res: Response) => 
       return res.status(400).json({ error: `Only ₹${availableCredit.toFixed(2)} credit available` });
     }
 
-    const invoice = await Invoice.findById(invoiceId);
+    const invoice = await Invoice.findOne({ _id: invoiceId, restaurantId });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found for this restaurant' });
+    }
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),

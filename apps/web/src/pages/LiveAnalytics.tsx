@@ -3,12 +3,14 @@ import { api } from '../utils/api';
 import { Activity, TrendingUp, ShoppingBag, Clock, Users } from 'lucide-react';
 import PageLoader from '../components/PageLoader';
 import { useBranchStore } from '../store/branchStore';
+import { useSocket } from '../hooks/useSocket';
 
 const inrFormat = (val: number) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
 
 export default function LiveAnalytics() {
     const { selectedBranchId } = useBranchStore();
+    const { subscribe } = useSocket();
     const [data, setData] = useState<any>(null);
     const [error, setError] = useState(false);
     const [lastTick, setLastTick] = useState(new Date());
@@ -16,7 +18,7 @@ export default function LiveAnalytics() {
     const fetchLive = async () => {
         try {
             setError(false);
-            const qs = `?branchId=${selectedBranchId}`;
+            const qs = selectedBranchId ? `?branchId=${selectedBranchId}` : '';
             const res = await api.get(`/analytics/dashboard${qs}`);
             setData(res.data);
             setLastTick(new Date());
@@ -28,9 +30,24 @@ export default function LiveAnalytics() {
 
     useEffect(() => {
         fetchLive();
-        const t = setInterval(fetchLive, 5000); // Super fast 5s polling for true "Live" feel
-        return () => clearInterval(t);
-    }, [selectedBranchId]);
+        const t = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchLive();
+            }
+        }, 15000);
+        const onVis = () => {
+            if (document.visibilityState === 'visible') fetchLive();
+        };
+        document.addEventListener('visibilitychange', onVis);
+        const unsubOrder = subscribe('order_update', fetchLive);
+        const unsubTable = subscribe('table_update', fetchLive);
+        return () => {
+            clearInterval(t);
+            document.removeEventListener('visibilitychange', onVis);
+            unsubOrder();
+            unsubTable();
+        };
+    }, [selectedBranchId, subscribe]);
 
     if (!data) {
         if (error) {

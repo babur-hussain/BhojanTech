@@ -2,19 +2,25 @@ import { Request, Response } from 'express';
 import { Invoice } from '../models/Invoice';
 import { Restaurant } from '../models/Restaurant';
 import { generateInvoicePDF } from '../services/pdfService';
-
 import { Branch } from '../models/Branch';
+import { verifyInvoicePdfToken } from '../utils/security';
 
 /**
  * Public route to download an invoice as a PDF.
- * This is used so that Meta / LoomiFlow can fetch the document to send via WhatsApp.
+ * Requires a valid HMAC-SHA256 signed token & expiration timestamp.
  */
 export const downloadInvoicePDF = async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
+        const token = req.query.token as string | undefined;
+        const exp = req.query.exp as string | undefined;
 
         if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
             return res.status(400).json({ error: 'Invalid invoice ID' });
+        }
+
+        if (!verifyInvoicePdfToken(id, token, exp)) {
+            return res.status(403).json({ error: 'Invalid or expired invoice link' });
         }
 
         const invoice = await Invoice.findById(id);

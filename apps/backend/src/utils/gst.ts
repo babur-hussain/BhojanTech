@@ -1,4 +1,5 @@
 import { GSTSlabBreakup, InvoiceLineItem, OrderItem } from '@restaurant/types';
+import { getISTDateCompact } from './istDate';
 
 const HSN_RESTAURANT = '9963';
 
@@ -70,7 +71,6 @@ export function computeGSTBreakup(
  */
 export function generateInvoiceNumber(sequence: number, branchPrefix?: string): string {
   const prefix = branchPrefix || 'INV';
-  const d = new Date();
-  const datePart = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const datePart = getISTDateCompact();
   return `${prefix}-${datePart}-${String(sequence).padStart(4, '0')}`;
 }

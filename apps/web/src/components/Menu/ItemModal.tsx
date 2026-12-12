@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { MenuItem, MenuCategory, ItemVariant } from '@restaurant/types';
 import { X, Plus, Trash2, Upload, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import { api, getMediaUrl } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Props {
   item: MenuItem | null;
@@ -116,7 +117,7 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
 
     } catch (error: any) {
       console.error('Upload failed', error);
-      alert(error?.response?.data?.error || 'Failed to upload images. Please try again.');
+      toast.error(error?.response?.data?.error || 'Failed to upload images. Please try again.');
     } finally {
       setIsUploading(false);
     }
@@ -339,7 +340,7 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
                           <button
                             type="button"
                             onClick={() => setFormData(prev => ({ ...prev, imageUrls: prev.imageUrls?.filter((_, i) => i !== idx) }))}
-                            className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                            className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus:opacity-100 transition-opacity"
                           >
                             <X size={12} />
                           </button>

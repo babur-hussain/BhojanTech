@@ -1,10 +1,11 @@
 import { Response } from 'express';
 import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
-import { Customer } from '../models/Customer';
+import { Customer, computePhoneHash } from '../models/Customer';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Order } from '../models/Order';
 import { resolveSegment } from '../services/loyaltyService';
+import { escapeRegex } from '../utils/security';
 
 // ─── Lookup by phone (for billing screen) ────────────────────────────────────
 
@@ -51,7 +52,8 @@ export const lookupCustomerByPhone = async (req: AuthRequest, res: Response) => 
 export const listCustomers = async (req: AuthRequest, res: Response) => {
     try {
         const restaurantId = req.user!.restaurantId;
-        const { q, segment, tier, limit = 50, cursor, sortBy = 'totalSpend', order = 'desc' } = req.query;
+        const { q, segment, tier, limit: rawLimit = 50, cursor, sortBy = 'totalSpend', order = 'desc' } = req.query;
+        const limit = Math.min(100, Math.max(1, Number(rawLimit) || 50));
 
         const filter: any = { restaurantId };
         if (cursor) {
@@ -66,38 +68,55 @@ export const listCustomers = async (req: AuthRequest, res: Response) => {
             : 'totalSpend';
 
         // If searching by query, check if it's numeric (phone search)
-        const isPhoneSearch = q && /^\d+$/.test(q as string);
+        const qStr = typeof q === 'string' ? q.trim() : '';
+        const isPhoneSearch = qStr.length > 0 && /^\d+$/.test(qStr);
 
-        if (q && !isPhoneSearch) {
-            // Text search by name only (phone regex won't work on encrypted fields)
-            filter.name = { $regex: q, $options: 'i' };
+        if (qStr && !isPhoneSearch) {
+            filter.name = { $regex: escapeRegex(qStr), $options: 'i' };
         }
 
         let customers;
         let total;
 
         if (isPhoneSearch) {
-            console.log(`[listCustomers] Phone search triggered for q: ${q}, restaurantId: ${restaurantId}`);
-            // For partial phone search, we must fetch and filter in memory because the DB field is encrypted
-            const allCustomers = await Customer.find(filter).sort({ [sortField]: sortOrder }).select('-otp -otpExpiresAt');
-            console.log(`[listCustomers] Fetched ${allCustomers.length} total customers for memory filter`);
-            
-            const matchedCustomers = [];
-            for (const c of allCustomers) {
-                if (c.decryptFieldsSync) c.decryptFieldsSync();
-                if (c.phone && c.phone.includes(q as string)) {
-                    matchedCustomers.push(c);
-                }
+            // Use indexed blind hash for exact 10-digit search or last-4 index for >=4 digits
+            let indexedMatches: any[] = [];
+            if (qStr.length >= 10) {
+                indexedMatches = await Customer.find({ ...filter, phoneHash: computePhoneHash(qStr) })
+                    .limit(limit)
+                    .select('-otp -otpExpiresAt');
+            } else if (qStr.length >= 4) {
+                indexedMatches = await Customer.find({ ...filter, phoneLast4: qStr.slice(-4) })
+                    .limit(limit)
+                    .select('-otp -otpExpiresAt');
             }
-            console.log(`[listCustomers] Matched ${matchedCustomers.length} customers for q: ${q}`);
-            total = matchedCustomers.length;
-            customers = matchedCustomers.slice(0, Number(limit));
+
+            if (indexedMatches.length > 0) {
+                customers = indexedMatches;
+                total = indexedMatches.length;
+            } else {
+                // Bounded legacy fallback (max 500 docs) for records created before phoneHash existed
+                const recentCandidates = await Customer.find(filter)
+                    .sort({ [sortField]: sortOrder })
+                    .limit(500)
+                    .select('-otp -otpExpiresAt');
+
+                const matchedCustomers = [];
+                for (const c of recentCandidates) {
+                    if (c.decryptFieldsSync) c.decryptFieldsSync();
+                    if (c.phone && c.phone.includes(qStr)) {
+                        matchedCustomers.push(c);
+                    }
+                }
+                total = matchedCustomers.length;
+                customers = matchedCustomers.slice(0, limit);
+            }
         } else {
             // Standard DB query
             const [dbCustomers, dbTotal] = await Promise.all([
                 Customer.find(filter)
                     .sort({ _id: -1 }) // Sort exactly by ID for cursor approach
-                    .limit(Number(limit))
+                    .limit(limit)
                     .select('-otp -otpExpiresAt'),
                 Customer.countDocuments(filter),
             ]);

@@ -1,5 +1,20 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import crypto from 'crypto';
 import { fieldEncryption } from 'mongoose-field-encryption';
+import { getFieldEncryptionSecret } from '../utils/security';
+
+export function computePhoneHash(phone: string): string {
+    const normalized = String(phone || '').trim();
+    return crypto
+        .createHmac('sha256', getFieldEncryptionSecret())
+        .update(normalized)
+        .digest('hex');
+}
+
+export function extractPhoneLast4(phone: string): string {
+    const digits = String(phone || '').replace(/\D/g, '');
+    return digits.slice(-4);
+}
 
 export type CustomerTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
 export type CustomerSegment = 'VIP' | 'REGULAR' | 'OCCASIONAL' | 'LAPSED' | 'NEW';
@@ -7,6 +22,8 @@ export type CustomerSegment = 'VIP' | 'REGULAR' | 'OCCASIONAL' | 'LAPSED' | 'NEW
 export interface ICustomer extends Document {
     restaurantId: mongoose.Types.ObjectId;
     phone: string;
+    phoneHash?: string;
+    phoneLast4?: string;
     name: string;
     email?: string;
     firstVisitDate: Date;
@@ -35,6 +52,8 @@ const CustomerSchema: Schema = new Schema(
     {
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
         phone: { type: String, required: true, index: true },
+        phoneHash: { type: String, index: true },
+        phoneLast4: { type: String, index: true },
         name: { type: String, required: true },
         email: { type: String },
         firstVisitDate: { type: Date, required: true },
@@ -67,14 +86,25 @@ const CustomerSchema: Schema = new Schema(
 
 // Compound unique — one customer profile per phone per restaurant
 CustomerSchema.index({ restaurantId: 1, phone: 1 }, { unique: true });
+CustomerSchema.index({ restaurantId: 1, phoneHash: 1 });
+CustomerSchema.index({ restaurantId: 1, phoneLast4: 1 });
 CustomerSchema.index({ restaurantId: 1, segment: 1 });
 CustomerSchema.index({ restaurantId: 1, tier: 1 });
 CustomerSchema.index({ restaurantId: 1, birthdayMonth: 1 });
 
+// Maintain blind index before fieldEncryption encrypts `phone`
+CustomerSchema.pre('validate', function (next) {
+    if (this.phone && typeof this.phone === 'string' && !this.phone.includes(':')) {
+        this.phoneHash = computePhoneHash(this.phone);
+        this.phoneLast4 = extractPhoneLast4(this.phone);
+    }
+    next();
+});
+
 // Encrypt phone at rest for PII compliance
 CustomerSchema.plugin(fieldEncryption, {
     fields: ['phone'],
-    secret: process.env.FIELD_ENCRYPTION_SECRET || 'change-me-to-a-32-char-secret!!',
+    secret: getFieldEncryptionSecret(),
     saltGenerator: (secret: string) => secret.substring(0, 16),
 });
 
@@ -83,9 +113,11 @@ export interface ICustomerModel extends mongoose.Model<ICustomer> {
 }
 
 CustomerSchema.statics.findByPhone = async function(restaurantId: any, phone: string) {
-    // Because phone is deterministically encrypted by mongoose-field-encryption,
-    // we can instantiate a dummy document to compute the encrypted string,
-    // then use it to query the database.
+    const hash = computePhoneHash(phone);
+    const byHash = await this.findOne({ restaurantId, phoneHash: hash });
+    if (byHash) return byHash;
+
+    // Legacy fallback for rows written before phoneHash existed
     const dummy = new this({ phone });
     if (dummy.encryptFieldsSync) dummy.encryptFieldsSync();
     return this.findOne({ restaurantId, phone: dummy.phone });

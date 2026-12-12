@@ -3,6 +3,7 @@ import PageLoader from '../../components/PageLoader';
 import { api } from '../../utils/api';
 import { useBranchStore } from '../../store/branchStore';
 import { Download, RefreshCw, AlertTriangle } from 'lucide-react';
+import { toast } from '../../utils/feedback';
 
 export default function GSTFiling() {
     const { selectedBranchId } = useBranchStore();
@@ -67,7 +68,7 @@ export default function GSTFiling() {
                                 link.click();
                                 link.remove();
                             } catch (e) {
-                                alert('Failed to download GSTR-1 Excel');
+                                toast.error('Failed to download GSTR-1 Excel');
                             }
                         }}
                         className="bg-green-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-green-700 transition flex items-center shadow-sm"

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShiftType } from '@restaurant/types';
 import { ChevronLeft, ChevronRight, Send, AlertCircle, Save, Plus, X, UserPlus } from 'lucide-react';
 import { api } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 const SHIFTS: ShiftType[] = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT'];
 const SHIFT_TIMES: Record<ShiftType, string> = {
@@ -188,10 +189,10 @@ export default function ShiftPlanner({ staff }: Props) {
         return { date: k, ...daySlots };
       });
       await api.put(`/staff/schedule/${weekStartStr}`, { days: daysPayload });
-      alert('Schedule saved successfully');
+      toast.success('Schedule saved successfully');
     } catch (e) {
       console.error('Failed to save schedule:', e);
-      alert('Failed to save schedule');
+      toast.error('Failed to save schedule');
     } finally {
       setSaving(false);
     }
@@ -202,10 +203,10 @@ export default function ShiftPlanner({ staff }: Props) {
       await handleSave();
       await api.post(`/staff/schedule/${weekStartStr}/publish`);
       setPublished(true);
-      alert('Schedule published! Staff will be notified.');
+      toast.success('Schedule published! Staff will be notified.');
     } catch (e) {
       console.error('Failed to publish schedule:', e);
-      alert('Failed to publish schedule');
+      toast.error('Failed to publish schedule');
     }
   };
 

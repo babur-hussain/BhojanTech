@@ -7,6 +7,7 @@ import { Supplier } from '../models/Supplier';
 import { PurchaseLog } from '../models/PurchaseLog';
 import { WastageLog } from '../models/WastageLog';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { runInTransaction } from '../utils/transaction';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -102,38 +103,54 @@ export const addStock = async (req: AuthRequest, res: Response) => {
       supplierId, invoiceNumber, purchaseDate,
     } = req.body;
 
+    const qty = Number(quantityAdded);
+    const unitCost = Number(costPerUnit);
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitCost) || unitCost < 0) {
+      return res.status(400).json({ error: 'Positive quantityAdded and non-negative costPerUnit required' });
+    }
+
     const query = getBaseQuery(req);
     query._id = inventoryItemId;
-    const item = await InventoryItem.findOne(query);
-    if (!item) return res.status(404).json({ error: 'Item not found' });
+    const totalCost = +(qty * unitCost).toFixed(2);
 
-    const totalCost = +(quantityAdded * costPerUnit).toFixed(2);
+    const { item, log } = await runInTransaction(async (session) => {
+      const updateSet: any = { costPerUnit: unitCost };
+      if (supplierId) updateSet.supplierId = supplierId;
+      if (supplierName) updateSet.supplierName = supplierName;
 
-    // Update inventory quantity and latest cost
-    item.currentQty = +(item.currentQty + quantityAdded).toFixed(3);
-    item.costPerUnit = costPerUnit;
-    if (supplierId) item.supplierId = supplierId;
-    if (supplierName) item.supplierName = supplierName;
-    await item.save();
+      const updated = await InventoryItem.findOneAndUpdate(
+        query,
+        { $inc: { currentQty: qty }, $set: updateSet },
+        { new: true, ...(session ? { session } : {}) }
+      );
+      if (!updated) throw new Error('NOT_FOUND');
 
-    const log = await PurchaseLog.create({
-      restaurantId: req.user!.restaurantId,
-      branchId: item.branchId,
-      inventoryItemId: item._id,
-      itemName: item.name,
-      supplierId,
-      supplierName,
-      quantityAdded,
-      unit: item.unit,
-      costPerUnit,
-      totalCost,
-      invoiceNumber,
-      purchaseDate: purchaseDate ? new Date(purchaseDate) : new Date(),
-      recordedBy: req.user!.name || req.user!.userId,
+      const [createdLog] = await PurchaseLog.create(
+        [{
+          restaurantId: req.user!.restaurantId,
+          branchId: updated.branchId,
+          inventoryItemId: updated._id,
+          itemName: updated.name,
+          supplierId,
+          supplierName,
+          quantityAdded: qty,
+          unit: updated.unit,
+          costPerUnit: unitCost,
+          totalCost,
+          invoiceNumber,
+          purchaseDate: purchaseDate ? new Date(purchaseDate) : new Date(),
+          recordedBy: req.user!.name || req.user!.userId,
+        }],
+        session ? { session } : undefined
+      );
+      return { item: updated, log: createdLog };
     });
 
     return res.status(201).json({ item: { ...item.toObject(), status: stockStatus(item) }, log });
-  } catch { return res.status(500).json({ error: 'Server error' }); }
+  } catch (err: any) {
+    if (err?.message === 'NOT_FOUND') return res.status(404).json({ error: 'Item not found' });
+    return res.status(500).json({ error: 'Server error' });
+  }
 };
 
 // ─── Wastage ──────────────────────────────────────────────────────────────────
@@ -141,32 +158,50 @@ export const addStock = async (req: AuthRequest, res: Response) => {
 export const logWastage = async (req: AuthRequest, res: Response) => {
   try {
     const { inventoryItemId, quantity, reason, notes } = req.body;
+    const qty = Number(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return res.status(400).json({ error: 'Positive quantity required' });
+    }
 
     const query = getBaseQuery(req);
     query._id = inventoryItemId;
-    const item = await InventoryItem.findOne(query);
-    if (!item) return res.status(404).json({ error: 'Item not found' });
-    if (item.currentQty < quantity) return res.status(400).json({ error: 'Insufficient stock to log wastage' });
 
-    item.currentQty = +(item.currentQty - quantity).toFixed(3);
-    await item.save();
-    await fireAlertIfLow(item, req.user!.restaurantId!);
+    const { item, log } = await runInTransaction(async (session) => {
+      const updated = await InventoryItem.findOneAndUpdate(
+        { ...query, currentQty: { $gte: qty } },
+        { $inc: { currentQty: -qty } },
+        { new: true, ...(session ? { session } : {}) }
+      );
+      if (!updated) {
+        const exists = await InventoryItem.exists(query);
+        throw new Error(exists ? 'INSUFFICIENT_STOCK' : 'NOT_FOUND');
+      }
 
-    const log = await WastageLog.create({
-      restaurantId: req.user!.restaurantId,
-      branchId: item.branchId,
-      inventoryItemId: item._id,
-      itemName: item.name,
-      quantity,
-      unit: item.unit,
-      reason,
-      notes,
-      estimatedCost: +(quantity * item.costPerUnit).toFixed(2),
-      recordedBy: req.user!.name || req.user!.userId,
+      const [createdLog] = await WastageLog.create(
+        [{
+          restaurantId: req.user!.restaurantId,
+          branchId: updated.branchId,
+          inventoryItemId: updated._id,
+          itemName: updated.name,
+          quantity: qty,
+          unit: updated.unit,
+          reason,
+          notes,
+          estimatedCost: +(qty * updated.costPerUnit).toFixed(2),
+          recordedBy: req.user!.name || req.user!.userId,
+        }],
+        session ? { session } : undefined
+      );
+      return { item: updated, log: createdLog };
     });
 
+    await fireAlertIfLow(item, req.user!.restaurantId!);
     return res.status(201).json({ item: { ...item.toObject(), status: stockStatus(item) }, log });
-  } catch { return res.status(500).json({ error: 'Server error' }); }
+  } catch (err: any) {
+    if (err?.message === 'NOT_FOUND') return res.status(404).json({ error: 'Item not found' });
+    if (err?.message === 'INSUFFICIENT_STOCK') return res.status(400).json({ error: 'Insufficient stock to log wastage' });
+    return res.status(500).json({ error: 'Server error' });
+  }
 };
 
 // ─── Suppliers ────────────────────────────────────────────────────────────────

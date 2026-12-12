@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../utils/api';
 import PageLoader from '../PageLoader';
+import { toast } from '../../utils/feedback';
 
 const STATUS_CONFIG: Record<AttendanceStatus, { label: string; color: string; icon: React.ReactNode }> = {
   PRESENT:  { label:'P',  color:'bg-green-500 text-white',  icon:<CheckCircle size={12}/> },
@@ -78,10 +79,11 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
         notes: 'Manual override'
       });
       setOverride(null);
+      toast.success('Attendance updated');
       fetchAttendance();
     } catch (e) {
       console.error('Failed to mark attendance manually:', e);
-      alert('Failed to mark attendance');
+      toast.error('Failed to mark attendance');
     }
   };
 
@@ -89,19 +91,19 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
     const entries = Object.entries(bulkEntries).map(([staffId, data]) => ({
       staffId, status: data.status, shift: data.shift || 'MORNING',
     }));
-    if (entries.length === 0) { alert('No entries to save'); return; }
+    if (entries.length === 0) { toast.warning('No entries to save'); return; }
 
     try {
       setBulkSaving(true);
       await api.post('/staff/attendance/bulk', { date: bulkDate, entries });
-      alert(`Attendance marked for ${entries.length} staff members`);
+      toast.success(`Attendance marked for ${entries.length} staff members`);
       setBulkEntries({});
       fetchStaff();
       // Refresh today summary
       api.get('/staff/attendance/today').then(r => setTodaySummary(r.data)).catch(() => {});
     } catch (e) {
       console.error('Failed to bulk mark:', e);
-      alert('Failed to mark bulk attendance');
+      toast.error('Failed to mark bulk attendance');
     } finally {
       setBulkSaving(false);
     }

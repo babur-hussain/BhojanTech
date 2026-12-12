@@ -1,6 +1,7 @@
 import React from 'react';
 import { GSTSlabBreakup, InvoiceLineItem, PaymentMode } from '@restaurant/types';
 import { getMediaUrl } from '../../utils/api';
+import { UpiQrCode } from '../UpiQrCode';
 
 interface RestaurantInfo {
   name: string;
@@ -209,9 +210,11 @@ export default function InvoicePrint({
             {restaurant.upiId ? (
               <>
                 <div className="inline-block p-1 bg-white border-2 border-black rounded-lg">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`upi://pay?pa=${restaurant.upiId}&pn=${restaurant.name.replace(/ /g, '+')}&am=${Number(finalTotal).toFixed(2)}&cu=INR`)}`}
-                    alt="UPI QR"
+                  <UpiQrCode
+                    upiId={restaurant.upiId}
+                    payeeName={restaurant.name}
+                    amountINR={Number(finalTotal)}
+                    size={96}
                     className="w-24 h-24"
                   />
                 </div>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../utils/api';
+import { useBranchStore } from '../store/branchStore';
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'https://server.bhojantech.lfvs.in';
 
@@ -68,8 +68,7 @@ async function joinAllRooms(socket: Socket, restaurantId: string, userBranchId?:
   // This is the bulletproof fix: even if the backend doesn't auto-join
   // branch rooms for owners, the frontend forces it.
   try {
-    const res = await api.get('/branches');
-    const branches: { _id: string }[] = res.data;
+    const branches = await useBranchStore.getState().fetchBranches();
     for (const branch of branches) {
       socket.emit('join_restaurant', { restaurantId, branchId: branch._id });
     }
@@ -154,11 +153,32 @@ export function useSocket() {
   const socketRef = useRef<Socket | null>(globalSocket);
 
   useEffect(() => {
-    if (!user?.restaurantId || !accessToken) return;
+    if (!user?.restaurantId || !accessToken) {
+      if (globalSocket) {
+        globalSocket.disconnect();
+        globalSocket = null;
+        cachedRestaurantId = null;
+        cachedUserBranchId = undefined;
+        stopHealthCheck();
+        cleanupVisibilityHandler();
+      }
+      return;
+    }
 
     activeUsers++;
     cachedRestaurantId = user.restaurantId;
     cachedUserBranchId = user.branchId;
+
+    if (globalSocket) {
+      // Keep auth token fresh across token refreshes/re-logins
+      const currentAuthToken = (globalSocket.auth as any)?.token;
+      if (currentAuthToken !== accessToken) {
+        globalSocket.auth = { token: accessToken };
+        if (globalSocket.connected) {
+          globalSocket.disconnect().connect();
+        }
+      }
+    }
 
     if (!globalSocket) {
       console.log('[Socket] 🚀 Creating new connection to', BACKEND_URL);

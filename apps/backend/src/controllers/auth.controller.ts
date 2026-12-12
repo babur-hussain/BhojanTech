@@ -8,6 +8,7 @@ import { redis } from '../config/redis';
 import jwt from 'jsonwebtoken';
 import { sendStaffInviteWA } from '../services/whatsappService';
 import { Customer } from '../models/Customer';
+import { hashToken } from '../utils/security';
 
 export const login = async (req: Request, res: Response) => {
   try {
@@ -72,6 +73,7 @@ export const login = async (req: Request, res: Response) => {
         role: user.role,
         restaurantId: user.restaurantId,
         branchId: user.branchId,
+        accessibleBranches: user.accessibleBranches?.map((b: any) => b.toString()) || [],
         name: user.name,
         selectedBranchId: user.selectedBranchId || null,
         permissions: user.permissions || [],
@@ -89,14 +91,20 @@ export const login = async (req: Request, res: Response) => {
 export const logout = async (req: Request, res: Response) => {
   try {
     const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith('Bearer ')) {
+    const { refreshToken } = req.body || {};
+
+    if (!authHeader?.startsWith('Bearer ') && !refreshToken) {
       return res.status(400).json({ error: 'No token provided' });
     }
 
-    const token = authHeader.split(' ')[1];
+    if (authHeader?.startsWith('Bearer ')) {
+      const token = authHeader.split(' ')[1];
+      await redis.setex(`bl_${hashToken(token)}`, 7200, 'true');
+    }
 
-    // Blacklist token in Redis for 2 hours (access token expires in 1h + safety buffer)
-    await redis.setex(`bl_${token}`, 7200, 'true');
+    if (refreshToken && typeof refreshToken === 'string') {
+      await redis.setex(`bl_${hashToken(refreshToken)}`, 7 * 24 * 3600, 'true');
+    }
 
     return res.status(200).json({ message: 'Logged out successfully' });
   } catch (error) {
@@ -194,7 +202,8 @@ export const customerLogin = async (req: Request, res: Response) => {
 
 export const inviteStaff = async (req: Request, res: Response) => {
   try {
-    const { phoneNumber, role, name } = req.body;
+    const phoneNumber = req.body.phoneNumber || req.body.phone;
+    const { role, name } = req.body;
     // @ts-ignore
     const inviter = req.user;
 
@@ -244,7 +253,7 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
     // Check if refresh token is blacklisted
     // If Redis is down, fail-open (allow the refresh) rather than locking out users
     try {
-      const isBlacklisted = await redis.get(`bl_${refreshToken}`);
+      const isBlacklisted = await redis.get(`bl_${hashToken(refreshToken)}`);
       if (isBlacklisted) {
         return res.status(401).json({ error: 'Refresh token has been revoked' });
       }
@@ -284,7 +293,7 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
     // Blacklist the old refresh token (one-time use / rotation)
     // If Redis is down, skip blacklisting — the token will naturally expire
     try {
-      await redis.setex(`bl_${refreshToken}`, 7 * 24 * 3600, 'true'); // 7 days TTL
+      await redis.setex(`bl_${hashToken(refreshToken)}`, 7 * 24 * 3600, 'true'); // 7 days TTL
     } catch (redisErr) {
       console.warn('[refreshAccessToken] Redis blacklist write failed (continuing):', (redisErr as Error)?.message);
     }

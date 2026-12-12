@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { fieldEncryption } from 'mongoose-field-encryption';
+import { getFieldEncryptionSecret } from '../utils/security';
 
 export interface IStaffMember extends Document {
   restaurantId: mongoose.Types.ObjectId;
@@ -54,7 +55,7 @@ const StaffMemberSchema = new Schema<IStaffMember>({
   name: { type: String, required: true },
   phone: { type: String, required: true },
   email: { type: String },
-  role: { type: String, enum: ['SUPER_OWNER', 'BRANCH_MANAGER', 'WAITER', 'KITCHEN_STAFF'], required: true },
+  role: { type: String, enum: ['SUPER_OWNER', 'OWNER', 'BRANCH_MANAGER', 'MANAGER', 'WAITER', 'KITCHEN_STAFF', 'ACCOUNTANT'], required: true },
   designation: { type: String },
   photoUrl: { type: String },
   address: { type: String },
@@ -76,7 +77,7 @@ StaffMemberSchema.index({ restaurantId: 1, branchId: 1, createdAt: -1 });
 // Encrypt salary and phone for payroll PII compliance
 StaffMemberSchema.plugin(fieldEncryption, {
   fields: ['salaryAmount', 'phone'],
-  secret: process.env.FIELD_ENCRYPTION_SECRET || 'change-me-to-a-32-char-secret!!',
+  secret: getFieldEncryptionSecret(),
   saltGenerator: (secret: string) => secret.substring(0, 16),
 });
 

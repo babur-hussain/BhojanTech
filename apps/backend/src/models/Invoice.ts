@@ -42,7 +42,7 @@ export interface IInvoice extends Document {
     amountINR: number;
     transactionRef?: string;
   }[];
-  paymentMode: 'CASH' | 'CARD' | 'UPI' | 'SPLIT' | 'ADVANCE';
+  paymentMode: 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'SPLIT' | 'ADVANCE';
   amountPaidINR: number;
   changeINR: number;
   totalInWords: string;
@@ -71,7 +71,7 @@ const InvoiceSchema: Schema = new Schema(
     roundOff: { type: Number, default: 0 },
     grandTotalINR: { type: Number, required: true },
     payments: [{ mode: String, amountINR: Number, transactionRef: String }],
-    paymentMode: { type: String, enum: ['CASH', 'CARD', 'UPI', 'SPLIT', 'ADVANCE'], required: true },
+    paymentMode: { type: String, enum: ['CASH', 'CARD', 'UPI', 'RAZORPAY', 'SPLIT', 'ADVANCE'], required: true },
     amountPaidINR: { type: Number, required: true },
     changeINR: { type: Number, default: 0 },
     totalInWords: { type: String },
@@ -86,6 +86,9 @@ const InvoiceSchema: Schema = new Schema(
 );
 
 InvoiceSchema.index({ restaurantId: 1, invoiceNumber: 1 }, { unique: true });
+InvoiceSchema.index({ restaurantId: 1, branchId: 1, createdAt: -1 });
+InvoiceSchema.index({ orderId: 1 });
+InvoiceSchema.index({ razorpayOrderId: 1 });
 
 // NOTE: Daily sequence generation is now handled by the InvoiceSequence model
 // which uses atomic $inc operations for collision-free numbering.

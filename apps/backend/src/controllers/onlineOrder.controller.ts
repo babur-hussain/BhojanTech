@@ -11,15 +11,24 @@ import { razorpay } from '../config/razorpay';
 import { sendOrderConfirmationWA } from '../services/whatsappService';
 // Assuming io is exported from index.ts or a separate socket.ts file
 import { io } from '../index';
+import { verifyHmacSignature } from '../utils/security';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
         const { restaurantId, phone } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(restaurantId) || !/^[6-9]\d{9}$/.test(phone)) {
+            return res.status(400).json({ error: 'Invalid restaurantId or phone number' });
+        }
         const customer = await Customer.findByPhone(restaurantId, phone);
         if (customer) {
-            return res.json({ name: customer.name });
+            // Avoid leaking full PII to unauthenticated callers; return first initial/masked or first name only if needed
+            const firstName = (customer.name || '').trim().split(/\s+/)[0] || 'Guest';
+            const masked = firstName.length > 2
+                ? `${firstName.slice(0, 2)}${'*'.repeat(firstName.length - 2)}`
+                : firstName;
+            return res.json({ exists: true, name: masked });
         }
-        return res.json({ name: null });
+        return res.json({ exists: false, name: null });
     } catch (error) {
         console.error('lookupCustomerForOnlineOrder Error:', error);
         return res.status(500).json({ error: 'Internal Server Error' });
@@ -30,51 +39,60 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
     try {
         const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode } = req.body;
 
-        // Server-side price validation: look up actual prices from DB
-        const menuItemIds = items.map((item: any) => item.menuItemId).filter(Boolean);
-        const menuItems = menuItemIds.length > 0
-            ? await MenuItem.find({ _id: { $in: menuItemIds }, restaurantId })
-            : [];
+        if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
+            return res.status(400).json({ error: 'Invalid restaurantId' });
+        }
+
+        // Server-side price validation: look up actual prices from DB (never fall back to client prices)
+        const menuItemIds = items.map((item: any) => item.menuItemId).filter((id: string) => mongoose.Types.ObjectId.isValid(id));
+        if (menuItemIds.length !== items.length) {
+            return res.status(400).json({ error: 'All items must reference valid menu items' });
+        }
+        const menuItems = await MenuItem.find({ _id: { $in: menuItemIds }, restaurantId, isAvailable: true });
 
         const priceMap = new Map(menuItems.map((mi: any) => [mi._id.toString(), mi]));
 
-        const sanitizedItems = items.map((item: any) => {
+        const sanitizedItems: any[] = [];
+        for (const item of items) {
             const dbItem = priceMap.get(item.menuItemId);
-            // Use DB price from variant if available, otherwise fallback to frontend price
-            let price = item.priceAtOrderTime;
-            if (dbItem && dbItem.variants && dbItem.variants.length > 0) {
-                const variant = dbItem.variants.find((v: any) => v.name === item.variantName);
-                if (variant) {
-                    price = variant.specialPriceINR || variant.priceINR;
-                } else {
-                    // Fallback to first variant if variantName doesn't match for some reason
-                    price = dbItem.variants[0].specialPriceINR || dbItem.variants[0].priceINR;
-                }
+            if (!dbItem || !dbItem.variants || dbItem.variants.length === 0) {
+                return res.status(400).json({ error: `Menu item not found or unavailable: ${item.name || item.menuItemId}` });
             }
-            return {
-                menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId)
-                    ? item.menuItemId
-                    : new mongoose.Types.ObjectId().toString(),
-                categoryId: item.categoryId || (dbItem?.categoryId?.toString()) || new mongoose.Types.ObjectId().toString(),
-                name: item.name,
-                variantName: item.variantName,
-                quantity: item.quantity,
-                priceAtOrderTime: price,
-                notes: item.notes,
-                gstSlab: dbItem?.gstSlab,
-            };
-        });
+            const qty = Math.floor(Number(item.quantity));
+            if (!Number.isFinite(qty) || qty < 1 || qty > 100) {
+                return res.status(400).json({ error: `Invalid quantity for item ${dbItem.name}` });
+            }
+            const variant = dbItem.variants.find((v: any) => v.name === item.variantName) || dbItem.variants[0];
+            const price = variant.specialPriceINR ?? variant.priceINR;
 
-        const totalAmountINR = sanitizedItems.reduce((sum: number, item: any) => sum + (item.priceAtOrderTime * item.quantity), 0);
+            sanitizedItems.push({
+                _id: new mongoose.Types.ObjectId(),
+                menuItemId: dbItem._id.toString(),
+                categoryId: dbItem.categoryId?.toString() || dbItem._id.toString(),
+                name: dbItem.name,
+                variantName: variant.name,
+                quantity: qty,
+                priceAtOrderTime: price,
+                notes: typeof item.notes === 'string' ? item.notes.slice(0, 500) : undefined,
+                gstSlab: dbItem.gstSlab ?? 0,
+                sentToKitchen: false,
+            });
+        }
+
+        const totalAmountINR = +sanitizedItems.reduce((sum: number, item: any) => sum + (item.priceAtOrderTime * item.quantity), 0).toFixed(2);
 
         let resolvedTableNumber = undefined;
         let branchId = undefined;
         if (tableId) {
-            const table = await Table.findById(tableId);
-            if (table) {
-                resolvedTableNumber = table.number;
-                branchId = table.branchId;
+            if (!mongoose.Types.ObjectId.isValid(tableId)) {
+                return res.status(400).json({ error: 'Invalid tableId' });
             }
+            const table = await Table.findOne({ _id: tableId, restaurantId });
+            if (!table) {
+                return res.status(404).json({ error: 'Table not found for this restaurant' });
+            }
+            resolvedTableNumber = table.number;
+            branchId = table.branchId;
         }
 
         // If no tableId or table has no branchId, fallback to the first branch of the restaurant
@@ -86,18 +104,18 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         }
 
         if (tableId && customerPhone) {
-            // Find existing order for the SAME phone number
-            const existingOrder = await Order.findOne({ tableId, status: 'OPEN', customerPhone });
+            // Find existing order for the SAME restaurant, table, and phone number
+            const existingOrder = await Order.findOne({ restaurantId, tableId, status: 'OPEN', customerPhone });
             if (existingOrder) {
                 const newOrderItemsCount = sanitizedItems.length;
                 existingOrder.items.push(...sanitizedItems);
                 existingOrder.totalAmountINR += totalAmountINR;
                 await existingOrder.save();
 
-                // Increment totalSpent without incrementing totalOrders since it's the same visit
+                // Increment totalSpend without incrementing totalVisits since it's the same visit
                 await Customer.findOneAndUpdate(
                     { restaurantId, phone: customerPhone },
-                    { $inc: { totalSpent: totalAmountINR } }
+                    { $inc: { totalSpend: totalAmountINR } }
                 );
 
                 const newlyAddedItems = existingOrder.items.slice(-newOrderItemsCount);
@@ -142,8 +160,8 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                     lastVisitDate: new Date(),
                     referralCode,
                     tier: 'BRONZE',
-                    totalOrders: 1,
-                    totalSpent: totalAmountINR
+                    totalVisits: 1,
+                    totalSpend: totalAmountINR
                 });
             } else {
                 if (customerName) customer.name = customerName;
@@ -155,11 +173,15 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         }
 
         if (paymentMode === 'RAZORPAY' && razorpay) {
-            // Create Razorpay order
+            // Create Razorpay order with order_id in notes for webhook correlation
             const options = {
-                amount: totalAmountINR * 100, // paise
+                amount: Math.round(totalAmountINR * 100), // paise
                 currency: 'INR',
-                receipt: newOrder._id.toString()
+                receipt: newOrder._id.toString(),
+                notes: {
+                    order_id: newOrder._id.toString(),
+                    restaurant_id: restaurantId.toString(),
+                },
             };
             const rpOrder = await razorpay.orders.create(options);
 
@@ -192,14 +214,12 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             return res.status(500).json({ error: 'Razorpay webhook secret not configured' });
         }
 
-        // Validate signature using timing-safe comparison
-        const shasum = crypto.createHmac('sha256', secret);
-        shasum.update(JSON.stringify(req.body));
-        const digest = shasum.digest('hex');
-        const signature = req.headers['x-razorpay-signature'] as string;
+        // Validate signature using raw request body and safe timing-equal check
+        const rawPayload = (req as any).rawBody || JSON.stringify(req.body);
+        const signature = req.headers['x-razorpay-signature'] as string | undefined;
 
-        if (!signature || !crypto.timingSafeEqual(Buffer.from(digest, 'utf8'), Buffer.from(signature, 'utf8'))) {
-            return res.status(400).json({ error: 'Invalid Signature' });
+        if (!verifyHmacSignature(rawPayload, signature, secret, 'hex')) {
+            return res.status(401).json({ error: 'Invalid Signature' });
         }
 
         // signature is valid
@@ -289,7 +309,13 @@ const createKOTForOnlineOrder = async (order: any, specificItems?: any[]) => {
 export const getLiveTableOrder = async (req: Request, res: Response) => {
     try {
         const { tableId } = req.params;
-        const order = await Order.findOne({ tableId, status: { $in: ['OPEN', 'BILLED'] } }).populate('items.menuItemId', 'name price');
+        if (!mongoose.Types.ObjectId.isValid(tableId)) {
+            return res.status(400).json({ error: 'Invalid tableId' });
+        }
+        // Exclude customer PII from unauthenticated table status lookups
+        const order = await Order.findOne({ tableId, status: { $in: ['OPEN', 'BILLED'] } })
+            .select('_id restaurantId branchId tableId tableNumber items status totalAmountINR paymentStatus createdAt updatedAt')
+            .populate('items.menuItemId', 'name variants');
         if (!order) {
             return res.status(404).json({ message: 'No live order found for this table' });
         }
@@ -303,7 +329,10 @@ export const getLiveTableOrder = async (req: Request, res: Response) => {
 export const getTableInfo = async (req: Request, res: Response) => {
     try {
         const { tableId } = req.params;
-        const table = await Table.findById(tableId);
+        if (!mongoose.Types.ObjectId.isValid(tableId)) {
+            return res.status(400).json({ error: 'Invalid tableId' });
+        }
+        const table = await Table.findById(tableId).select('_id restaurantId branchId number capacity status');
         if (!table) {
             return res.status(404).json({ message: 'Table not found' });
         }
@@ -317,8 +346,14 @@ export const getTableInfo = async (req: Request, res: Response) => {
 export const requestBill = async (req: Request, res: Response) => {
     try {
         const { orderId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(orderId)) {
+            return res.status(400).json({ error: 'Invalid orderId' });
+        }
         const order = await Order.findById(orderId);
         if (!order) return res.status(404).json({ error: 'Order not found' });
+        if (order.status !== 'OPEN') {
+            return res.status(400).json({ error: `Cannot request bill for order in ${order.status} state` });
+        }
         
         order.status = 'BILLED';
         await order.save();
@@ -328,7 +363,7 @@ export const requestBill = async (req: Request, res: Response) => {
         io.to(`restaurant_${order.restaurantId}_branch_${order.branchId}`).emit('order_update', { type: 'BILL_REQUESTED', order });
         io.to(`order_${order._id}`).emit('order_update', { type: 'BILL_REQUESTED', order });
         
-        res.status(200).json({ message: 'Bill requested successfully', order });
+        res.status(200).json({ message: 'Bill requested successfully', orderId: order._id, status: order.status });
     } catch (error) {
         console.error('requestBill Error:', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -338,15 +373,25 @@ export const requestBill = async (req: Request, res: Response) => {
 export const payOnlineOrder = async (req: Request, res: Response) => {
     try {
         const { orderId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(orderId)) {
+            return res.status(400).json({ error: 'Invalid orderId' });
+        }
         const order = await Order.findById(orderId);
         if (!order) return res.status(404).json({ error: 'Order not found' });
+        if (!['OPEN', 'BILLED'].includes(order.status) || order.paymentStatus === 'PAID') {
+            return res.status(400).json({ error: 'Order is already paid or closed' });
+        }
         
         if (!razorpay) return res.status(500).json({ error: 'Razorpay not configured' });
         
         const options = {
-            amount: order.totalAmountINR * 100, // paise
+            amount: Math.round(order.totalAmountINR * 100), // paise
             currency: 'INR',
-            receipt: order._id.toString()
+            receipt: order._id.toString(),
+            notes: {
+                order_id: order._id.toString(),
+                restaurant_id: order.restaurantId.toString(),
+            },
         };
         const rpOrder = await razorpay.orders.create(options);
         

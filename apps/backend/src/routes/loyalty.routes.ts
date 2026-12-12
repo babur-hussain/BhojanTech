@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.middleware';
+import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { Permission } from '@restaurant/types';
 import {
     getLoyaltySettings,
     updateLoyaltySettings,
@@ -11,10 +12,10 @@ import {
 const router: Router = Router();
 router.use(requireAuth);
 
-router.get('/settings', getLoyaltySettings);
-router.put('/settings', updateLoyaltySettings);
-router.get('/liability', getPointsLiability);
-router.get('/:customerId/transactions', getCustomerTransactions);
-router.post('/:customerId/redeem', redeemCustomerPoints);
+router.get('/settings', requirePermission([Permission.SETTINGS_MANAGE, Permission.INVOICE_CREATE, Permission.CUSTOMER_VIEW]), getLoyaltySettings);
+router.put('/settings', requirePermission(Permission.SETTINGS_MANAGE), updateLoyaltySettings);
+router.get('/liability', requirePermission([Permission.REPORTS_VIEW, Permission.CUSTOMER_VIEW]), getPointsLiability);
+router.get('/:customerId/transactions', requirePermission(Permission.CUSTOMER_VIEW), getCustomerTransactions);
+router.post('/:customerId/redeem', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS, Permission.SETTINGS_MANAGE]), redeemCustomerPoints);
 
 export default router;

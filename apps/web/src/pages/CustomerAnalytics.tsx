@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import PageLoader from '../components/PageLoader';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -56,7 +56,7 @@ function CustomerRow({ rank, c, metric }: { rank: number; c: any; metric: 'spend
   return (
     <div
       className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 cursor-pointer transition-colors rounded-xl"
-      onClick={() => navigate(`/customers/${c._id}`)}
+      onClick={() => navigate(`/customer-ledger/${c._id}`)}
     >
       <span className="text-lg font-black text-gray-200 w-7 text-center">{rank}</span>
       <div className="flex-1 min-w-0">
@@ -102,18 +102,36 @@ const ChartTooltip = ({ active, payload, label }: any) => {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function CustomerAnalytics() {
   const [data, setData] = useState<any>(null);
+  const [error, setError] = useState('');
   const [topTab, setTopTab] = useState<'spend' | 'visits'>('spend');
 
   const fetchData = useCallback(async () => {
     try {
+      setError('');
       const res = await api.get('/customers/analytics');
       setData(res.data);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setError(e?.response?.data?.error || 'Failed to load customer analytics.');
     }
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  if (error && !data) {
+    return (
+      <div className="bg-white rounded-2xl border border-red-200 p-8 text-center space-y-3 max-w-md mx-auto mt-12">
+        <p className="text-red-600 font-semibold">{error}</p>
+        <button
+          type="button"
+          onClick={fetchData}
+          className="px-4 py-2 bg-maroon text-white rounded-lg text-sm font-semibold hover:bg-opacity-90"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (!data) {
     return <PageLoader />;
@@ -151,12 +169,12 @@ export default function CustomerAnalytics() {
           >
             <RefreshCw size={14} /> Refresh
           </button>
-          <a
-            href="/campaigns"
+          <Link
+            to="/campaigns"
             className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-semibold hover:bg-purple-700 transition-colors"
           >
             <MessageSquare size={14} /> New Campaign
-          </a>
+          </Link>
         </div>
       </div>
 

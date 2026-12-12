@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Download, Filter, Share2, ChevronDown, Activity } from 'lucide-react';
 import { inrFormat } from '../utils/format';
-import { api } from '../utils/api';
+import { api, downloadApiFile } from '../utils/api';
 import PageLoader from '../components/PageLoader';
+import { toast } from '../utils/feedback';
 
 const PAYMENT_COLORS: Record<string, string> = {
   CASH: '#16a34a', CARD: '#3b82f6', UPI: '#8b5cf6', SPLIT: '#f59e0b',
@@ -96,10 +97,12 @@ export default function ReportsPage() {
                 <input type="date" value={toDate} onChange={e => setTo(e.target.value)}
                   className="border rounded-lg px-3 py-1.5 text-sm" />
                 <button onClick={fetchSales} className="px-4 py-1.5 bg-maroon text-white rounded-lg text-sm font-semibold">Apply</button>
-                <a href={`/api/analytics/sales-report?from=${fromDate}&to=${toDate}&format=excel`}
+                <button
+                  type="button"
+                  onClick={() => downloadApiFile(`/analytics/sales-report?from=${fromDate}&to=${toDate}&format=excel`, `sales-report-${fromDate}-to-${toDate}.xlsx`).catch(() => toast.error('Failed to export sales report'))}
                   className="ml-auto flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-white">
                   <Download size={14} /> Export Excel
-                </a>
+                </button>
               </div>
 
               {/* Summary cards */}
@@ -207,10 +210,12 @@ export default function ReportsPage() {
                 <div className="ml-auto flex items-center gap-2">
                   <input type="month" value={gstMonth} onChange={e => setGstMonth(e.target.value)}
                     className="border rounded-lg px-3 py-1.5 text-sm" />
-                  <a href={`/api/analytics/gst-report/excel?month=${gstMonth}`}
+                  <button
+                    type="button"
+                    onClick={() => downloadApiFile(`/analytics/gst-report/excel?month=${gstMonth}`, `gstr1-${gstMonth}.xlsx`).catch(() => toast.error('Failed to export GSTR-1'))}
                     className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700">
                     <Download size={14} /> Export GSTR-1 Excel
-                  </a>
+                  </button>
                 </div>
               </div>
 

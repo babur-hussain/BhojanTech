@@ -80,7 +80,12 @@ export function playReadyAlert(volume: number) {
  * because the AudioContext can re-suspend after the tab
  * goes to background and comes back.
  */
+let audioInitialized = false;
+
 export function initAudioOnInteraction() {
+  if (audioInitialized) return;
+  audioInitialized = true;
+
   const unlock = () => {
     const ctx = getAudioCtx();
     if (ctx.state === 'suspended') {
@@ -88,14 +93,11 @@ export function initAudioOnInteraction() {
     }
   };
 
-  // Listen on ALL interaction types — never { once: true } because
-  // the AudioContext can get re-suspended after tab sleep
   window.addEventListener('click', unlock);
   window.addEventListener('touchstart', unlock);
   window.addEventListener('keydown', unlock);
   window.addEventListener('pointerdown', unlock);
 
-  // Also try to unlock when tab becomes visible again
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       unlock();

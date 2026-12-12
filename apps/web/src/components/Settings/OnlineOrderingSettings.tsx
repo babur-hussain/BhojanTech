@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Save, Clock } from 'lucide-react';
+import { toast } from '../../utils/feedback';
 
 export default function OnlineOrderingSettings() {
     const [isAcceptingOnline, setIsAcceptingOnline] = useState(true);
@@ -7,7 +8,7 @@ export default function OnlineOrderingSettings() {
 
     const handleSave = () => {
         // In production, sync with backend `RestaurantSettings`
-        alert('Online Ordering Settings Saved successfully!');
+        toast.success('Online Ordering Settings Saved successfully!');
     };
 
     return (

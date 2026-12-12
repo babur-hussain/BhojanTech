@@ -12,6 +12,7 @@ import OrderDetailsPanel, { type OrderDetailsData } from '../components/Orders/O
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import { useBranchStore } from '../store/branchStore';
+import { toast, promptDialog } from '../utils/feedback';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   OPEN:      { label: 'Open',      color: 'bg-green-100 text-green-700 border-green-200',     icon: <Clock size={11} /> },
@@ -143,7 +144,7 @@ export default function AllOrders() {
         printerName,
       });
     } catch (e: any) {
-      alert(e?.response?.data?.error || 'Failed to print bill');
+      toast.error(e?.response?.data?.error || 'Failed to print bill');
     } finally {
       setPrintingId(null);
       setPrintPreview(null);
@@ -181,7 +182,11 @@ export default function AllOrders() {
   const handleResendWhatsApp = async (orderId: string, phone: string) => {
     let targetPhone = phone;
     if (!targetPhone || targetPhone === '9999999999') {
-      const p = prompt('Enter customer phone number with country code (e.g. 919876543210):');
+      const p = await promptDialog('Enter customer phone number with country code (e.g. 919876543210):', {
+        title: 'Send WhatsApp Receipt',
+        placeholder: '919876543210',
+        confirmText: 'Send Receipt',
+      });
       if (!p) return;
       targetPhone = p;
     }
@@ -189,9 +194,9 @@ export default function AllOrders() {
     try {
       setSendingWaId(orderId);
       await api.post(`/billing/whatsapp/${orderId}`, { customerPhone: targetPhone });
-      alert('WhatsApp Receipt Sent Successfully!');
+      toast.success('WhatsApp Receipt Sent Successfully!');
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to send WhatsApp');
+      toast.error(err.response?.data?.error || 'Failed to send WhatsApp');
     } finally {
       setSendingWaId(null);
     }

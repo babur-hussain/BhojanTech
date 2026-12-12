@@ -41,6 +41,13 @@ export const chat = async (req: AuthRequest, res: Response) => {
 
         // Log conversation to MongoDB
         try {
+          let branchIdForLog = req.user!.branchId;
+          if (!branchIdForLog) {
+            const { Branch } = await import('../models/Branch');
+            const firstBranch = await Branch.findOne({ restaurantId }).select('_id').lean() as any;
+            branchIdForLog = firstBranch?._id?.toString();
+          }
+
           await AIConversation.findOneAndUpdate(
             { restaurantId, sessionId },
             {
@@ -50,7 +57,13 @@ export const chat = async (req: AuthRequest, res: Response) => {
                   { role: 'assistant', content: fullResponse, timestamp: new Date(), tokensUsed: totalTokens },
                 ],
               },
-              $set: { contextSnapshot: context, restaurantId, userId: req.user!.userId, sessionId },
+              $set: {
+                contextSnapshot: context,
+                restaurantId,
+                ...(branchIdForLog ? { branchId: branchIdForLog } : {}),
+                userId: req.user!.userId,
+                sessionId,
+              },
               $inc: { totalTokens },
             },
             { upsert: true, new: true }

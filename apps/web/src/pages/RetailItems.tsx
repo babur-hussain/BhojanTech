@@ -8,6 +8,7 @@ import { api } from '../utils/api';
 import CameraScanner from '../components/CameraScanner';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { useBranchStore } from '../store/branchStore';
+import { toast, confirmDialog } from '../utils/feedback';
 
 interface RetailItem {
   _id: string;
@@ -216,7 +217,7 @@ export default function RetailItems() {
       setShowForm(false);
     } catch (err: any) {
       console.error(err);
-      alert(err?.response?.data?.message || 'Failed to save item');
+      toast.error(err?.response?.data?.message || 'Failed to save item');
     } finally {
       setSaving(false);
     }
@@ -237,8 +238,9 @@ export default function RetailItems() {
       setGrnQty('');
       setGrnNote('');
       setGrnCostPrice('');
+      toast.success('Stock received!');
     } catch (err: any) {
-      alert(err?.response?.data?.error || 'Failed to receive stock');
+      toast.error(err?.response?.data?.error || 'Failed to receive stock');
     } finally {
       setGrnSaving(false);
     }
@@ -256,9 +258,15 @@ export default function RetailItems() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Deactivate this item?')) return;
+    const ok = await confirmDialog('Deactivate this retail item?', {
+      title: 'Deactivate Item',
+      confirmText: 'Deactivate',
+      destructive: true,
+    });
+    if (!ok) return;
     await api.delete(`/retail-items/${id}`);
     setItems(items.filter(i => i._id !== id));
+    toast.success('Retail item deactivated');
   };
 
   const handleAdjustStock = async (type: 'add' | 'remove') => {

@@ -19,49 +19,33 @@ import crypto from 'crypto';
 import { connectDB } from './config/db';
 import logger from './utils/logger';
 import { errorHandler } from './middleware/error.middleware';
+import { attachSocketRedisPubSub, RedisRateLimitStore } from './utils/redisCluster';
 
 const app = express();
 const server = http.createServer(app);
+const PROD_ORIGINS = [
+  'https://bhojantech.com',
+  'https://pos.bhojantech.com',
+  'https://bhojan-tech-web.vercel.app',
+  'https://restaurantos.lfvs.in',
+  'https://restaurantsos.lfvs.in',
+  'https://customer.lfvs.in',
+];
+const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5174'];
+const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production' ? PROD_ORIGINS : DEV_ORIGINS;
+
 export const io = new Server(server, {
   cors: {
-    origin: process.env.NODE_ENV === 'production'
-      ? [
-          'https://bhojantech.com',
-          'https://pos.bhojantech.com',
-          'http://localhost:3000',
-          'http://localhost:5173',
-          'https://bhojan-tech-web.vercel.app',
-          'https://restaurantos.lfvs.in',
-          'http://restaurantos.lfvs.in',
-          'https://restaurantsos.lfvs.in',
-          'http://restaurantsos.lfvs.in',
-          'https://customer.lfvs.in',
-          'http://customer.lfvs.in'
-        ]
-      : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5174'],
+    origin: ALLOWED_ORIGINS,
     methods: ['GET', 'POST'],
     credentials: true,
   },
 });
+attachSocketRedisPubSub(io);
 
 // ─── CORS — Manual implementation (nuclear approach) ─────────────────────────
 // The cors npm package was unreliable with Helmet. We set headers manually
 // on EVERY response before any other middleware can interfere.
-const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production'
-  ? [
-      'https://bhojantech.com',
-      'https://pos.bhojantech.com',
-      'http://localhost:3000',
-      'http://localhost:5173',
-      'https://bhojan-tech-web.vercel.app',
-      'https://restaurantos.lfvs.in',
-      'http://restaurantos.lfvs.in',
-      'https://restaurantsos.lfvs.in',
-      'http://restaurantsos.lfvs.in',
-      'https://customer.lfvs.in',
-      'http://customer.lfvs.in'
-    ]
-  : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5174'];
 
 app.use((req, res, next) => {
   const origin = req.headers.origin as string | undefined;
@@ -83,13 +67,23 @@ app.use((req, res, next) => {
 
 // Helmet — security headers (AFTER our manual CORS)
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+    },
+  },
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
-  crossOriginResourcePolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
-app.use(express.json({ limit: '2mb' })); // Support base64 images in menu items
+app.use(express.json({
+  limit: '2mb', // Support base64 images in menu items
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf;
+  },
+}));
 app.use(cookieParser());
 app.use(mongoSanitize());
 app.use(compression());
@@ -104,14 +98,31 @@ app.use(morgan(morganFormat, {
     write: (message: string) => logger.info(message.trim())
   }
 }));
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, message: 'Too many auth requests' });
-const orderLimiter = rateLimit({ windowMs: 1 * 60 * 1000, limit: 30, message: 'Too many order requests' });
-const aiLimiter = rateLimit({ windowMs: 1 * 60 * 1000, limit: 20, message: 'Too many AI requests' });
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  store: new RedisRateLimitStore('rl:auth'),
+  message: 'Too many auth requests',
+});
+const orderLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  limit: 60,
+  skip: (req) => req.method === 'GET', // Don't throttle POS polling reads
+  store: new RedisRateLimitStore('rl:order'),
+  message: 'Too many order requests',
+});
+const aiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  limit: 20,
+  store: new RedisRateLimitStore('rl:ai'),
+  message: 'Too many AI requests',
+});
 
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 500, // General IP max limit
+    store: new RedisRateLimitStore('rl:global'),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
   })
@@ -200,7 +211,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('join_order', (orderId: unknown) => {
+  socket.on('join_order', async (orderId: unknown) => {
     const user = (socket as any).user;
     if (!user) {
       return socket.emit('error', 'Unauthorized');
@@ -209,9 +220,19 @@ io.on('connection', (socket) => {
     if (typeof orderId !== 'string' || !/^[a-fA-F0-9]{24}$/.test(orderId)) {
       return socket.emit('error', 'Invalid orderId format');
     }
-    // Only allow joining order rooms for authenticated users
-    socket.join(`order_${orderId}`);
-    console.log(`Socket ${socket.id} joined order room order_${orderId}`);
+    try {
+      const { Order } = await import('./models/Order');
+      const allowed = user.role === 'SUPER_OWNER'
+        ? await Order.exists({ _id: orderId })
+        : await Order.exists({ _id: orderId, restaurantId: user.restaurantId });
+      if (!allowed) {
+        return socket.emit('error', 'Unauthorized to join this order room');
+      }
+      socket.join(`order_${orderId}`);
+      console.log(`Socket ${socket.id} joined order room order_${orderId}`);
+    } catch {
+      socket.emit('error', 'Failed to join order room');
+    }
   });
 
   socket.on('disconnect', () => {
@@ -242,6 +263,7 @@ import bookingRoutes from './routes/bookingRoutes';
 import mediaRoutes from './routes/media.routes';
 import loyaltyRoutes from './routes/loyalty.routes';
 import publicRoutes from './routes/public/public.routes';
+import qzRoutes from './routes/qz.routes';
 
 app.use('/api/restaurant', restaurantRoutes);
 // Public routes
@@ -272,6 +294,7 @@ app.use('/api/branches', branchRoutes);
 app.use('/api/retail-items', retailItemRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/loyalty', loyaltyRoutes);
+app.use('/api/qz', qzRoutes);
 import customerLedgerRoutes from './routes/customerLedger.routes';
 app.use('/api/customer-ledger', customerLedgerRoutes);
 import whatsappWebhookRoutes from './routes/whatsapp.routes';

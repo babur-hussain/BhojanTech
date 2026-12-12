@@ -14,7 +14,7 @@ router.delete('/items/:id',          requirePermission(Permission.INVENTORY_DELE
 
 // Stock management
 router.post('/stock/add',            requirePermission(Permission.INVENTORY_EDIT), inv.addStock);
-router.post('/stock/wastage',        inv.logWastage); // all kitchen roles can log
+router.post('/stock/wastage',        requirePermission([Permission.INVENTORY_EDIT, Permission.KITCHEN_DISPLAY_ACCESS]), inv.logWastage);
 
 // Suppliers
 router.get('/suppliers',             requirePermission(Permission.INVENTORY_VIEW), inv.getSuppliers);

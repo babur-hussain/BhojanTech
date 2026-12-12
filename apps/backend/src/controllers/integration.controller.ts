@@ -9,6 +9,7 @@ import mongoose from 'mongoose';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { menuSyncQueue } from '../workers/menuSync.worker';
 import { fetchLoomiFlowTemplates, resetLoomiFlowCircuitBreaker } from '../services/whatsappService';
+import { verifyHmacSignature } from '../utils/security';
 
 export const handleZomatoWebhook = async (req: Request, res: Response): Promise<any> => {
     try {
@@ -29,16 +30,13 @@ export const handleZomatoWebhook = async (req: Request, res: Response): Promise<
             return res.status(404).json({ error: 'Zomato integration disabled or not found for this branch' });
         }
 
-        // Verify HMAC signature (required if secret is set)
-        if (integration.webhookSecret) {
-            if (!signature) {
-                return res.status(401).json({ error: 'Missing HMAC signature' });
-            }
-            const hmac = crypto.createHmac('sha256', integration.webhookSecret);
-            const computedHash = hmac.update(JSON.stringify(req.body)).digest('hex');
-            if (!crypto.timingSafeEqual(Buffer.from(computedHash, 'utf8'), Buffer.from(signature, 'utf8'))) {
-                return res.status(401).json({ error: 'Invalid HMAC signature' });
-            }
+        // Verify HMAC signature (mandatory for active webhooks)
+        if (!integration.webhookSecret) {
+            return res.status(401).json({ error: 'Zomato webhook secret not configured for this integration' });
+        }
+        const rawPayload = (req as any).rawBody || JSON.stringify(req.body);
+        if (!verifyHmacSignature(rawPayload, signature, integration.webhookSecret, 'hex')) {
+            return res.status(401).json({ error: 'Invalid or missing HMAC signature' });
         }
 
         const payload = req.body;
@@ -72,9 +70,14 @@ export const handleZomatoWebhook = async (req: Request, res: Response): Promise<
         }
 
         if (payload.event === 'order.cancelled') {
-            // Handle cancellation
+            // Handle cancellation (scoped to restaurant + branch)
             await Order.findOneAndUpdate(
-                { externalOrderId: payload.orderId, deliveryPlatform: 'ZOMATO' },
+                {
+                    restaurantId: integration.restaurantId,
+                    branchId: integration.branchId,
+                    externalOrderId: payload.orderId,
+                    deliveryPlatform: 'ZOMATO',
+                },
                 { status: 'CANCELLED' }
             );
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
@@ -109,16 +112,13 @@ export const handleSwiggyWebhook = async (req: Request, res: Response): Promise<
             return res.status(404).json({ error: 'Swiggy integration disabled or not found for this branch' });
         }
 
-        // Verify HMAC signature (required if secret is set)
-        if (integration.webhookSecret) {
-            if (!signature) {
-                return res.status(401).json({ error: 'Missing HMAC signature' });
-            }
-            const hmac = crypto.createHmac('sha256', integration.webhookSecret);
-            const computedHash = hmac.update(JSON.stringify(req.body)).digest('hex');
-            if (!crypto.timingSafeEqual(Buffer.from(computedHash, 'utf8'), Buffer.from(signature, 'utf8'))) {
-                return res.status(401).json({ error: 'Invalid HMAC signature' });
-            }
+        // Verify HMAC signature (mandatory for active webhooks)
+        if (!integration.webhookSecret) {
+            return res.status(401).json({ error: 'Zomato webhook secret not configured for this integration' });
+        }
+        const rawPayload = (req as any).rawBody || JSON.stringify(req.body);
+        if (!verifyHmacSignature(rawPayload, signature, integration.webhookSecret, 'hex')) {
+            return res.status(401).json({ error: 'Invalid or missing HMAC signature' });
         }
 
         const payload = req.body;
@@ -153,7 +153,12 @@ export const handleSwiggyWebhook = async (req: Request, res: Response): Promise<
 
         if (payload.status === 'cancelled') {
             await Order.findOneAndUpdate(
-                { externalOrderId: payload.order_id, deliveryPlatform: 'SWIGGY' },
+                {
+                    restaurantId: integration.restaurantId,
+                    branchId: integration.branchId,
+                    externalOrderId: payload.order_id,
+                    deliveryPlatform: 'SWIGGY',
+                },
                 { status: 'CANCELLED' }
             );
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
@@ -188,9 +193,15 @@ export const handleOndcWebhook = async (req: Request, res: Response): Promise<an
             return res.status(404).json({ error: 'ONDC integration disabled or not found for this branch' });
         }
 
-        // ONDC Verification is complex (Verify Ed25519 signatures, lookup registry)
-        // For now, we stub verification. In production use `ondc-crypto-sdk`
-        console.log('[ONDC] Webhook received, bypassing signature check for development');
+        // Require HMAC or signed authorization on ONDC webhooks
+        const ondcSig = (req.headers['x-ondc-signature'] as string | undefined) || authorization;
+        if (!integration.webhookSecret) {
+            return res.status(401).json({ message: { ack: { status: 'NACK' } }, error: 'ONDC webhook secret not configured' });
+        }
+        const rawPayload = (req as any).rawBody || JSON.stringify(req.body);
+        if (!verifyHmacSignature(rawPayload, ondcSig, integration.webhookSecret, 'hex')) {
+            return res.status(401).json({ message: { ack: { status: 'NACK' } }, error: 'Invalid ONDC webhook signature' });
+        }
 
         const payload = req.body;
         const action = payload.context?.action;
@@ -225,7 +236,12 @@ export const handleOndcWebhook = async (req: Request, res: Response): Promise<an
             const orderId = payload.message?.order_id;
             if (orderId) {
                 await Order.findOneAndUpdate(
-                    { externalOrderId: orderId, deliveryPlatform: 'ONDC' },
+                    {
+                        restaurantId: integration.restaurantId,
+                        branchId: integration.branchId,
+                        externalOrderId: orderId,
+                        deliveryPlatform: 'ONDC',
+                    },
                     { status: 'CANCELLED' }
                 );
                 const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;

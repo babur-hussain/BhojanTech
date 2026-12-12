@@ -63,9 +63,20 @@ export const getS3Object = async (key: string): Promise<{
   };
 };
 
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+const sanitizeFilename = (name: string): string => {
+  const base = name.split(/[/\\]/).pop() || 'upload.webp';
+  return base.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
+};
+
 export const generatePresignedUrl = async (fileName: string, fileType: string) => {
+  if (!ALLOWED_IMAGE_TYPES.has(fileType)) {
+    throw new Error('Only JPEG, PNG, and WebP images are permitted');
+  }
   const bucketName = getBucketName();
-  const key = `menu-items/${Date.now()}-${fileName}`;
+  const safeName = sanitizeFilename(fileName);
+  const key = `menu-items/${Date.now()}-${safeName}`;
 
   const command = new PutObjectCommand({
     Bucket: bucketName,
@@ -111,21 +122,21 @@ export const uploadToS3 = async (
   let optimizedFileName = fileName;
 
   try {
-    // Only process if it's an image (and not already an optimized vector like SVG)
-    if (mimeType.startsWith('image/') && mimeType !== 'image/svg+xml') {
+    // Only process safe raster images
+    if (ALLOWED_IMAGE_TYPES.has(mimeType)) {
       optimizedBuffer = await sharp(fileBuffer)
         .webp({ quality: 80 })
         .toBuffer();
       finalMimeType = 'image/webp';
       // Replace extension with .webp
-      optimizedFileName = fileName.replace(/\.[^/.]+$/, "") + ".webp";
+      optimizedFileName = sanitizeFilename(fileName).replace(/\.[^/.]+$/, '') + '.webp';
     }
   } catch (error) {
     console.error('Error optimizing image with sharp:', error);
     // If sharp fails (e.g. invalid image), fallback to original buffer
   }
 
-  const key = `menu-items/${Date.now()}-${optimizedFileName.replace(/\s+/g, '_')}`;
+  const key = `menu-items/${Date.now()}-${sanitizeFilename(optimizedFileName)}`;
 
   await s3Client.send(
     new PutObjectCommand({

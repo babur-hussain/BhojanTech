@@ -1,36 +1,56 @@
 import cron from 'node-cron';
 import { Restaurant } from '../models/Restaurant';
-import { generateDailyInsights } from '../services/aiService';
-import AIInsight from '../models/AIInsight';
+import { AIInsight } from '../models/AIModels';
+import { buildRestaurantContext, generateDailyInsights } from '../services/claude.service';
 import { computeAndCacheAggregatedStats } from '../services/aggregationService';
+import { withRedisLock } from './redisCluster';
+import { getISTDateISO } from './istDate';
 
 export const initCronJobs = () => {
-    // Run every 5 minutes for caching real-time dashboards
-    cron.schedule('*/5 * * * *', async () => {
-        await computeAndCacheAggregatedStats();
+  // Run every 5 minutes for caching real-time dashboards (single worker via Redis lock)
+  cron.schedule('*/5 * * * *', async () => {
+    await withRedisLock('agg_stats', 240, async () => {
+      await computeAndCacheAggregatedStats();
     });
+  });
 
-    // Run every day at 9:00 AM
-    cron.schedule('0 9 * * *', async () => {
-        console.log('Running daily AI insights cron job...');
+  // Run every day at 9:00 AM IST
+  cron.schedule(
+    '0 9 * * *',
+    async () => {
+      await withRedisLock('daily_ai_insights', 3600, async () => {
+        console.log('[Cron] Running daily AI insights job...');
         try {
-            // Find all active restaurants to generate insights for
-            const restaurants = await Restaurant.find();
-            for (const restaurant of restaurants) {
-                // Generate insights via Claude
-                const insightsTexts = await generateDailyInsights(restaurant._id as any);
+          const today = getISTDateISO();
+          const restaurants = await Restaurant.find({}).select('_id name').lean();
 
-                // Save them to DB
-                for (const text of insightsTexts) {
-                    await AIInsight.create({
-                        insightText: text,
-                        category: 'General',
-                    });
-                }
+          for (const restaurant of restaurants) {
+            try {
+              const already = await AIInsight.exists({ restaurantId: restaurant._id, date: today });
+              if (already) continue;
+
+              const context = await buildRestaurantContext(restaurant._id.toString());
+              const jsonText = await generateDailyInsights(restaurant._id.toString(), context);
+              const parsed = JSON.parse(jsonText);
+              const insights = Array.isArray(parsed) ? parsed : parsed?.insights || [];
+
+              await AIInsight.findOneAndUpdate(
+                { restaurantId: restaurant._id, date: today },
+                { $set: { insights, generatedAt: new Date() } },
+                { upsert: true }
+              );
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+            } catch (rErr) {
+              console.error(`[Cron] AI insights failed for restaurant ${restaurant._id}:`, rErr);
             }
+          }
         } catch (err) {
-            console.error('Error in daily AI insights cron job:', err);
+          console.error('[Cron] Error in daily AI insights cron job:', err);
         }
-    });
-    console.log('Cron jobs initialized');
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  console.log('Cron jobs initialized (IST + distributed Redis locks)');
 };

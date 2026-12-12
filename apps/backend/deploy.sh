@@ -74,32 +74,8 @@ ssh -i "$PEM_KEY" -o StrictHostKeyChecking=accept-new "$USER@$SERVER_IP" << 'EOF
     sudo docker run -d --name redis-server --network restaurant-network --restart unless-stopped -p 6379:6379 redis:alpine
   fi
 
-  # 3. Create the Dockerfile dynamically
-  cat << 'DOCKERFILE' > Dockerfile
-FROM node:20-alpine
-# Install pnpm, turbo, and tsx globally
-RUN npm install -g pnpm turbo tsx
-
-WORKDIR /app
-
-# Copy the monorepo essential files
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
-# Copy apps and packages
-COPY apps/backend ./apps/backend
-COPY packages ./packages
-
-# Install dependencies for the monorepo
-RUN pnpm install
-
-# Build the backend application and its packages
-RUN pnpm turbo run build --filter=@restaurant/backend
-
-# Expose backend port
-EXPOSE 8080
-
-# Command to start the app using tsx to handle workspace typescript files
-CMD ["npx", "--yes", "tsx", "apps/backend/src/index.ts"]
-DOCKERFILE
+  # 3. Copy committed production Dockerfile (builds compiled dist/index.js)
+  cp apps/backend/Dockerfile Dockerfile
 
   # 4. Clean up old unused cache / dangling images
   echo "🧹 Clearing old cache to free up space..."

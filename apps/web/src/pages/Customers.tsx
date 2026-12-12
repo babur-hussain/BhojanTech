@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../utils/api';
 import { Users, Crown, Calendar, Search, Filter, MessageSquare, Plus, ChevronUp, ChevronDown } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -72,9 +73,9 @@ export default function Customers() {
                     <p className="text-gray-500 text-sm">Manage relationships, segments, and loyalty points.</p>
                 </div>
                 <div className="flex gap-2">
-                    <a href="/campaigns" className="flex items-center gap-2 px-4 py-2 bg-saffron text-white rounded-lg text-sm font-semibold hover:bg-opacity-90 transition-colors shadow-sm">
+                    <Link to="/campaigns" className="flex items-center gap-2 px-4 py-2 bg-saffron text-white rounded-lg text-sm font-semibold hover:bg-opacity-90 transition-colors shadow-sm">
                         <MessageSquare size={16} /> New Campaign
-                    </a>
+                    </Link>
                 </div>
             </div>
 

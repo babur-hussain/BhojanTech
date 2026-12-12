@@ -1,31 +1,59 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Sparkles, X, RefreshCw, Loader2 } from 'lucide-react';
+import { Sparkles, X, Loader2 } from 'lucide-react';
+import { api } from '../../utils/api';
 
 interface MenuIntelligenceModalProps {
     onClose: () => void;
-    restaurantId: string;
+    restaurantId?: string;
 }
 
-export default function MenuIntelligenceModal({ onClose, restaurantId }: MenuIntelligenceModalProps) {
+export default function MenuIntelligenceModal({ onClose }: MenuIntelligenceModalProps) {
     const [competitorContext, setCompetitorContext] = useState('');
     const [loading, setLoading] = useState(false);
     const [suggestions, setSuggestions] = useState<string | null>(null);
 
     const generateSuggestions = async () => {
         setLoading(true);
+        setSuggestions('');
         try {
-            const res = await fetch('https://server.bhojantech.lfvs.in/api/ai/menu-suggestions', {
+            const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+            const baseUrl = api.defaults.baseURL || 'https://server.bhojantech.lfvs.in/api';
+            const res = await fetch(`${baseUrl}/ai/menu-intelligence`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ restaurantId, competitorContext })
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({ ownerNote: competitorContext || 'Suggest combos and pricing optimizations' }),
             });
-            const data = await res.json();
-            if (data.suggestions) {
-                setSuggestions(data.suggestions);
-            } else if (data.error) {
-                setSuggestions(`**Error:** ${data.error}`);
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                setSuggestions(`**Error:** ${errData.error || `Request failed (${res.status})`}`);
+                return;
+            }
+            if (res.body) {
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let acc = '';
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    const chunk = decoder.decode(value, { stream: true });
+                    for (const line of chunk.split('\n\n')) {
+                        if (!line.startsWith('data: ')) continue;
+                        const payload = line.slice(6).trim();
+                        if (!payload || payload === '[DONE]') continue;
+                        try {
+                            const parsed = JSON.parse(payload);
+                            if (parsed.text) {
+                                acc += parsed.text;
+                                setSuggestions(acc);
+                            }
+                        } catch { /* ignore partial SSE frames */ }
+                    }
+                }
             }
         } catch (err) {
             setSuggestions("**Error connecting to AI service.**");

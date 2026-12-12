@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Props { customerId: string; onClose: () => void; onSuccess: () => void; }
 
@@ -11,14 +12,15 @@ export default function AdjustmentModal({ customerId, onClose, onSuccess }: Prop
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (!amount || Number(amount) <= 0) return alert('Enter a valid amount');
-    if (!notes.trim()) return alert('Please provide notes for the adjustment');
+    if (!amount || Number(amount) <= 0) { toast.warning('Enter a valid amount'); return; }
+    if (!notes.trim()) { toast.warning('Please provide notes for the adjustment'); return; }
     try {
       setSubmitting(true);
       await api.post('/customer-ledger/adjustment', { customerId, amountINR: Number(amount), direction, notes });
+      toast.success('Adjustment recorded');
       onSuccess();
       onClose();
-    } catch (err: any) { alert(err.response?.data?.error || 'Failed'); }
+    } catch (err: any) { toast.error(err.response?.data?.error || 'Failed'); }
     finally { setSubmitting(false); }
   };
 

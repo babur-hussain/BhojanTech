@@ -5,6 +5,7 @@ import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { printReceipt, toWordsEN, type ReceiptData } from '../utils/thermalPrint';
+import { toast } from '../utils/feedback';
 
 export default function InvoiceScreen() {
   const { invoiceId } = useParams();
@@ -78,7 +79,7 @@ export default function InvoiceScreen() {
       });
     } catch (err: any) {
       console.error('Print error:', err);
-      alert(err.message || 'Failed to print receipt.');
+      toast.error(err.message || 'Failed to print receipt.');
     }
   };
 

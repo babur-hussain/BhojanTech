@@ -29,5 +29,15 @@ export const getBaseQuery = (req: AuthRequest) => {
 };
 
 export const getCreateBranchId = (req: AuthRequest) => {
-  return req.user!.branchId || req.body.branchId || req.query.branchId;
+  if (req.user!.role === 'SUPER_OWNER' || req.user!.role === 'OWNER') {
+    return req.user!.branchId || req.body.branchId || req.query.branchId;
+  }
+  if (req.user!.role === 'BRANCH_MANAGER') {
+    const requested = req.body.branchId || req.query.branchId;
+    if (requested && req.user!.accessibleBranches?.map(b => b.toString()).includes(String(requested))) {
+      return requested;
+    }
+    return req.user!.branchId || req.user!.accessibleBranches?.[0];
+  }
+  return req.user!.branchId;
 };

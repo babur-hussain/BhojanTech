@@ -6,9 +6,27 @@ import { ExpenseModel } from '../models/Expense';
 import { PurchaseLog } from '../models/PurchaseLog';
 import { WastageLog } from '../models/WastageLog';
 import { getBaseQuery } from '../utils/queryHelpers';
+import { getISTMonthRange } from '../utils/istDate';
 
 // Helper: build a proper end-of-month date that includes the entire last day
 const endOfMonthDate = (y: number, m: number) => new Date(y, m + 1, 0, 23, 59, 59, 999);
+
+function toAggMatch(query: any): Record<string, any> {
+    const match: Record<string, any> = { ...query };
+    if (typeof match.restaurantId === 'string') {
+        match.restaurantId = new mongoose.Types.ObjectId(match.restaurantId);
+    }
+    if (typeof match.branchId === 'string') {
+        match.branchId = new mongoose.Types.ObjectId(match.branchId);
+    } else if (match.branchId?.$in && Array.isArray(match.branchId.$in)) {
+        match.branchId = {
+            $in: match.branchId.$in.map((id: any) =>
+                typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id
+            ),
+        };
+    }
+    return match;
+}
 
 export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
     try {
@@ -78,73 +96,101 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
 
 export const getGSTR1 = async (req: AuthRequest, res: Response) => {
     try {
-        const { branchId, month, year } = req.query; // e.g. month=4, year=2026
-        // Use getBaseQuery for consistent restaurant scoping
+        const { month, year } = req.query; // e.g. month=4, year=2026
         const query: any = getBaseQuery(req);
 
-        const m = parseInt(month as string) - 1;
-        const y = parseInt(year as string);
-        query.createdAt = {
-            $gte: new Date(y, m, 1),
-            $lte: endOfMonthDate(y, m)
-        };
+        const m = parseInt(month as string, 10);
+        const y = parseInt(year as string, 10);
+        const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
+        const matchStage = { ...toAggMatch(query), createdAt: { $gte: start, $lte: end } };
 
-        const invoices = await Invoice.find(query);
+        const [facet] = await Invoice.aggregate([
+            { $match: matchStage },
+            {
+                $facet: {
+                    slabs: [
+                        { $unwind: '$gstBreakup' },
+                        {
+                            $group: {
+                                _id: '$gstBreakup.slab',
+                                taxable: { $sum: '$gstBreakup.taxableAmount' },
+                                cgst: { $sum: '$gstBreakup.cgst' },
+                                sgst: { $sum: '$gstBreakup.sgst' },
+                            },
+                        },
+                    ],
+                    hsn: [
+                        { $unwind: '$lineItems' },
+                        {
+                            $group: {
+                                _id: { $ifNull: ['$lineItems.hsnCode', '9963'] },
+                                qty: { $sum: '$lineItems.quantity' },
+                                taxable: { $sum: '$lineItems.lineTotal' },
+                            },
+                        },
+                    ],
+                    docs: [
+                        { $sort: { createdAt: 1 } },
+                        {
+                            $group: {
+                                _id: null,
+                                firstInv: { $first: '$invoiceNumber' },
+                                lastInv: { $last: '$invoiceNumber' },
+                                totalCount: { $sum: 1 },
+                            },
+                        },
+                    ],
+                },
+            },
+        ]);
 
         let totalTaxable = 0;
         let totalCgst = 0;
         let totalSgst = 0;
 
-        // Group by slab (B2C)
-        const slabSummary = {
+        const slabSummary: Record<string, { taxable: number; cgst: number; sgst: number }> = {
             '5': { taxable: 0, cgst: 0, sgst: 0 },
             '12': { taxable: 0, cgst: 0, sgst: 0 },
-            '18': { taxable: 0, cgst: 0, sgst: 0 }
+            '18': { taxable: 0, cgst: 0, sgst: 0 },
         };
 
-        // HSN Summary
-        const hsnSummary: Record<string, { qty: number, taxable: number }> = {};
+        for (const s of facet?.slabs || []) {
+            const key = String(s._id);
+            if (slabSummary[key]) {
+                slabSummary[key] = {
+                    taxable: +s.taxable.toFixed(2),
+                    cgst: +s.cgst.toFixed(2),
+                    sgst: +s.sgst.toFixed(2),
+                };
+            }
+            totalTaxable += s.taxable;
+            totalCgst += s.cgst;
+            totalSgst += s.sgst;
+        }
 
-        invoices.forEach(inv => {
-            // Process gstBreakup
-            inv.gstBreakup.forEach((b: any) => {
-                if (slabSummary[b.slab.toString() as keyof typeof slabSummary]) {
-                    slabSummary[b.slab.toString() as keyof typeof slabSummary].taxable += b.taxableAmount;
-                    slabSummary[b.slab.toString() as keyof typeof slabSummary].cgst += b.cgst;
-                    slabSummary[b.slab.toString() as keyof typeof slabSummary].sgst += b.sgst;
+        const hsnSummary: Record<string, { qty: number; taxable: number }> = {};
+        for (const h of facet?.hsn || []) {
+            hsnSummary[h._id || '9963'] = { qty: h.qty, taxable: +h.taxable.toFixed(2) };
+        }
 
-                    totalTaxable += b.taxableAmount;
-                    totalCgst += b.cgst;
-                    totalSgst += b.sgst;
-                }
-            });
-
-            // Process line items for HSN
-            inv.lineItems.forEach((li: any) => {
-                if (!hsnSummary[li.hsnCode]) {
-                    hsnSummary[li.hsnCode] = { qty: 0, taxable: 0 };
-                }
-                hsnSummary[li.hsnCode].qty += li.quantity;
-                hsnSummary[li.hsnCode].taxable += li.lineTotal;
-            });
-        });
-
-        // Document summary
+        const docMeta = facet?.docs?.[0];
         const docSummary = {
-            fromCount: invoices[0]?.invoiceNumber || '-',
-            toCount: invoices[invoices.length - 1]?.invoiceNumber || '-',
-            totalCount: invoices.length,
-            cancelledCount: 0 // If we had status 'CANCELLED' on invoices
+            fromCount: docMeta?.firstInv || '-',
+            toCount: docMeta?.lastInv || '-',
+            totalCount: docMeta?.totalCount || 0,
+            cancelledCount: 0,
         };
 
-        const gstr1Data = {
+        return res.json({
             b2c: slabSummary,
             hsn: hsnSummary,
             docs: docSummary,
-            totals: { totalTaxable, totalCgst, totalSgst }
-        };
-
-        return res.json(gstr1Data);
+            totals: {
+                totalTaxable: +totalTaxable.toFixed(2),
+                totalCgst: +totalCgst.toFixed(2),
+                totalSgst: +totalSgst.toFixed(2),
+            },
+        });
     } catch (error) {
         console.error('GSTR1 Error:', error);
         return res.status(500).json({ error: 'Failed to generate GSTR-1.' });
@@ -223,55 +269,55 @@ export const getProfitAndLoss = async (req: AuthRequest, res: Response) => {
         const query: any = getBaseQuery(req);
         let expenseQuery: any = { ...query };
 
-        const m = parseInt(month as string) - 1;
-        const y = parseInt(year as string);
-        const dateRange = {
-            $gte: new Date(y, m, 1),
-            $lte: endOfMonthDate(y, m)
-        };
-        query.createdAt = dateRange;
-        expenseQuery.date = dateRange;
+        const m = parseInt(month as string, 10);
+        const y = parseInt(year as string, 10);
+        const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
+        const dateRange = { $gte: start, $lte: end };
+        const baseMatch = toAggMatch(query);
 
-        // Revenue (Dine-In vs Delivery/Online)
-        const invoices = await Invoice.find(query);
+        // Revenue (Dine-In vs Delivery/Online) via MongoDB aggregation
+        const [revAgg, purchaseAgg, wastageAgg, expenseAgg] = await Promise.all([
+            Invoice.aggregate([
+                { $match: { ...baseMatch, createdAt: dateRange } },
+                {
+                    $group: {
+                        _id: {
+                            $cond: [{ $in: ['$orderType', ['DINE_IN', 'TAKEAWAY']] }, 'dineIn', 'online'],
+                        },
+                        total: { $sum: '$subtotalINR' },
+                    },
+                },
+            ]),
+            PurchaseLog.aggregate([
+                { $match: { ...baseMatch, createdAt: dateRange } },
+                { $group: { _id: null, totalPurchases: { $sum: '$totalCost' } } },
+            ]),
+            WastageLog.aggregate([
+                { $match: { ...baseMatch, createdAt: dateRange } },
+                { $group: { _id: null, totalWastage: { $sum: '$estimatedCost' } } },
+            ]),
+            ExpenseModel.aggregate([
+                { $match: { ...baseMatch, date: dateRange } },
+                { $group: { _id: { $toUpper: '$category' }, total: { $sum: '$amount' } } },
+            ]),
+        ]);
+
         let dineInRev = 0;
         let onlineRev = 0;
-
-        invoices.forEach(inv => {
-            if (inv.orderType === 'DINE_IN' || inv.orderType === 'TAKEAWAY') {
-                dineInRev += inv.subtotalINR; // Revenue net of GST
-            } else {
-                onlineRev += inv.subtotalINR;
-            }
-        });
+        for (const r of revAgg) {
+            if (r._id === 'dineIn') dineInRev = r.total;
+            else onlineRev = r.total;
+        }
         const totalRevenue = dineInRev + onlineRev;
-
-        // COGS from actual PurchaseLog data (purchases in the period)
-        const purchaseQuery: any = { ...getBaseQuery(req) };
-        purchaseQuery.createdAt = dateRange;
-
-        const purchaseAgg = await PurchaseLog.aggregate([
-            { $match: purchaseQuery },
-            { $group: { _id: null, totalPurchases: { $sum: '$totalCost' } } }
-        ]);
-        const wastageQuery: any = { ...getBaseQuery(req) };
-        wastageQuery.createdAt = dateRange;
-        const wastageAgg = await WastageLog.aggregate([
-            { $match: wastageQuery },
-            { $group: { _id: null, totalWastage: { $sum: '$estimatedCost' } } }
-        ]);
 
         const totalPurchases = purchaseAgg[0]?.totalPurchases || 0;
         const totalWastage = wastageAgg[0]?.totalWastage || 0;
-        // COGS = Purchases (if PurchaseLog has data), otherwise fall back to 30% estimate
         const cogs = totalPurchases > 0 ? (totalPurchases + totalWastage) : (totalRevenue * 0.3);
         const cogsIsEstimated = totalPurchases === 0;
 
         const grossProfit = totalRevenue - cogs;
         const grossMargin = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
 
-        // Expenses
-        const expenses = await ExpenseModel.find(expenseQuery);
         const opex = {
             salaries: 0,
             commissions: 0,
@@ -282,17 +328,17 @@ export const getProfitAndLoss = async (req: AuthRequest, res: Response) => {
         };
 
         let totalOpex = 0;
-        expenses.forEach(ex => {
-            totalOpex += ex.amount;
-            switch (ex.category.toUpperCase()) {
-                case 'STAFF SALARIES': opex.salaries += ex.amount; break;
-                case 'ZOMATO/SWIGGY COMMISSION': opex.commissions += ex.amount; break;
-                case 'RENT': opex.rent += ex.amount; break;
-                case 'UTILITIES': opex.utilities += ex.amount; break;
-                case 'MARKETING': opex.marketing += ex.amount; break;
-                default: opex.miscellaneous += ex.amount; break;
+        for (const ex of expenseAgg) {
+            totalOpex += ex.total;
+            switch (ex._id) {
+                case 'STAFF SALARIES': opex.salaries += ex.total; break;
+                case 'ZOMATO/SWIGGY COMMISSION': opex.commissions += ex.total; break;
+                case 'RENT': opex.rent += ex.total; break;
+                case 'UTILITIES': opex.utilities += ex.total; break;
+                case 'MARKETING': opex.marketing += ex.total; break;
+                default: opex.miscellaneous += ex.total; break;
             }
-        });
+        }
 
         // Add typical commissions for online orders if not manually input:
         if (opex.commissions === 0 && onlineRev > 0) {

@@ -8,6 +8,7 @@ import CategoryModal from '../components/Menu/CategoryModal';
 import MenuIntelligenceModal from '../components/AI/MenuIntelligence';
 import MenuSharingModal from '../components/Menu/MenuSharingModal';
 import { useBranchStore } from '../store/branchStore';
+import { toast, confirmDialog } from '../utils/feedback';
 
 export default function MenuManagement() {
   const { user, accessToken } = useAuth();
@@ -231,20 +232,27 @@ export default function MenuManagement() {
               }
               fetchData();
               setIsItemModalOpen(false);
+              toast.success('Menu item saved');
             } catch (e: any) {
               console.error('Failed to save item', e);
-              alert(e?.response?.data?.error || 'Failed to save item. Please try again.');
+              toast.error(e?.response?.data?.error || 'Failed to save item. Please try again.');
             }
           }}
           onDelete={async (item) => {
-            if (!confirm('Are you sure you want to delete this item?')) return;
+            const ok = await confirmDialog('Are you sure you want to delete this item?', {
+              title: 'Delete Menu Item',
+              confirmText: 'Delete',
+              destructive: true,
+            });
+            if (!ok) return;
             try {
               await api.delete(`/menu/items/${(item as any)._id || item.id}`);
               fetchData();
               setIsItemModalOpen(false);
+              toast.success('Menu item deleted');
             } catch (e: any) {
               console.error('Failed to delete item', e);
-              alert(e?.response?.data?.error || 'Failed to delete item. Please try again.');
+              toast.error(e?.response?.data?.error || 'Failed to delete item. Please try again.');
             }
           }}
         />
@@ -262,20 +270,27 @@ export default function MenuManagement() {
               }
               fetchData();
               setIsCategoryModalOpen(false);
+              toast.success('Category saved');
             } catch (e: any) {
               console.error('Failed to save category', e);
-              alert(e?.response?.data?.error || 'Failed to save category. Please try again.');
+              toast.error(e?.response?.data?.error || 'Failed to save category. Please try again.');
             }
           }}
           onDelete={async (cat) => {
-            if (!confirm('Are you sure you want to delete this category?')) return;
+            const ok = await confirmDialog('Are you sure you want to delete this category?', {
+              title: 'Delete Category',
+              confirmText: 'Delete',
+              destructive: true,
+            });
+            if (!ok) return;
             try {
               await api.delete(`/menu/categories/${(cat as any)._id || cat.id}`);
               fetchData();
               setIsCategoryModalOpen(false);
+              toast.success('Category deleted');
             } catch (e: any) {
               console.error('Failed to delete category', e);
-              alert(e?.response?.data?.error || 'Failed to delete category. Please try again.');
+              toast.error(e?.response?.data?.error || 'Failed to delete category. Please try again.');
             }
           }}
         />
@@ -283,7 +298,7 @@ export default function MenuManagement() {
       {isAIModalOpen && (
         <MenuIntelligenceModal
           onClose={() => setIsAIModalOpen(false)}
-          restaurantId="64abcd1234567890abcd1234" // Dummy ID matching FloatingChatWidget for dev
+          restaurantId={user?.restaurantId}
         />
       )}
       {isShareModalOpen && !isAllBranches && (

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../utils/api';
 import { useBranchStore } from '../../store/branchStore';
 import { AlertCircle, FileText, Calendar, IndianRupee, Clock, Download, TrendingUp, TrendingDown } from 'lucide-react';
+import { toast } from '../../utils/feedback';
 
 export default function AccountantDashboard() {
     const { selectedBranchId } = useBranchStore();
@@ -41,7 +42,7 @@ export default function AccountantDashboard() {
             link.remove();
         } catch (e) {
             console.error('Export failed:', e);
-            alert('Failed to export report. Please try again.');
+            toast.error('Failed to export report. Please try again.');
         } finally {
             setExporting(false);
         }

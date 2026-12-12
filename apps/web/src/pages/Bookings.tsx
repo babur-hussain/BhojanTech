@@ -5,6 +5,7 @@ import PageLoader from '../components/PageLoader';
 import { Calendar, Clock, Users, Phone, Plus, Search, CheckCircle, XCircle, ChevronRight, User, Table as TableIcon, Eye, X, Printer } from 'lucide-react';
 import { inrFormat } from '../utils/format';
 import { printKOT, printReceipt, printFinalBill, ReceiptData, KOTData, toWordsEN } from '../utils/thermalPrint';
+import { toast } from '../utils/feedback';
 
 // ─── Bill Preview Modal ───────────────────────────────────────────────────────
 function BillPreviewModal({ booking, restaurantInfo, onClose, onPrint }: {
@@ -272,7 +273,7 @@ export default function Bookings() {
                    : errorData?.message ? errorData.message 
                    : errorData?.error ? JSON.stringify(errorData.error)
                    : 'Failed to create booking';
-      alert(errMsg);
+      toast.error(errMsg);
     }
   };
 
@@ -300,11 +301,15 @@ export default function Bookings() {
         }],
         time: new Date().toLocaleTimeString()
       };
-      await printKOT(kotData, '');
-      alert('KOT sent to printer!');
+      const printed = await printKOT(kotData, restaurantInfo.printerName || '');
+      if (printed) {
+        toast.success('KOT sent to kitchen printer!');
+      } else {
+        toast.info('Opened browser KOT print fallback (QZ Tray offline)');
+      }
     } catch (err) {
       console.error('Failed to print KOT', err);
-      alert('Failed to print KOT');
+      toast.error('Failed to print KOT');
     }
   };
 
@@ -371,15 +376,13 @@ export default function Bookings() {
         bookingNote: booking.specialRequests || undefined
       };
 
-      await printReceipt({ receiptData, printerName: restaurantInfo.printerName || undefined });
+      const res = await printReceipt({ receiptData, printerName: restaurantInfo.printerName || undefined });
+      if (res.mode === 'browser') {
+        toast.info('Printed via browser print dialog (QZ Tray offline)');
+      }
     } catch (err: any) {
       console.error('Failed to print receipt', err);
-      const msg = err?.message || '';
-      if (msg.includes('QZ Tray is not running') || msg.includes('not connected')) {
-        alert('⚠️ QZ Tray is not running.\n\nPlease start QZ Tray on this computer and try again.');
-      } else {
-        alert('Print failed: ' + msg);
-      }
+      toast.error('Print failed: ' + (err?.message || 'Unknown error'));
     }
   };
 
@@ -426,14 +429,12 @@ export default function Bookings() {
   const handlePrintFinalBill = async (booking: Booking) => {
     try {
       const receiptData = await buildReceiptDataFromBooking(booking);
-      await printFinalBill(receiptData, restaurantInfo.printerName || undefined);
-    } catch (err: any) {
-      const msg = err?.message || '';
-      if (msg.includes('QZ Tray is not running') || msg.includes('not connected')) {
-        alert('⚠️ QZ Tray is not running.\n\nPlease start QZ Tray and try again.');
-      } else {
-        alert('Print failed: ' + msg);
+      const res = await printFinalBill(receiptData, restaurantInfo.printerName || undefined);
+      if (res.mode === 'browser') {
+        toast.info('Printed via browser print dialog (QZ Tray offline)');
       }
+    } catch (err: any) {
+      toast.error('Print failed: ' + (err?.message || 'Unknown error'));
     }
   };
 

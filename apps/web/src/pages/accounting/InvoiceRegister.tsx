@@ -3,6 +3,7 @@ import { api } from '../../utils/api';
 import { useBranchStore } from '../../store/branchStore';
 import { Download, Edit, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from '../../utils/feedback';
 
 const downloadCSV = (invoices: any[]) => {
     const headers = ['Date', 'Invoice No', 'Table/Type', 'Pre-Tax (₹)', 'GST (₹)', 'Grand Total (₹)', 'Payment Mode'];
@@ -93,12 +94,12 @@ export default function InvoiceRegister() {
             const response = await api.get(`/accounting/invoices?${params.toString()}`);
             const allInvoices = response.data.invoices || [];
             if (allInvoices.length === 0) {
-                alert('No invoices to export for the selected period.');
+                toast.warning('No invoices to export for the selected period.');
                 return;
             }
             downloadCSV(allInvoices);
         } catch (e) {
-            alert('Failed to export invoices.');
+            toast.error('Failed to export invoices.');
         }
     };
 

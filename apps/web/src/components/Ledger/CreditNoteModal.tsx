@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Props { customerId: string; onClose: () => void; onSuccess: () => void; }
 
@@ -10,14 +11,15 @@ export default function CreditNoteModal({ customerId, onClose, onSuccess }: Prop
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (!amount || Number(amount) <= 0) return alert('Enter a valid amount');
-    if (!reason.trim()) return alert('Please provide a reason');
+    if (!amount || Number(amount) <= 0) { toast.warning('Enter a valid amount'); return; }
+    if (!reason.trim()) { toast.warning('Please provide a reason'); return; }
     try {
       setSubmitting(true);
       await api.post('/customer-ledger/credit-note', { customerId, amountINR: Number(amount), reason });
+      toast.success('Credit note issued');
       onSuccess();
       onClose();
-    } catch (err: any) { alert(err.response?.data?.error || 'Failed'); }
+    } catch (err: any) { toast.error(err.response?.data?.error || 'Failed'); }
     finally { setSubmitting(false); }
   };
 

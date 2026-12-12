@@ -1,7 +1,9 @@
 import React from 'react';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Lock } from 'lucide-react';
-import { Permission, UserRole } from '@restaurant/types';
+import { Permission } from '@restaurant/types';
+import { resolveEffectivePermissions } from '../../config/navigation';
 
 interface PermissionGuardProps {
   requiredPermissions: Permission[];
@@ -19,19 +21,16 @@ export const PermissionGuard: React.FC<PermissionGuardProps> = ({ requiredPermis
     );
   }
 
-  // If no user, AuthProvider or routes usually handle redirecting to /login, but just in case
-  if (!user) return null;
+  if (!user) return <Navigate to="/login" replace />;
 
   // SUPER_OWNER and OWNER have universal access
   if (user.role === 'SUPER_OWNER' || user.role === 'OWNER') {
     return <>{children}</>;
   }
 
-  // Check if user has ALL required permissions
-  // Alternatively, we could check if they have ANY, but ALL is safer for combined requirements
-  const userPermissions = user.permissions || [];
-  
-  const hasAccess = requiredPermissions.every(permission => 
+  const userPermissions = resolveEffectivePermissions(user);
+
+  const hasAccess = requiredPermissions.every((permission) =>
     userPermissions.includes(permission)
   );
 

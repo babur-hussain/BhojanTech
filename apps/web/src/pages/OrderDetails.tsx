@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { MenuItem, MenuCategory, Order, OrderItem } from '@restaurant/types';
-import { ArrowLeft, Send, Plus, Minus, Search, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Send, Plus, Minus, Search, MessageSquare, AlertTriangle, RefreshCw, ReceiptText } from 'lucide-react';
 import { api } from '../utils/api';
 import { useSocket } from '../hooks/useSocket';
+import PageLoader from '../components/PageLoader';
+import { toast } from '../utils/feedback';
 
 export default function OrderDetails() {
   const { tableId } = useParams();
@@ -14,6 +16,8 @@ export default function OrderDetails() {
   const [searchQuery, setSearchQuery] = useState('');
   const { subscribe } = useSocket();
   const [tableName, setTableName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   
   // Current active order state
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
@@ -24,42 +28,49 @@ export default function OrderDetails() {
   const [selectedMenuItem, setSelectedMenuItem] = useState<MenuItem | null>(null);
 
   const fetchMenu = async () => {
-    try {
-      const [catsRes, itemsRes] = await Promise.all([
-        api.get('/menu/categories'),
-        api.get('/menu/items')
-      ]);
-      setCategories(catsRes.data);
-      setMenuItems(itemsRes.data);
-      if (catsRes.data.length > 0) setSelectedCategory(catsRes.data[0]._id || catsRes.data[0].id);
-    } catch (err) {
-      console.error('Failed to fetch menu', err);
-    }
+    const [catsRes, itemsRes] = await Promise.all([
+      api.get('/menu/categories'),
+      api.get('/menu/items')
+    ]);
+    setCategories(catsRes.data);
+    setMenuItems(itemsRes.data);
+    if (catsRes.data.length > 0) setSelectedCategory(catsRes.data[0]._id || catsRes.data[0].id);
   };
 
   const fetchActiveOrder = async () => {
+    const res = await api.get('/orders/active');
+    const orders = res.data;
+    const tableOrder = orders.find((o: any) => o.tableId === tableId);
+    if (tableOrder) {
+      setActiveOrder(tableOrder);
+      setOrderItems(tableOrder.items.map((i: any) => ({...i, id: i._id || i.id})));
+    } else {
+      setActiveOrder(null);
+    }
+  };
+
+  const loadPage = async () => {
     try {
-      const res = await api.get('/orders/active');
-      const orders = res.data;
-      const tableOrder = orders.find((o: any) => o.tableId === tableId);
-      if (tableOrder) {
-        setActiveOrder(tableOrder);
-        setOrderItems(tableOrder.items.map((i: any) => ({...i, id: i._id || i.id})));
-      } else {
-        setActiveOrder(null);
-      }
-    } catch (err) {
-      console.error('Failed to fetch active order', err);
+      setLoading(true);
+      setLoadError('');
+      await Promise.all([
+        api.get('/tables').then(res => {
+          const table = res.data.find((t: any) => t._id === tableId || t.id === tableId);
+          if (table) setTableName(table.number);
+        }),
+        fetchMenu(),
+        fetchActiveOrder(),
+      ]);
+    } catch (err: any) {
+      console.error('Failed to load table order', err);
+      setLoadError(err?.response?.data?.error || 'Failed to load table order details.');
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    api.get('/tables').then(res => {
-      const table = res.data.find((t: any) => t._id === tableId || t.id === tableId);
-      if (table) setTableName(table.number);
-    });
-    fetchMenu();
-    fetchActiveOrder();
+    loadPage();
   }, [tableId]);
 
   useEffect(() => {
@@ -152,9 +163,10 @@ export default function OrderDetails() {
       }
       
       await fetchActiveOrder();
-    } catch (error) {
+      toast.success('Order sent to kitchen!');
+    } catch (error: any) {
       console.error(error);
-      alert('Failed to send to kitchen');
+      toast.error(error?.response?.data?.error || 'Failed to send to kitchen');
     } finally {
       setIsSending(false);
     }
@@ -166,6 +178,24 @@ export default function OrderDetails() {
   );
 
   const totalAmount = orderItems.reduce((sum, item) => sum + (item.priceAtOrderTime * item.quantity), 0);
+
+  if (loading) return <PageLoader message="Loading table order..." />;
+
+  if (loadError) {
+    return (
+      <div className="max-w-md mx-auto mt-16 bg-white rounded-2xl border border-red-200 p-8 text-center space-y-4">
+        <AlertTriangle size={40} className="text-red-500 mx-auto" />
+        <p className="text-red-700 font-semibold">{loadError}</p>
+        <button
+          type="button"
+          onClick={loadPage}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-maroon text-white rounded-lg text-sm font-semibold hover:bg-opacity-90"
+        >
+          <RefreshCw size={15} /> Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100vh-2rem)] bg-white rounded-lg shadow-lg overflow-hidden border border-gray-200">
@@ -224,7 +254,7 @@ export default function OrderDetails() {
           )}
         </div>
 
-        <div className="p-4 bg-white border-t">
+        <div className="p-4 bg-white border-t space-y-2">
           <button 
             onClick={handleSendToKitchen}
             disabled={orderItems.filter(i => !i.sentToKitchen).length === 0 || isSending}
@@ -232,6 +262,15 @@ export default function OrderDetails() {
           >
             <Send size={20} /> {isSending ? 'Sending...' : 'Send to Kitchen'}
           </button>
+          {activeOrder && (
+            <button
+              type="button"
+              onClick={() => navigate(`/bill/${(activeOrder as any)._id || activeOrder.id}`)}
+              className="w-full py-2.5 bg-maroon text-white font-bold rounded-lg shadow hover:bg-opacity-90 flex items-center justify-center gap-2 text-sm"
+            >
+              <ReceiptText size={16} /> Proceed to Bill
+            </button>
+          )}
         </div>
       </div>
 

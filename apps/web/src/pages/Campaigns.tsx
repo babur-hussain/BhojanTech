@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../utils/api';
-import { Target, Users, Megaphone, Plus, Percent, Gift, TrendingUp, Calendar as CalIcon } from 'lucide-react';
+import { Target, Users, Megaphone, Plus, Percent, Gift, TrendingUp, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useBranchStore } from '../store/branchStore';
+import { toast, confirmDialog } from '../utils/feedback';
 
 export default function Campaigns() {
     const { user } = useAuth();
     const { selectedBranchId } = useBranchStore();
     const [campaigns, setCampaigns] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [selectedCampaign, setSelectedCampaign] = useState<any | null>(null);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [formData, setFormData] = useState({ name: '', targetSegment: 'ALL', offerType: 'POINTS_BONUS', offerValue: 100, freeItemName: '', message: 'Hi! Claim your 100 bonus points.' });
@@ -26,11 +29,14 @@ export default function Campaigns() {
 
     const fetchCampaigns = async () => {
         try {
+            setError('');
+            setLoading(true);
             const res = await api.get('/campaigns');
             setCampaigns(Array.isArray(res.data) ? res.data : (res.data?.campaigns || []));
-            setLoading(false);
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
+            setError(err?.response?.data?.error || 'Failed to load campaigns.');
+        } finally {
             setLoading(false);
         }
     };
@@ -40,8 +46,8 @@ export default function Campaigns() {
             const res = await api.get(`/campaigns/preview-audience/${formData.targetSegment}`);
             setAudienceSize(res.data.audienceSize);
         } catch (e) {
-            // Mock for local dev
-            setAudienceSize(Math.floor(Math.random() * 50) + 10);
+            console.error('Failed to preview audience', e);
+            setAudienceSize(null);
         }
     };
 
@@ -50,24 +56,27 @@ export default function Campaigns() {
         try {
             await api.post('/campaigns', { ...formData, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) });
             setModalOpen(false);
+            toast.success('Campaign draft saved!');
             fetchCampaigns();
-        } catch (e) {
+        } catch (e: any) {
             console.error(e);
-            // Failsafe for UI preview
-            setCampaigns([{ _id: Math.random().toString(), ...formData, status: 'DRAFT', createdAt: new Date() }, ...campaigns]);
-            setModalOpen(false);
+            toast.error(e?.response?.data?.error || 'Failed to create campaign');
         }
     };
 
     const sendCampaign = async (id: string) => {
-        if (!confirm('Are you sure you want to broadcast this campaign via SMS/WhatsApp?')) return;
+        const ok = await confirmDialog('Are you sure you want to broadcast this campaign via SMS/WhatsApp?', {
+            title: 'Broadcast Campaign',
+            confirmText: 'Broadcast Now',
+        });
+        if (!ok) return;
         try {
             await api.post(`/campaigns/${id}/send`, {});
+            toast.success('Campaign broadcast queued!');
             fetchCampaigns();
-        } catch (e) {
+        } catch (e: any) {
             console.error(e);
-            alert('Mock: Campaign sent successfully!');
-            setCampaigns(campaigns.map(c => c._id === id ? { ...c, status: 'SENT', sentAt: new Date() } : c));
+            toast.error(e?.response?.data?.error || 'Failed to send campaign');
         }
     };
 
@@ -82,6 +91,13 @@ export default function Campaigns() {
                     <Plus size={16} /> Create Campaign
                 </button>
             </div>
+
+            {error && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between text-sm text-red-700">
+                    <span>{error}</span>
+                    <button type="button" onClick={fetchCampaigns} className="px-3 py-1.5 bg-red-600 text-white rounded-lg font-semibold">Retry</button>
+                </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {loading ? (
@@ -128,11 +144,17 @@ export default function Campaigns() {
                             <div className="p-4 border-t border-gray-100 bg-white grid grid-cols-2 gap-4 divide-x divide-gray-100 text-center">
                                 <div>
                                     <p className="text-xs text-gray-500 mb-1">Recipients</p>
-                                    <p className="font-bold text-gray-900">{c.totalRecipients || 18}</p>
+                                    <p className="font-bold text-gray-900">{c.totalRecipients ?? 0}</p>
                                 </div>
                                 <div>
                                     <p className="text-xs text-gray-500 mb-1">ROI Tracking</p>
-                                    <a href={`/campaigns/${c._id}`} className="text-sm font-bold text-maroon hover:underline flex justify-center items-center gap-1">View <TrendingUp size={14} /></a>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedCampaign(c)}
+                                        className="text-sm font-bold text-maroon hover:underline inline-flex justify-center items-center gap-1"
+                                    >
+                                        View <TrendingUp size={14} />
+                                    </button>
                                 </div>
                             </div>
                         )}
@@ -196,6 +218,57 @@ export default function Campaigns() {
                         <div className="p-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3">
                             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-gray-600 font-semibold hover:bg-gray-100 rounded-lg text-sm transition-colors">Cancel</button>
                             <button onClick={handleCreate} className="px-6 py-2 bg-maroon text-white font-bold rounded-lg text-sm hover:bg-opacity-90 shadow">Save Draft</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Campaign Details / ROI Drawer Modal */}
+            {selectedCampaign && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setSelectedCampaign(null)}>
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
+                        <div className="px-6 py-4 bg-maroon text-white flex items-center justify-between">
+                            <div>
+                                <h3 className="font-bold text-lg">{selectedCampaign.name}</h3>
+                                <p className="text-xs text-white/80">Segment: {selectedCampaign.targetSegment} · Status: {selectedCampaign.status}</p>
+                            </div>
+                            <button type="button" onClick={() => setSelectedCampaign(null)} className="p-1 hover:bg-white/15 rounded-lg">
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <div className="grid grid-cols-3 gap-3 text-center">
+                                <div className="bg-gray-50 rounded-xl p-3">
+                                    <p className="text-xs text-gray-500">Recipients</p>
+                                    <p className="text-xl font-black text-gray-900">{selectedCampaign.totalRecipients ?? 0}</p>
+                                </div>
+                                <div className="bg-green-50 rounded-xl p-3">
+                                    <p className="text-xs text-green-700">Responses</p>
+                                    <p className="text-xl font-black text-green-800">{selectedCampaign.respondedCount ?? 0}</p>
+                                </div>
+                                <div className="bg-amber-50 rounded-xl p-3">
+                                    <p className="text-xs text-amber-700">Revenue</p>
+                                    <p className="text-xl font-black text-amber-900">₹{(selectedCampaign.attributedRevenueINR ?? 0).toLocaleString('en-IN')}</p>
+                                </div>
+                            </div>
+                            <div>
+                                <p className="text-xs font-bold uppercase text-gray-400 mb-1">Offer Details</p>
+                                <p className="text-sm font-semibold text-gray-800">
+                                    {selectedCampaign.offerType}
+                                    {selectedCampaign.offerValue ? ` · ${selectedCampaign.offerValue}` : ''}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-xs font-bold uppercase text-gray-400 mb-1">Message Copy</p>
+                                <p className="text-sm text-gray-700 bg-gray-50 p-3 rounded-lg border border-gray-200 whitespace-pre-wrap">
+                                    {selectedCampaign.message}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="px-6 py-3 bg-gray-50 border-t flex justify-end">
+                            <button type="button" onClick={() => setSelectedCampaign(null)} className="px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-semibold">
+                                Close
+                            </button>
                         </div>
                     </div>
                 </div>

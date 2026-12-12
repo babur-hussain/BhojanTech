@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.middleware';
+import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { Permission } from '@restaurant/types';
 import {
     lookupCustomerByPhone,
     listCustomers,
@@ -13,12 +14,12 @@ import {
 const router: Router = Router();
 router.use(requireAuth);
 
-router.get('/lookup/:phone', lookupCustomerByPhone);
-router.get('/analytics', customerAnalytics);
-router.get('/segments/summary', getSegmentSummary);
-router.get('/birthdays/this-month', getBirthdayList);
-router.get('/', listCustomers);
-router.get('/:id', getCustomerDetail);
-router.put('/:id', updateCustomer);
+router.get('/lookup/:phone', requirePermission([Permission.CUSTOMER_VIEW, Permission.INVOICE_CREATE, Permission.POS_ACCESS]), lookupCustomerByPhone);
+router.get('/analytics', requirePermission([Permission.CUSTOMER_ANALYTICS_VIEW, Permission.CUSTOMER_VIEW]), customerAnalytics);
+router.get('/segments/summary', requirePermission(Permission.CUSTOMER_VIEW), getSegmentSummary);
+router.get('/birthdays/this-month', requirePermission(Permission.CUSTOMER_VIEW), getBirthdayList);
+router.get('/', requirePermission(Permission.CUSTOMER_VIEW), listCustomers);
+router.get('/:id', requirePermission(Permission.CUSTOMER_VIEW), getCustomerDetail);
+router.put('/:id', requirePermission(Permission.CUSTOMER_VIEW), updateCustomer);
 
 export default router;

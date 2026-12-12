@@ -29,10 +29,15 @@ const clearMenuCache = async (restaurantId?: string, branchId?: string | null) =
   await redis.del(`menu_items_v2:${restaurantId}:all`);
   await redis.del(`menu_categories:${restaurantId}:all`);
   await redis.del(`menu_items:${restaurantId}:all`);
-  // If it was a global (no-branch) update, wipe all related keys
+  // If it was a global (no-branch) update, wipe all related keys via non-blocking SCAN
   if (!branchId) {
-    const keys = await redis.keys(`menu_*:${restaurantId}:*`);
-    if (keys.length) await redis.del(...keys);
+    const pattern = `menu_*:${restaurantId}:*`;
+    const stream = redis.scanStream({ match: pattern, count: 100 });
+    for await (const keys of stream) {
+      if (Array.isArray(keys) && keys.length > 0) {
+        await redis.del(...keys);
+      }
+    }
   }
 };
 
@@ -390,15 +395,18 @@ export const getPublicMenu = async (req: Request, res: Response) => {
 export const migrateImageUrls = async (req: AuthRequest, res: Response) => {
   try {
     const { extractS3Key } = require('../utils/s3');
-    
+    const restaurantId = req.user!.restaurantId;
+    if (!restaurantId) return res.status(400).json({ error: 'Restaurant context required' });
+
     // Pattern to match direct S3 URLs for the bhojan-tech bucket
     const s3UrlPattern = /https?:\/\/[^/]*\.s3[^/]*\.amazonaws\.com\//;
 
     let migratedItems = 0;
     let migratedCategories = 0;
 
-    // Migrate MenuItem imageUrl and imageUrls
+    // Migrate MenuItem imageUrl and imageUrls (strictly scoped to caller's restaurant)
     const items = await MenuItem.find({
+      restaurantId,
       $or: [
         { imageUrl: { $regex: s3UrlPattern } },
         { imageUrls: { $elemMatch: { $regex: s3UrlPattern } } },
@@ -444,8 +452,9 @@ export const migrateImageUrls = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // Migrate MenuCategory imageUrl
+    // Migrate MenuCategory imageUrl (strictly scoped to caller's restaurant)
     const categories = await MenuCategory.find({
+      restaurantId,
       imageUrl: { $regex: s3UrlPattern }
     });
 
@@ -460,9 +469,8 @@ export const migrateImageUrls = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // Clear all menu caches so the new URLs take effect
-    const keys = await redis.keys('menu_*');
-    if (keys.length) await redis.del(...keys);
+    // Clear menu caches only for this restaurant
+    await clearMenuCache(restaurantId.toString());
 
     return res.json({
       success: true,
@@ -486,6 +494,16 @@ export const shareMenu = async (req: AuthRequest, res: Response) => {
     }
 
     const mongoose = require('mongoose');
+    const { Branch } = require('../models/Branch');
+
+    // Verify all targetBranchIds belong to this restaurant
+    const validBranches = await Branch.find({
+      _id: { $in: targetBranchIds },
+      restaurantId,
+    }).select('_id').lean();
+    if (validBranches.length !== targetBranchIds.length) {
+      return res.status(403).json({ error: 'Forbidden: One or more target branches do not belong to your restaurant' });
+    }
 
     // 1. Fetch source categories and items
     const sourceCategories = await MenuCategory.find({ _id: { $in: categoryIds }, restaurantId }).lean();

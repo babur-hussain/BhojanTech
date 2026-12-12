@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api, getMediaUrl } from '../utils/api';
+import { UpiQrCode } from '../components/UpiQrCode';
 import { Save, Store, CreditCard, FileText, MapPin, Loader2, CheckCircle, AlertCircle, QrCode, Printer, Wifi, WifiOff, RefreshCw, Settings, BookOpen, Plus, X, Award, Upload, Trash2 } from 'lucide-react';
 import { useQZTray } from '../hooks/useQZTray';
 import { printTestReceipt } from '../utils/thermalPrint';
@@ -202,9 +203,7 @@ export default function RestaurantSettings() {
     }
   };
 
-  const upiQrUrl = form.upiId
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(`upi://pay?pa=${form.upiId}&pn=${form.name}&cu=INR`)}`
-    : null;
+  const hasUpi = Boolean(form.upiId?.trim());
 
   if (loading) {
     return (
@@ -427,9 +426,9 @@ export default function RestaurantSettings() {
                   </div>
                   <div className="flex flex-col items-center border-l pl-8">
                     <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-4">Live Preview</p>
-                    {upiQrUrl ? (
+                    {hasUpi ? (
                       <div className="p-3 bg-white border-2 border-gray-200 rounded-2xl shadow-sm">
-                        <img src={upiQrUrl} alt="UPI QR" className="w-32 h-32" />
+                        <UpiQrCode upiId={form.upiId} payeeName={form.name || 'Restaurant'} size={128} className="w-32 h-32" />
                         <p className="text-center text-xs font-mono text-gray-600 mt-2 truncate w-32">{form.upiId}</p>
                       </div>
                     ) : (

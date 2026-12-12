@@ -10,6 +10,7 @@ import { Router, Request, Response } from 'express';
 import type { Router as RouterType } from 'express';
 import crypto from 'crypto';
 import logger from '../utils/logger';
+import { verifyHmacSignature } from '../utils/security';
 
 const router: RouterType = Router();
 
@@ -24,26 +25,17 @@ const WEBHOOK_SECRET = process.env.LOOMIFLOW_WEBHOOK_SECRET;
  */
 router.post('/status-webhook', async (req: Request, res: Response) => {
     try {
-        // 1. Verify HMAC signature if webhook secret is configured
-        if (WEBHOOK_SECRET) {
-            const signature = req.headers['x-webhook-signature'] as string;
-            if (!signature) {
-                return res.status(401).json({ error: 'Missing webhook signature' });
-            }
+        // 1. Always enforce HMAC signature verification
+        if (!WEBHOOK_SECRET) {
+            logger.error('[WhatsApp Webhook] LOOMIFLOW_WEBHOOK_SECRET is not configured');
+            return res.status(500).json({ error: 'Webhook secret not configured' });
+        }
 
-            const expectedSignature = crypto
-                .createHmac('sha256', WEBHOOK_SECRET)
-                .update(JSON.stringify(req.body))
-                .digest('hex');
-
-            const sigBuffer = Buffer.from(signature, 'hex');
-            const expectedBuffer = Buffer.from(expectedSignature, 'hex');
-
-            if (sigBuffer.length !== expectedBuffer.length ||
-                !crypto.timingSafeEqual(sigBuffer, expectedBuffer)) {
-                logger.warn('[WhatsApp Webhook] Invalid signature — rejecting');
-                return res.status(401).json({ error: 'Invalid webhook signature' });
-            }
+        const signature = req.headers['x-webhook-signature'] as string | undefined;
+        const rawPayload = (req as any).rawBody || JSON.stringify(req.body);
+        if (!verifyHmacSignature(rawPayload, signature, WEBHOOK_SECRET, 'hex')) {
+            logger.warn('[WhatsApp Webhook] Missing or invalid signature — rejecting');
+            return res.status(401).json({ error: 'Invalid webhook signature' });
         }
 
         // 2. Process the status update

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../utils/api';
 import { Plus, Receipt, FileSignature, Trash2 } from 'lucide-react';
 import { useBranchStore } from '../../store/branchStore';
+import { toast, confirmDialog } from '../../utils/feedback';
 
 export default function ExpenseTds() {
     const { selectedBranchId } = useBranchStore();
@@ -57,21 +58,24 @@ export default function ExpenseTds() {
                 isGstEligible: expGstEligible
             });
             setExpAmount(''); setExpCategory(''); setExpDate(''); setExpGstEligible(false);
+            toast.success('Expense recorded');
             fetchData();
         } catch (e) {
             console.error(e);
-            alert('Failed to add expense');
+            toast.error('Failed to add expense');
         }
     };
 
     const deleteExpense = async (id: string) => {
-        if (!confirm('Delete this expense?')) return;
+        const ok = await confirmDialog('Delete this expense?', { title: 'Delete Expense', confirmText: 'Delete', destructive: true });
+        if (!ok) return;
         try {
             await api.delete(`/expenses/${id}`);
+            toast.success('Expense deleted');
             fetchData();
         } catch (e) {
             console.error(e);
-            alert('Failed to delete expense');
+            toast.error('Failed to delete expense');
         }
     };
 
@@ -88,21 +92,24 @@ export default function ExpenseTds() {
                 branchId: selectedBranchId !== 'all' ? selectedBranchId : undefined
             });
             setTdsVendor(''); setTdsPan(''); setTdsAmount(''); setTdsDate('');
+            toast.success('TDS log recorded');
             fetchData();
         } catch (e) {
             console.error(e);
-            alert('Failed to add TDS log');
+            toast.error('Failed to add TDS log');
         }
     };
 
     const deleteTds = async (id: string) => {
-        if (!confirm('Delete this TDS record?')) return;
+        const ok = await confirmDialog('Delete this TDS record?', { title: 'Delete TDS Record', confirmText: 'Delete', destructive: true });
+        if (!ok) return;
         try {
             await api.delete(`/tds/${id}`);
+            toast.success('TDS record deleted');
             fetchData();
         } catch (e) {
             console.error(e);
-            alert('Failed to delete TDS record');
+            toast.error('Failed to delete TDS record');
         }
     };
 

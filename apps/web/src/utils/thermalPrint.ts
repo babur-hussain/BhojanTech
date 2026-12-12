@@ -18,12 +18,11 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let qz: any = null;
 
-// ── QZ Tray Certificate & Private Key ────────────────────────────────────────
-// These are used for proper signed communication with QZ Tray.
-// The matching override.crt (Root CA) must be installed in the QZ Tray
-// installation directory.
-//
-// Certificate chain: site cert + intermediate (root CA)
+// ── QZ Tray Public Certificate Chain ─────────────────────────────────────────
+// The public site certificate + intermediate Root CA remain on the client so
+// QZ Tray trusts our domain alongside the downloadable override.crt in Settings.
+// RSA signing is performed server-side via POST /api/qz/sign so no private key
+// is ever shipped in the frontend bundle.
 const QZ_CERTIFICATE =
   "-----BEGIN CERTIFICATE-----\n" +
   "MIIEBTCCAu2gAwIBAgIUKRylE03MiXmKPmMXVztG3oxtE0YwDQYJKoZIhvcNAQEL\n" +
@@ -74,37 +73,6 @@ const QZ_CERTIFICATE =
   "EKI3zF9eavvBFLGReg==\n" +
   "-----END CERTIFICATE-----";
 
-// Private key for signing (PKCS#8 PEM format)
-const QZ_PRIVATE_KEY =
-  "-----BEGIN PRIVATE KEY-----\n" +
-  "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCzMeDERg6djYY7\n" +
-  "JyM9BxTpx2tVb6I4jNdZ5oL10/o2yfsPpRatsXRf0ens83IrF3OFuK9MwEBFvzqT\n" +
-  "iYo9Mat495JGNHdxYm48phlg+3PFPuR/U1+el8fmPBti6RuFmp3nXazcj3fIMUfh\n" +
-  "LWt+/yYiYtrRfn5r4tS47teCNIrk5Lo8qSJ4L4O1fi32MZuGxcGfNe+G7s+Rcrbv\n" +
-  "gCN0+PTw9OR2gcNKWg4XAxGp81lMsQvBw/MIBXUqaFiQmQ9HwHd3cmzY/Eo1mFHE\n" +
-  "xW9TTkjqTUPudSCkeBfHd7UzpCNpYqb+R7radrM+sJARvJW/AFXd98ZI85rUgx8C\n" +
-  "nRwpxfUjAgMBAAECggEABT+XPThuEihEf7QIQK/V6Xj5SFHSNwTNA+mP+WJBiFxH\n" +
-  "GbC0pta1OV89Ej8ZH3D65bZAkCdrWn+c2Bhlr6AmTQ83Pg4oV25SGz2kLaZ/wA21\n" +
-  "BJOtD8iTRseI5887CqE6Mb4ZI4aiM/9Zgxtg9CHF/KjXjt49FqzYnSgFsN8YGFcc\n" +
-  "DAgzskaTSYm0X29F24Fwmont5naQgG6rRGbqijF1JdpVUZJLdZrM4eNfA9/OYcTx\n" +
-  "nRUv29didywdTKOkrG11+yBy6CAKq9uP/KLtGidx0PZGMIg9jSwkEQrgodqKnv+1\n" +
-  "6YED6V+R0fnRUnyoY46M5kM7+laRdM2yw3ygLby4OQKBgQDvCdHVmDZPE1Lc1omI\n" +
-  "vfD8npuznwcYQgGImgNFio63w1EKV2F2Zy3qspR/FCxTprTXKkMylAMyMCNDpr77\n" +
-  "9EaTPN4CUophoJEiu6SEeJzZsSKF2EqPpCUsutlCM8rrAGdxbT3rU+bIFoe8+WNW\n" +
-  "rKABobJXH+ODB94wbRB8IGjDqQKBgQC/6P0UZYFdshuXY9rY/703KxNoMsvHtwvc\n" +
-  "gM7UTHDcpSPt322ELo6y8Bnlku8QpCQqL4CgTsRFb/TdVPQ9mCSMU9zDidpL0keN\n" +
-  "95ovD7NfTFwimvGKWDATxM7FlxCSS3Z0BVhPG2dIPeFMr6hIlDfbj/EdEAzaVXWT\n" +
-  "zXH/A08x6wKBgBr6y8FE9dRFBRRB7rINZjbNHBvQ9jcJtCyb3YSq1+Lr26jEJg78\n" +
-  "JFWaJGKXf01NwpmKfp0l0ZqHjmNjXakIcDLMKu6uLEpKmjcGYNJG3sU/VfsvZ3MA\n" +
-  "/uUmjcEIIX4WxJYr01JNXP32dQmiSFEPGNw2SO/GfKJcb/qdRMAN1GVJAoGBALJu\n" +
-  "aFB8iCmbnjfGKga00TLoJCUvhXTtZmPgh22wnQcprBxRLrxFpXwN7aYcVZa9Zrqq\n" +
-  "bAeg9LAzBhJ8GJLkUKcAmjRcidERdGI1IvA6wuYKU2gBdC7TC/B1fmMMr+W1sC7z\n" +
-  "gUYcDo2Gq2HnuKmy1bSZQu9oquqdprKDxEf8xbd9AoGBAIe6dYpXNaD0x5LbcpNy\n" +
-  "aYdeZ6lnJcHBnOUKrvAvbdTz4/XRx0PQVwSzeVqoIFPmC/BIStu61OYu2Fs/4BNy\n" +
-  "r0j4j0FBYq3dOyOcMtpgXoQjYK8H8PK2bNEsfwgMvpuUgUhlXulTS9KmCcXRRHce\n" +
-  "3dPPJPAq9HPxZpyS7le+G0NQ\n" +
-  "-----END PRIVATE KEY-----";
-
 /** Lazy-load qz-tray and configure certificate-based security */
 async function getQZ() {
   if (qz) return qz;
@@ -113,15 +81,12 @@ async function getQZ() {
     qz = mod.default ?? mod;
 
     // ── Security ─────────────────────────────────────────────────────────────
-    // Uses a self-signed certificate chain with client-side RSA signing via
-    // jsrsasign. The matching override.crt (Root CA) MUST be installed in
-    // the QZ Tray installation directory:
+    // Uses the public certificate chain on the client paired with server-side
+    // RSA signing via POST /api/qz/sign. The matching override.crt (Root CA)
+    // can be downloaded from Settings and installed in QZ Tray:
     //   macOS:   /Applications/QZ Tray.app/Contents/Resources/override.crt
     //   Windows: C:\Program Files\QZ Tray\override.crt
     //   Linux:   /opt/qz-tray/override.crt
-    //
-    // This ensures QZ Tray trusts our certificate and prints silently
-    // (no "Allow/Deny" popups after first authorization).
 
     // Provide the site certificate + intermediate (root) chain
     qz.security.setCertificatePromise(
@@ -130,24 +95,20 @@ async function getQZ() {
       }
     );
 
-    // Sign each API call using the private key with jsrsasign (client-side)
+    // Sign each API call server-side via authenticated /api/qz/sign endpoint
     qz.security.setSignatureAlgorithm('SHA512');
     qz.security.setSignaturePromise(
       (toSign: string) =>
         (resolve: (v: string) => void, reject: (v: unknown) => void) => {
-          try {
-            // Dynamically import jsrsasign for signing
-            import('jsrsasign').then((jsrsasign) => {
-              const pk = jsrsasign.KEYUTIL.getKey(QZ_PRIVATE_KEY);
-              const sig = new jsrsasign.KJUR.crypto.Signature({ alg: 'SHA512withRSA' });
-              sig.init(pk);
-              sig.updateString(toSign);
-              const hex = sig.sign();
-              resolve(jsrsasign.stob64(jsrsasign.hextorstr(hex)));
-            }).catch(reject);
-          } catch (err) {
-            reject(err);
-          }
+          import('./api')
+            .then(({ api }) => api.post('/qz/sign', { toSign }))
+            .then((res) => {
+              if (!res.data?.signature) {
+                throw new Error('Missing signature in QZ sign response');
+              }
+              resolve(res.data.signature);
+            })
+            .catch(reject);
         }
     );
 
@@ -590,7 +551,7 @@ export function buildESCPOS(r: ReceiptData): string {
     const qrAmount = (r.depositPaid && r.depositPaid > 0)
       ? Math.max(0, r.grandTotal - r.depositPaid)
       : r.grandTotal;
-    const upiString = `upi://pay?pa=${r.upiId}&pn=${encodeURIComponent(r.restaurantName)}&am=${Number(qrAmount).toFixed(2)}&cu=INR`;
+    const upiString = `upi://pay?pa=${encodeURIComponent(r.upiId.trim())}&pn=${encodeURIComponent(r.restaurantName)}&am=${Number(qrAmount).toFixed(2)}&cu=INR`;
     const upiLen = upiString.length;
     const pL = upiLen & 0xFF;
     const pH = (upiLen >> 8) & 0xFF;
@@ -819,7 +780,7 @@ export function buildFinalBillESCPOS(r: ReceiptData): string {
     const qrAmount = (r.depositPaid && r.depositPaid > 0)
       ? Math.max(0, r.grandTotal - r.depositPaid)
       : r.grandTotal;
-    const upiString = `upi://pay?pa=${r.upiId}&pn=${encodeURIComponent(r.restaurantName)}&am=${Number(qrAmount).toFixed(2)}&cu=INR`;
+    const upiString = `upi://pay?pa=${encodeURIComponent(r.upiId.trim())}&pn=${encodeURIComponent(r.restaurantName)}&am=${Number(qrAmount).toFixed(2)}&cu=INR`;
     const upiLen = upiString.length;
     const pL = upiLen & 0xFF;
     const pH = (upiLen >> 8) & 0xFF;
@@ -859,48 +820,145 @@ export interface PrintReceiptOptions {
   printerName?: string;               // stored in localStorage from Settings
 }
 
-export async function printReceipt(options: PrintReceiptOptions | HTMLElement | null) {
-  // Legacy call: printReceipt(domNode) — no-op, popup disabled
-  if (options === null || options instanceof HTMLElement) {
-    throw new Error('QZ Tray is required for printing. Browser popup is disabled.');
+export interface PrintResult {
+  mode: 'qz' | 'browser';
+}
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildSanitizedReceiptHtml(r: ReceiptData, isFinalBill = false): string {
+  const itemRows = (r.items || [])
+    .map((item) => {
+      const label =
+        item.variantName && item.variantName !== 'Regular'
+          ? `${item.name} (${item.variantName})`
+          : item.name;
+      return `<tr>
+        <td style="padding:2px 0;word-break:break-word;">${escapeHtml(label)}</td>
+        <td style="text-align:center;padding:2px 4px;">${escapeHtml(item.quantity)}</td>
+        <td style="text-align:right;padding:2px 4px;">${Number(item.unitPrice || 0).toFixed(0)}</td>
+        <td style="text-align:right;padding:2px 0;">${Number(item.lineTotal || 0).toFixed(2)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const gstRows = (r.gstBreakup || [])
+    .map(
+      (g) => `<tr>
+        <td>${escapeHtml(g.slab)}%</td>
+        <td style="text-align:right;">${Number(g.taxableAmount || 0).toFixed(2)}</td>
+        <td style="text-align:right;">${Number(g.cgst || 0).toFixed(2)}</td>
+        <td style="text-align:right;">${Number(g.sgst || 0).toFixed(2)}</td>
+      </tr>`
+    )
+    .join('');
+
+  return `<div style="width:76mm;padding:3mm;font-family:'Courier New',monospace;font-size:11px;color:#000;background:#fff;">
+    <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
+      <div style="font-size:15px;font-weight:bold;">${escapeHtml((r.restaurantName || 'Restaurant').toUpperCase())}</div>
+      ${r.address ? `<div>${escapeHtml(r.address)}</div>` : ''}
+      ${r.contactNumber ? `<div>Ph: ${escapeHtml(r.contactNumber)}</div>` : ''}
+      ${r.gstin ? `<div>GSTIN: ${escapeHtml(r.gstin)}</div>` : ''}
+      ${r.fssai ? `<div>FSSAI: ${escapeHtml(r.fssai)}</div>` : ''}
+      <div style="font-weight:bold;margin-top:4px;">${isFinalBill ? '** FINAL BILL **' : '** RECEIPT **'}</div>
+    </div>
+    <div style="border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
+      <div style="display:flex;justify-content:space-between;"><span>INV: ${escapeHtml(r.invoiceNumber)}</span><span>${escapeHtml(r.date)}</span></div>
+      <div style="display:flex;justify-content:space-between;"><span>FOR: ${escapeHtml(r.tableNumber || 'Takeaway')}</span><span>${escapeHtml(r.time)}</span></div>
+      <div style="display:flex;justify-content:space-between;"><span>USR: ${escapeHtml(r.waiterName || 'Staff')}</span><span>[${escapeHtml(r.paymentMode)}]</span></div>
+      ${r.customerName ? `<div>CUST: ${escapeHtml(r.customerName)}${r.customerPhone ? ` (${escapeHtml(r.customerPhone)})` : ''}</div>` : ''}
+    </div>
+    <table style="width:100%;border-collapse:collapse;border-bottom:1px dashed #000;margin-bottom:6px;">
+      <thead><tr style="border-bottom:1px dashed #000;"><th style="text-align:left;">ITEM</th><th>QTY</th><th style="text-align:right;">RATE</th><th style="text-align:right;">AMT</th></tr></thead>
+      <tbody>${itemRows}</tbody>
+    </table>
+    <div style="border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
+      <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>Rs. ${Number(r.subtotal || 0).toFixed(2)}</span></div>
+      ${r.discountFlat > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- Rs. ${Number(r.discountFlat).toFixed(2)}</span></div>` : ''}
+      ${r.roundOff !== 0 ? `<div style="display:flex;justify-content:space-between;"><span>Round Off</span><span>${Number(r.roundOff).toFixed(2)}</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:14px;margin-top:4px;"><span>TOTAL</span><span>Rs. ${Number(r.grandTotal || 0).toFixed(2)}</span></div>
+      ${r.depositPaid ? `<div style="display:flex;justify-content:space-between;"><span>Advance Paid</span><span>Rs. ${Number(r.depositPaid).toFixed(2)}</span></div>` : ''}
+      ${r.balanceDue !== undefined ? `<div style="display:flex;justify-content:space-between;font-weight:bold;"><span>Balance Due</span><span>Rs. ${Number(r.balanceDue).toFixed(2)}</span></div>` : ''}
+      <div style="font-size:10px;margin-top:4px;">${escapeHtml(r.amountInWords)}</div>
+    </div>
+    ${gstRows ? `<table style="width:100%;font-size:10px;border-bottom:1px dashed #000;margin-bottom:6px;"><thead><tr><th style="text-align:left;">GST</th><th style="text-align:right;">Taxable</th><th style="text-align:right;">CGST</th><th style="text-align:right;">SGST</th></tr></thead><tbody>${gstRows}</tbody></table>` : ''}
+    ${r.bookingNote ? `<div style="font-size:10px;margin-bottom:6px;">Note: ${escapeHtml(r.bookingNote)}</div>` : ''}
+    ${r.upiId ? `<div style="text-align:center;font-size:10px;margin-bottom:6px;">UPI: ${escapeHtml(r.upiId)}</div>` : ''}
+    <div style="text-align:center;font-weight:bold;">THANK YOU!</div>
+  </div>`;
+}
+
+export async function printReceipt(options: PrintReceiptOptions | HTMLElement | null): Promise<PrintResult> {
+  if (options === null) {
+    throw new Error('No receipt element or data provided.');
   }
 
-  const { receiptData, printerName } = options;
+  // Legacy DOM-only invocation
+  if (options instanceof HTMLElement) {
+    popupPrint(options);
+    return { mode: 'browser' };
+  }
 
-  if (!receiptData) {
+  const { receiptData, receiptContainerRef, printerName } = options;
+
+  if (!receiptData && !receiptContainerRef) {
     throw new Error('No receipt data provided.');
   }
 
-  const connected = await ensureConnected();
-  if (!connected) {
-    throw new Error('QZ Tray is not running. Please start QZ Tray and try again.');
+  if (receiptData) {
+    try {
+      const connected = await ensureConnected();
+      if (connected) {
+        await _printESCPOS(buildESCPOS(receiptData), printerName || null);
+        console.log('[thermalPrint] Printed receipt via QZ Tray ✅');
+        return { mode: 'qz' };
+      }
+    } catch (err) {
+      console.warn('[thermalPrint] QZ Tray print failed, falling back to browser print:', err);
+    }
   }
 
-  try {
-    await _printESCPOS(buildESCPOS(receiptData), printerName || null);
-    console.log('[thermalPrint] Printed receipt via QZ Tray ✅');
-  } catch (err) {
-    console.error('[thermalPrint] QZ Tray print failed:', err);
-    throw err;
+  // Graceful browser fallback (tablets, iPads, counters without QZ Tray)
+  if (receiptContainerRef) {
+    popupPrint(receiptContainerRef);
+  } else if (receiptData) {
+    popupPrintHtml(buildSanitizedReceiptHtml(receiptData, false));
   }
+  return { mode: 'browser' };
 }
 
 /**
- * Print a full detailed Final Bill via QZ Tray.
- * Uses buildFinalBillESCPOS for a comprehensive invoice layout.
+ * Print a full detailed Final Bill via QZ Tray with automatic browser print fallback.
  */
-export async function printFinalBill(receiptData: ReceiptData, printerName?: string): Promise<void> {
-  const connected = await ensureConnected();
-  if (!connected) {
-    throw new Error('QZ Tray is not running. Please start QZ Tray and try again.');
-  }
+export async function printFinalBill(
+  receiptData: ReceiptData,
+  printerName?: string,
+  receiptContainerRef?: HTMLElement | null
+): Promise<PrintResult> {
   try {
-    await _printESCPOS(buildFinalBillESCPOS(receiptData), printerName || null);
-    console.log('[thermalPrint] Final bill printed via QZ Tray ✅');
+    const connected = await ensureConnected();
+    if (connected) {
+      await _printESCPOS(buildFinalBillESCPOS(receiptData), printerName || null);
+      console.log('[thermalPrint] Final bill printed via QZ Tray ✅');
+      return { mode: 'qz' };
+    }
   } catch (err) {
-    console.error('[thermalPrint] Final bill print failed:', err);
-    throw err;
+    console.warn('[thermalPrint] QZ final bill failed, falling back to browser print:', err);
   }
+
+  if (receiptContainerRef) {
+    popupPrint(receiptContainerRef);
+  } else {
+    popupPrintHtml(buildSanitizedReceiptHtml(receiptData, true));
+  }
+  return { mode: 'browser' };
 }
 
 /**
@@ -991,6 +1049,10 @@ async function _printESCPOS(escpos: string, printerName: string | null, retryCou
 }
 
 function popupPrint(receiptEl: HTMLElement | null) {
+  popupPrintHtml(receiptEl?.outerHTML ?? '<p>No receipt data</p>');
+}
+
+function popupPrintHtml(bodyContent: string) {
   const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -1004,7 +1066,7 @@ function popupPrint(receiptEl: HTMLElement | null) {
   </style>
 </head>
 <body>
-  <div id="rr">${receiptEl?.outerHTML ?? '<p>No receipt data</p>'}</div>
+  <div id="rr">${bodyContent}</div>
   <script>
     window.onload = function () {
       window.print();

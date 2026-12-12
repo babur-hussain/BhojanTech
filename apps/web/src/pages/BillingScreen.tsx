@@ -14,6 +14,7 @@ import PageLoader from '../components/PageLoader';
 import { printReceipt, toWordsEN, type ReceiptData } from '../utils/thermalPrint';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import CameraScanner from '../components/CameraScanner';
+import { toast } from '../utils/feedback';
 
 interface BillPreview {
   order: any;
@@ -229,23 +230,6 @@ export default function BillingScreen() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
-
-  // Global keyboard shortcut: Backspace/Delete to go back
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if user is typing in an input field
-      const target = e.target as HTMLElement;
-      const isTyping = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable;
-      
-      if (!isTyping && (e.key === 'Backspace' || e.key === 'Delete')) {
-        e.preventDefault();
-        navigate(-1);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate]);
 
   // Select a suggestion → autofill both fields + trigger CRM lookup
   const selectSuggestion = (s: any) => {
@@ -481,9 +465,9 @@ export default function BillingScreen() {
         printerName,
       });
 
-      alert('Bill generated and table locked!');
+      toast.success('Bill generated and table locked!');
     } catch (e: any) {
-      alert(e?.response?.data?.error || 'Failed to generate bill');
+      toast.error(e?.response?.data?.error || 'Failed to generate bill');
     } finally {
       setGeneratingBill(false);
     }
@@ -529,9 +513,10 @@ export default function BillingScreen() {
       const res = await api.post('/billing/pay', body);
       const invoiceId = res.data?.invoice?._id;
       if (!invoiceId) throw new Error('No invoice ID in response');
+      toast.success('Payment settled and invoice generated!');
       navigate(`/invoice/${invoiceId}`, { replace: true });
     } catch (e: any) {
-      alert(e?.response?.data?.error || e?.message || 'Payment failed');
+      toast.error(e?.response?.data?.error || e?.message || 'Payment failed');
     } finally {
       setPaying(false);
     }
@@ -1012,12 +997,62 @@ export default function BillingScreen() {
           </div>
 
           {/* Mode-specific fields */}
-          {paymentMode === 'CASH' && (
-            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 text-center space-y-2">
-              <Banknote size={48} className="text-gray-300 mx-auto" />
-              <p className="text-sm text-gray-500">Collect ₹{finalTotal} in Cash</p>
-            </div>
-          )}
+          {paymentMode === 'CASH' && (() => {
+            const received = parseFloat(cashReceived) || 0;
+            const changeDue = +(received - finalTotal).toFixed(2);
+            return (
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-gray-700 flex items-center gap-2">
+                    <Banknote size={18} className="text-emerald-600" /> Cash Tendered
+                  </span>
+                  <span className="text-xs font-semibold text-gray-500">Collect ₹{finalTotal}</span>
+                </div>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-3 flex items-center text-gray-500 font-bold">₹</span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder={`Enter cash received (₹${finalTotal})`}
+                    value={cashReceived}
+                    onChange={(e) => setCash(e.target.value)}
+                    className="w-full pl-8 pr-3 py-2.5 border border-gray-300 rounded-lg text-base font-bold text-gray-900 focus:ring-2 focus:ring-maroon outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCash(String(finalTotal))}
+                    className="py-1.5 px-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                  >
+                    Exact
+                  </button>
+                  {[100, 500, 2000].map((note) => (
+                    <button
+                      key={note}
+                      type="button"
+                      onClick={() => setCash(String(note))}
+                      className="py-1.5 px-2 rounded-lg text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200"
+                    >
+                      ₹{note}
+                    </button>
+                  ))}
+                </div>
+                {cashReceived !== '' && (
+                  <div
+                    className={`flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold ${
+                      changeDue >= 0
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-red-50 text-red-700 border border-red-200'
+                    }`}
+                  >
+                    <span>{changeDue >= 0 ? 'Change Due' : 'Short By'}</span>
+                    <span>₹{Math.abs(changeDue).toFixed(2)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {paymentMode === 'ADVANCE' && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 text-center space-y-2">

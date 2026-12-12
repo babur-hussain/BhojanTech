@@ -4,6 +4,7 @@ import { useBranchStore } from '../store/branchStore';
 import { api } from '../utils/api';
 import { RefreshCw, Play, Pause, Save, MessageCircle, Globe, MapPin, List, Trash2, Key, X } from 'lucide-react';
 import WhatsappTemplateModal from '../components/Settings/WhatsappTemplateModal';
+import { toast, confirmDialog } from '../utils/feedback';
 
 interface Branch {
     _id: string;
@@ -82,11 +83,11 @@ export default function IntegrationsSettings() {
         e.preventDefault();
 
         if (branchScope === 'specific' && !selectedBranch) {
-            alert('Please select a branch.');
+            toast.warning('Please select a branch.');
             return;
         }
         if (branchScope === 'multiple' && selectedBranches.length === 0) {
-            alert('Please select at least one branch.');
+            toast.warning('Please select at least one branch.');
             return;
         }
 
@@ -119,15 +120,15 @@ export default function IntegrationsSettings() {
             setSelectedBranches([]);
             const platformLabel = newPlatform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : newPlatform;
             if (res.data?.message) {
-                alert(res.data.message);
+                toast.success(res.data.message);
             } else if (res.data?.updated) {
-                alert(`Successfully updated ${platformLabel} credentials`);
+                toast.success(`Successfully updated ${platformLabel} credentials`);
             } else {
-                alert(`Successfully connected ${platformLabel}`);
+                toast.success(`Successfully connected ${platformLabel}`);
             }
         } catch (err: any) {
             console.error(err);
-            alert(err?.response?.data?.error || 'Failed to configure integration');
+            toast.error(err?.response?.data?.error || 'Failed to configure integration');
         } finally {
             setSaving(false);
         }
@@ -151,7 +152,7 @@ export default function IntegrationsSettings() {
         const trimmedKey = editKey.trim();
         const trimmedSecret = editSecret.trim();
         if (!trimmedKey) {
-            alert(intg.platform === 'LOOMIFLOW' ? 'API Key is required.' : 'Restaurant ID is required.');
+            toast.warning(intg.platform === 'LOOMIFLOW' ? 'API Key is required.' : 'Restaurant ID is required.');
             return;
         }
 
@@ -178,10 +179,10 @@ export default function IntegrationsSettings() {
             setEditKey('');
             setEditSecret('');
             await fetchIntegrations();
-            alert(`Successfully updated ${intg.platform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : intg.platform} credentials`);
+            toast.success(`Successfully updated ${intg.platform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : intg.platform} credentials`);
         } catch (err: any) {
             console.error(err);
-            alert(err?.response?.data?.error || 'Failed to update credentials');
+            toast.error(err?.response?.data?.error || 'Failed to update credentials');
         } finally {
             setEditSaving(false);
         }
@@ -190,7 +191,12 @@ export default function IntegrationsSettings() {
     const handleDelete = async (intg: IntegrationSetting) => {
         if (!intg._id) return;
         const name = intg.platform === 'LOOMIFLOW' ? 'WhatsApp (LoomiFlow)' : intg.platform;
-        if (!window.confirm(`Remove ${name} integration (${getBranchLabel(intg)})?`)) {
+        const ok = await confirmDialog(`Remove ${name} integration (${getBranchLabel(intg)})?`, {
+            title: 'Remove Integration',
+            confirmText: 'Remove',
+            destructive: true,
+        });
+        if (!ok) {
             return;
         }
 
@@ -201,9 +207,10 @@ export default function IntegrationsSettings() {
                 setEditingId(null);
             }
             await fetchIntegrations();
+            toast.success(`${name} integration removed`);
         } catch (err: any) {
             console.error(err);
-            alert(err?.response?.data?.error || 'Failed to remove integration');
+            toast.error(err?.response?.data?.error || 'Failed to remove integration');
         } finally {
             setDeletingId(null);
         }
@@ -216,7 +223,7 @@ export default function IntegrationsSettings() {
             fetchIntegrations();
         } catch (err) {
             console.error(err);
-            alert('Failed to toggle status');
+            toast.error('Failed to toggle status');
         }
     }
 
@@ -224,10 +231,10 @@ export default function IntegrationsSettings() {
         try {
             setSyncingMenu(id);
             await api.post(`/integrations/${id}/sync-menu`);
-            alert('Menu synchronization queued successfully! This happens in the background.');
+            toast.success('Menu synchronization queued successfully! This happens in the background.');
         } catch (e) {
             console.error(e);
-            alert('Failed to sync menu');
+            toast.error('Failed to sync menu');
         } finally {
             setSyncingMenu(null);
         }

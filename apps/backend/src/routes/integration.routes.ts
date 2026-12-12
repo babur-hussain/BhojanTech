@@ -1,6 +1,7 @@
 import express from 'express';
 import { handleZomatoWebhook, handleSwiggyWebhook, handleOndcWebhook, getIntegrations, createIntegration, updateIntegration, deleteIntegration, toggleIntegrationStatus, getReconciliationReport, syncMenu, getWhatsappTemplates } from '../controllers/integration.controller';
-import { requireAuth } from '../middleware/auth.middleware';
+import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { Permission } from '@restaurant/types';
 
 const router: express.Router = express.Router();
 
@@ -10,6 +11,7 @@ router.post('/ondc/webhook/:branchId', handleOndcWebhook);
 
 // Protected Management API Routes
 router.use(requireAuth);
+router.use(requirePermission(Permission.SETTINGS_MANAGE));
 router.get('/reconciliation', getReconciliationReport);
 router.get('/', getIntegrations);
 router.post('/', createIntegration);

@@ -9,6 +9,7 @@ import { AdvancePayment } from '../models/AdvancePayment';
 import { Invoice } from '../models/Invoice';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { firebaseAdmin } from '../config/firebase';
+import { runInTransaction } from '../utils/transaction';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -284,6 +285,14 @@ export const transferStaff = async (req: AuthRequest, res: Response) => {
     const { targetBranchId } = req.body;
     if (!targetBranchId) return res.status(400).json({ error: 'Target branch is required' });
 
+    const targetBranch = await mongoose.model('Branch').findOne({
+      _id: targetBranchId,
+      restaurantId: req.user!.restaurantId,
+    });
+    if (!targetBranch) {
+      return res.status(403).json({ error: 'Forbidden: Target branch does not belong to your restaurant' });
+    }
+
     const staff = await StaffMember.findOneAndUpdate(
       { _id: req.params.id, restaurantId: req.user!.restaurantId },
       {
@@ -300,7 +309,7 @@ export const transferStaff = async (req: AuthRequest, res: Response) => {
     // Sync branch change to User collection if they have a login
     if (staff.phone) {
       await mongoose.model('User').findOneAndUpdate(
-        { phoneNumber: staff.phone },
+        { phoneNumber: staff.phone, restaurantId: req.user!.restaurantId },
         { $set: { branchId: targetBranchId } }
       );
     }
@@ -340,7 +349,10 @@ export const clockIn = async (req: AuthRequest, res: Response) => {
       { upsert: true, new: true }
     );
 
-    await StaffMember.findByIdAndUpdate(staffId, { isOnDuty: true, currentShift: shift });
+    await StaffMember.findOneAndUpdate(
+      { _id: staffId, restaurantId: req.user!.restaurantId },
+      { isOnDuty: true, currentShift: shift }
+    );
     return res.json(attendance);
   } catch { return res.status(500).json({ error: 'Server error' }); }
 };
@@ -348,12 +360,17 @@ export const clockIn = async (req: AuthRequest, res: Response) => {
 export const clockOut = async (req: AuthRequest, res: Response) => {
   try {
     const { staffId } = req.body;
+    const restaurantId = req.user!.restaurantId;
     const attendance = await Attendance.findOneAndUpdate(
-      { staffId, date: today() },
+      { staffId, restaurantId, date: today() },
       { $set: { clockOutTime: new Date() } },
       { new: true }
     );
-    await StaffMember.findByIdAndUpdate(staffId, { isOnDuty: false, currentShift: undefined });
+    if (!attendance) return res.status(404).json({ error: 'Active attendance record not found' });
+    await StaffMember.findOneAndUpdate(
+      { _id: staffId, restaurantId },
+      { isOnDuty: false, currentShift: undefined }
+    );
     return res.json(attendance);
   } catch { return res.status(500).json({ error: 'Server error' }); }
 };
@@ -361,13 +378,14 @@ export const clockOut = async (req: AuthRequest, res: Response) => {
 export const manualMarkAttendance = async (req: AuthRequest, res: Response) => {
   try {
     const { staffId, date, status, shift, notes } = req.body;
-    const staff = await StaffMember.findById(staffId);
+    const restaurantId = req.user!.restaurantId;
+    const staff = await StaffMember.findOne({ _id: staffId, restaurantId });
     if (!staff) return res.status(404).json({ error: 'Not found' });
 
     const record = await Attendance.findOneAndUpdate(
-      { staffId, date },
+      { staffId, restaurantId, date },
       {
-        $set: { restaurantId: req.user!.restaurantId, branchId: staff.branchId,
+        $set: { restaurantId, branchId: staff.branchId,
           staffName: staff.name,
           status, shift, notes,
           markedBy: req.user!.name || 'Manager',
@@ -382,20 +400,21 @@ export const manualMarkAttendance = async (req: AuthRequest, res: Response) => {
 export const bulkMarkAttendance = async (req: AuthRequest, res: Response) => {
   try {
     const { date, entries } = req.body;
+    const restaurantId = req.user!.restaurantId;
     // entries: [{ staffId, status, shift, notes }]
     if (!date || !entries || !Array.isArray(entries)) {
       return res.status(400).json({ error: 'date and entries[] are required' });
     }
 
     const results = await Promise.all(entries.map(async (entry: any) => {
-      const staff = await StaffMember.findById(entry.staffId);
+      const staff = await StaffMember.findOne({ _id: entry.staffId, restaurantId });
       if (!staff) return null;
 
       return Attendance.findOneAndUpdate(
-        { staffId: entry.staffId, date },
+        { staffId: entry.staffId, restaurantId, date },
         {
           $set: {
-            restaurantId: req.user!.restaurantId,
+            restaurantId,
             branchId: staff.branchId,
             staffName: staff.name,
             status: entry.status,
@@ -619,9 +638,11 @@ export const cancelAdvance = async (req: AuthRequest, res: Response) => {
 export const calculatePayroll = async (req: AuthRequest, res: Response) => {
   try {
     const { month } = req.params; // YYYY-MM
+    const restaurantId = req.user!.restaurantId;
     const query = getBaseQuery(req);
     query.isActive = true;
     const staff = await StaffMember.find(query);
+    if (staff.length === 0) return res.json([]);
 
     // Working days in month (Mon-Sat, excluding Sundays)
     const [y, m] = month.split('-').map(Number);
@@ -631,93 +652,125 @@ export const calculatePayroll = async (req: AuthRequest, res: Response) => {
       return d.getDay() !== 0; // exclude Sunday
     }).filter(Boolean).length;
 
-    const results = await Promise.all(staff.map(async s => {
-      const records = await Attendance.find({ staffId: s._id, restaurantId: req.user!.restaurantId, date: { $regex: `^${month}` } });
-      const present  = records.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length;
-      const halfDays = records.filter(r => r.status === 'HALF_DAY').length;
-      const absent   = totalWorkingDays - present - halfDays;
+    const staffIds = staff.map((s) => s._id);
 
-      // Calculate attendance-based deductions
-      let grossPayable: number;
-      let deductions: number;
-      if (s.salaryType === 'MONTHLY') {
-        const perDay = s.salaryAmount / totalWorkingDays;
-        deductions = (absent * perDay) + (halfDays * perDay * 0.5);
-        grossPayable = Math.max(0, +(s.salaryAmount - deductions).toFixed(2));
-      } else {
-        deductions = 0;
-        grossPayable = +(s.salaryAmount * (present + halfDays * 0.5)).toFixed(2);
-      }
+    // Batch-load attendance, existing salary records, and active advances to eliminate N+1 queries
+    const [allAttendance, existingSalaries, allActiveAdvances] = await Promise.all([
+      Attendance.find({ staffId: { $in: staffIds }, restaurantId, date: { $regex: `^${month}` } }).lean(),
+      SalaryRecord.find({ staffId: { $in: staffIds }, month }).lean(),
+      AdvancePayment.find({ staffId: { $in: staffIds }, restaurantId, status: 'ACTIVE' }).lean(),
+    ]);
 
-      // Get all ACTIVE advances for this staff and deduct them
-      const activeAdvances = await AdvancePayment.find({
-        staffId: s._id,
-        restaurantId: req.user!.restaurantId,
-        status: 'ACTIVE',
-      });
-      const totalAdvanceAmount = activeAdvances.reduce((sum, a) => sum + a.amount, 0);
+    const attendanceByStaff = new Map<string, any[]>();
+    for (const r of allAttendance) {
+      const sid = r.staffId.toString();
+      if (!attendanceByStaff.has(sid)) attendanceByStaff.set(sid, []);
+      attendanceByStaff.get(sid)!.push(r);
+    }
+    const existingSalaryMap = new Map(existingSalaries.map((sr: any) => [sr.staffId.toString(), sr]));
+    const advancesByStaff = new Map<string, any[]>();
+    for (const a of allActiveAdvances) {
+      const sid = a.staffId.toString();
+      if (!advancesByStaff.has(sid)) advancesByStaff.set(sid, []);
+      advancesByStaff.get(sid)!.push(a);
+    }
 
-      let advancesToDeduct = totalAdvanceAmount;
-      let carryForward = 0;
-      if (totalAdvanceAmount > grossPayable) {
-        advancesToDeduct = grossPayable;
-        carryForward = +(totalAdvanceAmount - grossPayable).toFixed(2);
-      }
-
-      const netPayable = Math.max(0, +(grossPayable - advancesToDeduct).toFixed(2));
-
-      const salaryRecord = await SalaryRecord.findOneAndUpdate(
-        { staffId: s._id, month },
-        {
-          $set: {
-            restaurantId: req.user!.restaurantId, branchId: s.branchId, staffName: s.name, month,
-            salaryType: s.salaryType, baseSalary: s.salaryAmount,
-            totalWorkingDays, presentDays: present,
-            absentDays: Math.max(0, absent), halfDays,
-            deductions: +deductions.toFixed(2),
-            advances: advancesToDeduct,
-            netPayable,
-          },
-          $setOnInsert: { isPaid: false },
-        },
-        { upsert: true, new: true }
-      );
-
-      // Mark advances as DEDUCTED and link to this salary record
-      if (totalAdvanceAmount > 0) {
-        await AdvancePayment.updateMany(
-          { staffId: s._id, restaurantId: req.user!.restaurantId, status: 'ACTIVE' },
-          {
-            $set: {
-              status: 'DEDUCTED',
-              deductedInMonth: month,
-              salaryRecordId: salaryRecord._id,
-            },
-          }
-        );
-
-        if (carryForward > 0) {
-          // Carry forward the remaining balance to the next month
-          await AdvancePayment.create({
-            restaurantId: req.user!.restaurantId,
-            branchId: s.branchId,
-            staffId: s._id,
-            staffName: s.name,
-            amount: carryForward,
-            reason: 'Carry forward from previous month',
-            date: new Date(),
-            approvedBy: req.user!.name || 'System',
-            recordedBy: req.user!.name || 'System',
-            status: 'ACTIVE'
-          });
+    const results = await runInTransaction(async (session) => {
+      const sessionOpt = session ? { session } : {};
+      return Promise.all(staff.map(async (s) => {
+        const sid = s._id.toString();
+        const existing = existingSalaryMap.get(sid);
+        // Idempotency guard: never overwrite already-paid salary records
+        if (existing?.isPaid) {
+          return existing;
         }
 
-        // Reset totalAdvances on staff to the carry forward amount (0 if fully recovered)
-        await StaffMember.findByIdAndUpdate(s._id, { totalAdvances: carryForward });
-      }
+        const records = attendanceByStaff.get(sid) || [];
+        const present  = records.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
+        const halfDays = records.filter((r) => r.status === 'HALF_DAY').length;
+        const absent   = totalWorkingDays - present - halfDays;
 
-      return salaryRecord;
-    }));
+        // Calculate attendance-based deductions
+        let grossPayable: number;
+        let deductions: number;
+        if (s.salaryType === 'MONTHLY') {
+          const perDay = s.salaryAmount / totalWorkingDays;
+          deductions = (absent * perDay) + (halfDays * perDay * 0.5);
+          grossPayable = Math.max(0, +(s.salaryAmount - deductions).toFixed(2));
+        } else {
+          deductions = 0;
+          grossPayable = +(s.salaryAmount * (present + halfDays * 0.5)).toFixed(2);
+        }
+
+        // Preserve previously deducted advances for this month when recalculating, plus any new ACTIVE advances
+        const activeAdvances = advancesByStaff.get(sid) || [];
+        const newAdvanceAmount = activeAdvances.reduce((sum, a) => sum + a.amount, 0);
+        const alreadyDeductedThisMonth = Number(existing?.advances || 0);
+        const totalAdvanceAmount = alreadyDeductedThisMonth + newAdvanceAmount;
+
+        let advancesToDeduct = totalAdvanceAmount;
+        let carryForward = 0;
+        if (totalAdvanceAmount > grossPayable) {
+          advancesToDeduct = grossPayable;
+          carryForward = +(totalAdvanceAmount - grossPayable).toFixed(2);
+        }
+
+        const netPayable = Math.max(0, +(grossPayable - advancesToDeduct).toFixed(2));
+
+        const salaryRecord = await SalaryRecord.findOneAndUpdate(
+          { staffId: s._id, month },
+          {
+            $set: {
+              restaurantId, branchId: s.branchId, staffName: s.name, month,
+              salaryType: s.salaryType, baseSalary: s.salaryAmount,
+              totalWorkingDays, presentDays: present,
+              absentDays: Math.max(0, absent), halfDays,
+              deductions: +deductions.toFixed(2),
+              advances: advancesToDeduct,
+              netPayable,
+            },
+            $setOnInsert: { isPaid: false },
+          },
+          { upsert: true, new: true, ...sessionOpt }
+        );
+
+        if (newAdvanceAmount > 0) {
+          await AdvancePayment.updateMany(
+            { staffId: s._id, restaurantId, status: 'ACTIVE' },
+            {
+              $set: {
+                status: 'DEDUCTED',
+                deductedInMonth: month,
+                salaryRecordId: salaryRecord._id,
+              },
+            },
+            sessionOpt
+          );
+
+          if (carryForward > 0) {
+            await AdvancePayment.create(
+              [{
+                restaurantId,
+                branchId: s.branchId,
+                staffId: s._id,
+                staffName: s.name,
+                amount: carryForward,
+                reason: 'Carry forward from previous month',
+                date: new Date(),
+                approvedBy: req.user!.name || 'System',
+                recordedBy: req.user!.name || 'System',
+                status: 'ACTIVE'
+              }],
+              session ? { session } : undefined
+            );
+          }
+
+          await StaffMember.findByIdAndUpdate(s._id, { totalAdvances: carryForward }, sessionOpt);
+        }
+
+        return salaryRecord;
+      }));
+    });
 
     return res.json(results);
   } catch { return res.status(500).json({ error: 'Server error' }); }

@@ -1,0 +1,124 @@
+import crypto from 'crypto';
+import type { Server } from 'socket.io';
+import type { IncrementResponse, Options, Store } from 'express-rate-limit';
+import { redis } from '../config/redis';
+
+const WORKER_ID = crypto.randomUUID();
+const SOCKET_CHANNEL = 'bhojantech:socket:broadcast';
+
+/**
+ * Lightweight Socket.IO Redis Pub/Sub bridge using the existing ioredis client.
+ * Hooks the root namespace adapter so room/broadcast events propagate across all PM2 workers.
+ */
+export function attachSocketRedisPubSub(io: Server): void {
+  const pubClient = redis.duplicate();
+  const subClient = redis.duplicate();
+  pubClient.on('error', (err) => console.warn('[SocketRedisBridge Pub]', err.message));
+  subClient.on('error', (err) => console.warn('[SocketRedisBridge Sub]', err.message));
+
+  const adapter = io.of('/').adapter;
+  const origBroadcast = adapter.broadcast.bind(adapter);
+
+  subClient.subscribe(SOCKET_CHANNEL).catch((err) => {
+    console.warn('[SocketRedisBridge] Subscribe failed:', err.message);
+  });
+
+  subClient.on('message', (channel, raw) => {
+    if (channel !== SOCKET_CHANNEL) return;
+    try {
+      const msg = JSON.parse(raw);
+      if (msg.origin === WORKER_ID) return;
+      origBroadcast(msg.packet, {
+        rooms: new Set(msg.rooms || []),
+        except: new Set(msg.except || []),
+        flags: msg.flags || {},
+      });
+    } catch (err) {
+      console.warn('[SocketRedisBridge] Message parse error:', (err as Error).message);
+    }
+  });
+
+  adapter.broadcast = (packet: any, opts: any) => {
+    origBroadcast(packet, opts);
+    try {
+      const payload = JSON.stringify({
+        origin: WORKER_ID,
+        packet,
+        rooms: opts?.rooms ? Array.from(opts.rooms) : [],
+        except: opts?.except ? Array.from(opts.except) : [],
+        flags: opts?.flags || {},
+      });
+      pubClient.publish(SOCKET_CHANNEL, payload).catch(() => {});
+    } catch {
+      // Best-effort cross-worker broadcast
+    }
+  };
+}
+
+/**
+ * Distributed Redis lock so scheduled cron jobs run on only ONE PM2 worker per tick.
+ */
+export async function withRedisLock(
+  lockName: string,
+  ttlSeconds: number,
+  fn: () => Promise<void>
+): Promise<boolean> {
+  const key = `cron_lock:${lockName}`;
+  try {
+    const acquired = await redis.set(key, WORKER_ID, 'EX', ttlSeconds, 'NX');
+    if (acquired !== 'OK') return false;
+  } catch {
+    // If Redis is unreachable, fall back to running in-process
+  }
+  await fn();
+  return true;
+}
+
+/**
+ * Redis-backed Store for express-rate-limit so limits are shared across PM2 workers.
+ */
+export class RedisRateLimitStore implements Store {
+  private windowMs = 60_000;
+  public prefix: string;
+
+  constructor(prefix = 'rl') {
+    this.prefix = prefix;
+  }
+
+  init(options: Options): void {
+    this.windowMs = options.windowMs;
+  }
+
+  async increment(key: string): Promise<IncrementResponse> {
+    const redisKey = `${this.prefix}:${key}`;
+    try {
+      const totalHits = await redis.incr(redisKey);
+      let ttlMs = await redis.pttl(redisKey);
+      if (ttlMs < 0) {
+        await redis.pexpire(redisKey, this.windowMs);
+        ttlMs = this.windowMs;
+      }
+      return {
+        totalHits,
+        resetTime: new Date(Date.now() + ttlMs),
+      };
+    } catch {
+      return {
+        totalHits: 1,
+        resetTime: new Date(Date.now() + this.windowMs),
+      };
+    }
+  }
+
+  async decrement(key: string): Promise<void> {
+    try {
+      await redis.decr(`${this.prefix}:${key}`);
+    } catch { /* ignore */ }
+  }
+
+  async resetKey(key: string): Promise<void> {
+    try {
+      await redis.del(`${this.prefix}:${key}`);
+    } catch { /* ignore */ }
+  }
+}

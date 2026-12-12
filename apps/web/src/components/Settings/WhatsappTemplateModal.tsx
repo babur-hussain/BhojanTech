@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../utils/api';
 import { X, RefreshCw, Save } from 'lucide-react';
+import { toast } from '../../utils/feedback';
 
 interface Props {
     integrationId: string;
@@ -64,7 +65,7 @@ export default function WhatsappTemplateModal({ integrationId, onClose }: Props)
             console.error(err);
             const msg = err?.response?.data?.error || 'Failed to fetch templates. Check your LoomiFlow credentials.';
             setErrorMsg(msg);
-            alert(`${msg}\n\nIf your keys expired, use "Edit Keys" on the WhatsApp (LoomiFlow) card to save new credentials.`);
+            toast.error(`${msg}\n\nIf your keys expired, use "Edit Keys" on the WhatsApp (LoomiFlow) card to save new credentials.`);
         } finally {
             setLoading(false);
         }
@@ -81,11 +82,11 @@ export default function WhatsappTemplateModal({ integrationId, onClose }: Props)
                     bookingTemplateMapping: bookingMapping,
                 }
             });
-            alert('WhatsApp configuration saved successfully!');
+            toast.success('WhatsApp configuration saved successfully!');
             onClose();
         } catch (err) {
             console.error(err);
-            alert('Failed to save configuration.');
+            toast.error('Failed to save configuration.');
         } finally {
             setSaving(false);
         }

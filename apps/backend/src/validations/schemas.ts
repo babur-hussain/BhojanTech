@@ -10,10 +10,14 @@ export const loginSchema = z.object({
 
 export const inviteStaffSchema = z.object({
   body: z.object({
-    phone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number'),
+    phoneNumber: z.string().regex(/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number').optional(),
+    phone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number').optional(),
     name: z.string().min(1, 'Name is required').max(100),
-    role: z.enum(['WAITER', 'CHEF', 'CASHIER', 'BRANCH_MANAGER', 'ACCOUNTANT']),
+    role: z.enum(['WAITER', 'KITCHEN_STAFF', 'BRANCH_MANAGER', 'MANAGER', 'ACCOUNTANT']),
     branchId: z.string().optional(),
+  }).refine((b) => Boolean(b.phoneNumber || b.phone), {
+    message: 'Phone number is required',
+    path: ['phoneNumber'],
   }),
 });
 

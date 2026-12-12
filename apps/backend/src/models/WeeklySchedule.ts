@@ -34,6 +34,6 @@ const WeeklyScheduleSchema = new Schema<IWeeklySchedule>({
   createdBy:     { type: String },
 }, { timestamps: true });
 
-ShiftSlotSchema.index({ restaurantId: 1, branchId: 1, createdAt: -1 });
+WeeklyScheduleSchema.index({ restaurantId: 1, branchId: 1, weekStartDate: 1 });
 
 export const WeeklySchedule = mongoose.model<IWeeklySchedule>('WeeklySchedule', WeeklyScheduleSchema);

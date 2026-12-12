@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Shield } from 'lucide-react';
 import { api } from '../../utils/api';
 import { Permission, UserRole } from '@restaurant/types';
+import { toast } from '../../utils/feedback';
 
 interface ManagePermissionsModalProps {
   isOpen: boolean;
@@ -127,10 +128,11 @@ export const ManagePermissionsModal: React.FC<ManagePermissionsModalProps> = ({
     setSaving(true);
     try {
       await api.put(`/staff/${staffId}/permissions`, { permissions });
+      toast.success('Permissions updated');
       onClose();
     } catch (err) {
       console.error('Failed to save permissions', err);
-      alert('Failed to save permissions');
+      toast.error('Failed to save permissions');
     } finally {
       setSaving(false);
     }

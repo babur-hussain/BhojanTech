@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+.git
+.env
+.env.*
+!.env.example
+qz-certs
+*-firebase-adminsdk-*.json
+apps/backend/*.js
+apps/backend/*.ts
+!apps/backend/ecosystem.config.js
+*.js
+*.ts
+*.log

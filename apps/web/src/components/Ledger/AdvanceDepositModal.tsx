@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Props { customerId: string; onClose: () => void; onSuccess: () => void; }
 
@@ -11,13 +12,14 @@ export default function AdvanceDepositModal({ customerId, onClose, onSuccess }: 
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (!amount || Number(amount) <= 0) return alert('Enter a valid amount');
+    if (!amount || Number(amount) <= 0) { toast.warning('Enter a valid amount'); return; }
     try {
       setSubmitting(true);
       await api.post('/customer-ledger/advance', { customerId, amountINR: Number(amount), paymentMode: mode, notes });
+      toast.success('Advance deposit recorded');
       onSuccess();
       onClose();
-    } catch (err: any) { alert(err.response?.data?.error || 'Failed'); }
+    } catch (err: any) { toast.error(err.response?.data?.error || 'Failed'); }
     finally { setSubmitting(false); }
   };
 

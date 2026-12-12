@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Upload, Loader2, Trash2 } from 'lucide-react';
 import { api, getMediaUrl } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Props {
   category?: any;
@@ -39,7 +40,7 @@ export default function CategoryModal({ category, onClose, onSave, onDelete }: P
       }
     } catch (error: any) {
       console.error('Upload failed', error);
-      alert(error?.response?.data?.error || 'Failed to upload image. Please try again.');
+      toast.error(error?.response?.data?.error || 'Failed to upload image. Please try again.');
     } finally {
       setIsUploading(false);
     }
@@ -80,7 +81,7 @@ export default function CategoryModal({ category, onClose, onSave, onDelete }: P
                 <button
                   type="button"
                   onClick={() => setImageUrl('')}
-                  className="absolute -top-2 right-12 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="absolute -top-2 right-12 bg-red-500 text-white rounded-full p-1 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus:opacity-100 transition-opacity"
                 >
                   <X size={12} />
                 </button>

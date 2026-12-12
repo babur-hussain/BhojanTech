@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { RetailItem } from '../models/RetailItem';
 import { StockLog } from '../models/StockLog';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { runInTransaction } from '../utils/transaction';
 import mongoose from 'mongoose';
 
 // ─── Shared: write one audit log row ─────────────────────────────────────────
@@ -189,13 +190,23 @@ export const createRetailItem = async (req: AuthRequest, res: Response) => {
 export const updateRetailItem = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { stock: newStockRaw, ...metaBody } = req.body;
+    const { stock: newStockRaw } = req.body;
 
     // First fetch current item so we can detect stock changes
     const itemBefore = await RetailItem.findOne({ _id: id, restaurantId: req.user!.restaurantId });
     if (!itemBefore) return res.status(404).json({ error: 'Item not found' });
 
-    const updatePayload: any = { ...metaBody };
+    const allowedFields = [
+      'name', 'category', 'barcode', 'sku', 'unit', 'priceINR',
+      'costPriceINR', 'mrpINR', 'gstSlab', 'hsnCode', 'lowStockAlert',
+      'description', 'imageUrl', 'isActive',
+    ];
+    const updatePayload: any = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updatePayload[field] = req.body[field];
+      }
+    }
 
     // Allow stock override via edit form — log as CORRECTION
     if (newStockRaw != null && newStockRaw !== '' && Number(newStockRaw) !== itemBefore.stock) {
@@ -203,7 +214,11 @@ export const updateRetailItem = async (req: AuthRequest, res: Response) => {
       updatePayload.stock = newStock;
     }
 
-    const item = await RetailItem.findByIdAndUpdate(id, { $set: updatePayload }, { new: true });
+    const item = await RetailItem.findOneAndUpdate(
+      { _id: id, restaurantId: req.user!.restaurantId },
+      { $set: updatePayload },
+      { new: true }
+    );
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
     // Write CORRECTION log if stock changed
@@ -246,31 +261,39 @@ export const adjustStock = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { delta, action = 'MANUAL_ADD', note } = req.body;
-    if (delta == null) return res.status(400).json({ error: 'delta is required' });
+    if (delta == null || !Number.isFinite(Number(delta))) {
+      return res.status(400).json({ error: 'Valid numeric delta is required' });
+    }
+    const deltaNum = Number(delta);
 
-    // Fetch current stock first (for the log)
-    const itemBefore = await RetailItem.findOne({
-      _id: id,
-      restaurantId: req.user!.restaurantId,
+    const { updatedItem, stockBefore } = await runInTransaction(async (session) => {
+      const filter: any = { _id: id, restaurantId: req.user!.restaurantId };
+      if (deltaNum < 0) {
+        filter.stock = { $gte: Math.abs(deltaNum) };
+      }
+
+      const beforeDoc = await RetailItem.findOneAndUpdate(
+        filter,
+        { $inc: { stock: deltaNum } },
+        { new: false, ...(session ? { session } : {}) }
+      );
+
+      if (!beforeDoc) {
+        const exists = await RetailItem.exists({ _id: id, restaurantId: req.user!.restaurantId });
+        throw new Error(exists ? 'INSUFFICIENT_STOCK' : 'NOT_FOUND');
+      }
+
+      const afterItem = await RetailItem.findById(id, null, session ? { session } : undefined);
+      return { updatedItem: afterItem!, stockBefore: beforeDoc.stock };
     });
-    if (!itemBefore) return res.status(404).json({ error: 'Item not found' });
-
-    const stockBefore = itemBefore.stock;
-    const newStock = Math.max(0, stockBefore + Number(delta));
-
-    const updatedItem = await RetailItem.findByIdAndUpdate(
-      id,
-      { $set: { stock: newStock } },
-      { new: true }
-    );
 
     // Write immutable audit log
     await writeStockLog({
       req,
-      item: updatedItem!,
+      item: updatedItem,
       action: action as any,
       quantityBefore: stockBefore,
-      quantityChanged: Number(delta),
+      quantityChanged: deltaNum,
       note,
     });
 
@@ -279,11 +302,13 @@ export const adjustStock = async (req: AuthRequest, res: Response) => {
       log: {
         action,
         quantityBefore: stockBefore,
-        quantityChanged: Number(delta),
-        quantityAfter: newStock,
+        quantityChanged: deltaNum,
+        quantityAfter: updatedItem.stock,
       },
     });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.message === 'NOT_FOUND') return res.status(404).json({ error: 'Item not found' });
+    if (err?.message === 'INSUFFICIENT_STOCK') return res.status(400).json({ error: 'Insufficient stock for deduction' });
     console.error('[adjustStock]', err);
     return res.status(500).json({ error: 'Server error' });
   }
@@ -301,19 +326,24 @@ export const receiveStockByBarcode = async (req: AuthRequest, res: Response) => 
     }
 
     const base = getBaseQuery(req);
-    const item = await RetailItem.findOne({ ...base, barcode: barcode.trim(), isActive: true });
-    if (!item) return res.status(404).json({ found: false, error: 'No active item with that barcode' });
-
-    const stockBefore = item.stock;
     const qty = Number(quantity);
-    item.stock = stockBefore + qty;
 
-    // Optionally update cost price if provided (for FIFO/LIFO setups later)
-    if (costPriceINR != null) {
-      item.costPriceINR = Number(costPriceINR);
-    }
+    const { item, stockBefore } = await runInTransaction(async (session) => {
+      const updateOps: any = { $inc: { stock: qty } };
+      if (costPriceINR != null) {
+        updateOps.$set = { costPriceINR: Number(costPriceINR) };
+      }
 
-    await item.save();
+      const beforeDoc = await RetailItem.findOneAndUpdate(
+        { ...base, barcode: barcode.trim(), isActive: true },
+        updateOps,
+        { new: false, ...(session ? { session } : {}) }
+      );
+      if (!beforeDoc) throw new Error('NOT_FOUND');
+
+      const afterDoc = await RetailItem.findById(beforeDoc._id, null, session ? { session } : undefined);
+      return { item: afterDoc!, stockBefore: beforeDoc.stock };
+    });
 
     await writeStockLog({
       req, item,

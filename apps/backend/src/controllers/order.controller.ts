@@ -8,6 +8,8 @@ import { MenuCategory } from '../models/MenuCategory';
 import { io } from '../index';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { resolveCatalogItems } from '../utils/pricing';
+import { AppError } from '../utils/AppError';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -52,14 +54,7 @@ export const getAllOrders = async (req: AuthRequest, res: Response) => {
     const restaurantId = req.user!.restaurantId;
     const { branchId, status, type, dateFrom, dateTo, search, page = '1', limit = '50' } = req.query as any;
 
-    const query: any = { restaurantId };
-
-    // Branch filter – SUPER_OWNER/OWNER can see all or filter, others are scoped
-    if (branchId && branchId !== 'all') {
-      query.branchId = branchId;
-    } else if (req.user!.branchId) {
-      query.branchId = req.user!.branchId;
-    }
+    const query: any = getBaseQuery(req);
 
     if (status && status !== 'all') query.status = status;
     if (type === 'online') query.isOnlineOrder = true;
@@ -148,23 +143,17 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     const table = await Table.findOne({ _id: tableId, restaurantId, branchId });
     if (!table) return res.status(404).json({ error: 'Table not found' });
 
-    // Server-side price validation: look up actual prices from DB
-    const menuItemIds = items.map((i: any) => i.menuItemId).filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
-    const menuItemDocs = menuItemIds.length > 0
-      ? await MenuItem.find({ _id: { $in: menuItemIds }, restaurantId })
-      : [];
-    const priceMap = new Map(menuItemDocs.map((mi: any) => [mi._id.toString(), mi.price]));
+    // Server-side price & GST validation from catalog
+    const validatedItems = await resolveCatalogItems(
+      restaurantId!,
+      branchId?.toString(),
+      items,
+      { allowCustomItems: false, defaultSentToKitchen: false }
+    );
 
-    const validatedItems = items.map((i: any) => {
-      const dbPrice = priceMap.get(i.menuItemId);
-      return {
-        ...i,
-        _id: new mongoose.Types.ObjectId(),
-        priceAtOrderTime: dbPrice !== undefined ? dbPrice : i.priceAtOrderTime, // trust DB price
-      };
-    });
-
-    const totalAmountINR = validatedItems.reduce((sum: number, item: any) => sum + (item.priceAtOrderTime * item.quantity), 0);
+    const totalAmountINR = +validatedItems
+      .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
+      .toFixed(2);
 
     const order = await Order.create({
       restaurantId,
@@ -187,6 +176,7 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json(order);
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -200,11 +190,18 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
     
     if (!order) return res.status(404).json({ error: 'Order not found' });
 
-    const newItemsAmount = items.reduce((sum: number, item: any) => sum + (item.priceAtOrderTime * item.quantity), 0);
-    order.totalAmountINR += newItemsAmount;
-    
-    const formattedItems = items.map((i: any) => ({ ...i, _id: new mongoose.Types.ObjectId() }));
-    order.items.push(...formattedItems);
+    const formattedItems = await resolveCatalogItems(
+      req.user!.restaurantId!,
+      order.branchId?.toString(),
+      items,
+      { allowCustomItems: false, defaultSentToKitchen: false }
+    );
+
+    const newItemsAmount = +formattedItems
+      .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
+      .toFixed(2);
+    order.totalAmountINR = +(order.totalAmountINR + newItemsAmount).toFixed(2);
+    order.items.push(...(formattedItems as any));
     
     await order.save();
 
@@ -212,6 +209,7 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
 
     return res.json(order);
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -238,6 +236,46 @@ export const completeOrder = async (req: AuthRequest, res: Response) => {
   }
 };
 
+export const cancelOrder = async (req: AuthRequest, res: Response) => {
+  try {
+    const query = getBaseQuery(req);
+    query._id = req.params.id;
+    const order = await Order.findOne(query);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (order.status === 'PAID' || order.status === 'COMPLETED') {
+      return res.status(400).json({ error: 'Cannot cancel a paid or completed order' });
+    }
+
+    order.status = 'CANCELLED';
+    await order.save();
+
+    await KOT.updateMany(
+      { orderId: order._id, restaurantId: req.user!.restaurantId, status: { $ne: 'COMPLETED' } },
+      { $set: { status: 'COMPLETED' } }
+    );
+
+    if (order.tableId) {
+      await Table.findOneAndUpdate(
+        { _id: order.tableId, restaurantId: req.user!.restaurantId, currentOrderId: order._id },
+        { $set: { status: 'AVAILABLE' }, $unset: { currentOrderId: '', seatedAt: '' } }
+      );
+    }
+
+    const room = order.branchId
+      ? `restaurant_${req.user!.restaurantId}_branch_${order.branchId}`
+      : `restaurant_${req.user!.restaurantId}`;
+
+    io.to(room).emit('order_update', { type: 'ORDER_CANCELLED', orderId: order._id, order });
+    if (order.isOnlineOrder && order.externalOrderId) {
+      io.to(room).emit('delivery_order_cancelled', { externalOrderId: order.externalOrderId, orderId: order._id });
+    }
+
+    return res.json({ success: true, order });
+  } catch (error) {
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
 export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
   try {
     const { items, customerName, customerPhone } = req.body;
@@ -249,30 +287,22 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
     }
 
     const menuItemsInput = items || [];
-    const retailItemsInput = req.body.retailItems || [];
+    const retailItemsInput = (req.body.retailItems || []).map((r: any) => ({
+      ...r,
+      retailItemId: r.retailItemId || r._id,
+      isRetailItem: true,
+    }));
 
-    const totalAmountINR = [...menuItemsInput, ...retailItemsInput].reduce(
-      (sum: number, item: any) => sum + (Number(item.priceAtOrderTime || 0) * Number(item.quantity || 1)),
-      0
+    const formattedItems = await resolveCatalogItems(
+      restaurantId!,
+      branchId?.toString(),
+      [...menuItemsInput, ...retailItemsInput],
+      { allowCustomItems: true, defaultSentToKitchen: true }
     );
 
-    const formattedItems = [
-      ...menuItemsInput.map((i: any) => ({
-        ...i,
-        _id: new mongoose.Types.ObjectId(),
-        sentToKitchen: true,
-        priceAtOrderTime: Number(i.priceAtOrderTime || 0),
-        menuItemId: mongoose.Types.ObjectId.isValid(i.menuItemId) ? new mongoose.Types.ObjectId(i.menuItemId) : undefined,
-      })),
-      ...retailItemsInput.map((i: any) => ({
-        ...i,
-        _id: new mongoose.Types.ObjectId(),
-        retailItemId: i._id,
-        isRetailItem: true,
-        sentToKitchen: true,
-        priceAtOrderTime: Number(i.priceAtOrderTime || 0),
-      }))
-    ];
+    const totalAmountINR = +formattedItems
+      .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
+      .toFixed(2);
 
     const order = await Order.create({
       restaurantId,

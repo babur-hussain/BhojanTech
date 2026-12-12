@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../utils/api';
 import { auth } from '../config/firebase';
+import { toast } from '../utils/feedback';
 
 export default function SetupRestaurant() {
   const { user, login } = useAuth();
@@ -31,7 +32,7 @@ export default function SetupRestaurant() {
       navigate('/');
     } catch (error) {
       console.error('Error creating restaurant:', error);
-      alert('Failed to create restaurant. Please try again.');
+      toast.error('Failed to create restaurant. Please try again.');
     }
   };
 

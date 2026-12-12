@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { verifyToken, JwtPayload } from '../utils/jwt';
 import { redis } from '../config/redis';
+import { Branch } from '../models/Branch';
+import { hashToken } from '../utils/security';
 
 export interface AuthRequest extends Request {
   user?: JwtPayload;
@@ -20,7 +23,7 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     // The JWT is still cryptographically valid — better to allow a recently-revoked
     // token for a few minutes than to lock out ALL users when Redis hiccups.
     try {
-      const isBlacklisted = await redis.get(`bl_${token}`);
+      const isBlacklisted = await redis.get(`bl_${hashToken(token)}`);
       if (isBlacklisted) {
         return res.status(401).json({ error: 'Unauthorized: Token is invalidated' });
       }
@@ -34,12 +37,23 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     // Allow frontend branch selector to override branchId via header
     const headerBranchId = req.headers['x-branch-id'] as string | undefined;
     if (headerBranchId && headerBranchId !== 'all') {
+      if (!mongoose.Types.ObjectId.isValid(headerBranchId)) {
+        return res.status(400).json({ error: 'Invalid x-branch-id header' });
+      }
       const role = decoded.role;
-      // OWNER / SUPER_OWNER can access any branch; BRANCH_MANAGER only their accessible ones
+      // OWNER / SUPER_OWNER can access any branch belonging to their restaurant; BRANCH_MANAGER only accessible ones
       if (role === 'OWNER' || role === 'SUPER_OWNER') {
-        req.user.branchId = headerBranchId;
+        const branchQuery: any = { _id: headerBranchId };
+        if (role !== 'SUPER_OWNER' && decoded.restaurantId) {
+          branchQuery.restaurantId = decoded.restaurantId;
+        }
+        const owned = await Branch.exists(branchQuery);
+        if (!owned) {
+          return res.status(403).json({ error: 'Forbidden: Branch does not belong to your restaurant' });
+        }
+        req.user = { ...req.user!, branchId: headerBranchId };
       } else if (role === 'BRANCH_MANAGER' && decoded.accessibleBranches?.includes(headerBranchId)) {
-        req.user.branchId = headerBranchId;
+        req.user = { ...req.user!, branchId: headerBranchId };
       }
       // Staff/waiters stay scoped to their JWT branchId — header is ignored
     } else if (headerBranchId === 'all') {
@@ -86,11 +100,16 @@ export const requirePermission = (permission: string | string[]) => {
     // Super owners and owners have all permissions implicitly
     if (req.user.role === 'SUPER_OWNER' || req.user.role === 'OWNER') return next();
 
-    // Check if user has the specific permission(s)
+    // Check if user has the specific permission(s); grant default Accountant CA read access when uncustomized
     const requiredPerms = Array.isArray(permission) ? permission : [permission];
-    
-    if (req.user.permissions) {
-      const hasPermission = requiredPerms.some(p => req.user!.permissions!.includes(p as any));
+    const explicitPerms = req.user.permissions || [];
+    const effectivePerms =
+      req.user.role === 'ACCOUNTANT' && explicitPerms.length === 0
+        ? ['REPORTS_VIEW', 'INVOICE_VIEW']
+        : explicitPerms;
+
+    if (effectivePerms.length > 0) {
+      const hasPermission = requiredPerms.some((p) => effectivePerms.includes(p as any));
       if (hasPermission) return next();
     }
 

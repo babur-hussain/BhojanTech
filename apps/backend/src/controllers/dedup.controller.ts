@@ -1,10 +1,16 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
+import { AuthRequest } from '../middleware/auth.middleware';
 import { MenuCategory } from '../models/MenuCategory';
 import { MenuItem } from '../models/MenuItem';
 
-export const deduplicateMenu = async (req: Request, res: Response) => {
+export const deduplicateMenu = async (req: AuthRequest, res: Response) => {
   try {
-    const categories = await MenuCategory.find().lean();
+    const restaurantId = req.user?.restaurantId;
+    if (!restaurantId) {
+      return res.status(400).json({ error: 'Restaurant context required' });
+    }
+
+    const categories = await MenuCategory.find({ restaurantId }).lean();
     
     const duplicates: string[] = [];
     let deletedCount = 0;
@@ -35,7 +41,7 @@ export const deduplicateMenu = async (req: Request, res: Response) => {
       }
     }
     
-    const items = await MenuItem.find().lean();
+    const items = await MenuItem.find({ restaurantId }).lean();
     const itemGroup = new Map<string, any[]>();
     let deletedItemsCount = 0;
     

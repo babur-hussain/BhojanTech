@@ -1,17 +1,11 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { TdsLogModel } from '../models/TdsLog';
+import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 
 export const getTdsLogs = async (req: AuthRequest, res: Response) => {
     try {
-        const { branchId, quarter, year } = req.query;
-        let query: any = { restaurantId: req.user!.restaurantId };
-
-        if (branchId && branchId !== 'all') {
-            query.branchId = branchId;
-        }
-
-        // basic fallback listing
+        const query: any = getBaseQuery(req);
         const logs = await TdsLogModel.find(query).sort({ paymentDate: -1 });
         return res.json(logs);
     } catch (error) {
@@ -21,7 +15,8 @@ export const getTdsLogs = async (req: AuthRequest, res: Response) => {
 
 export const createTdsLog = async (req: AuthRequest, res: Response) => {
     try {
-        const { vendorName, panNumber, section, tdsAmount, tdsRate, paymentDate, branchId } = req.body;
+        const { vendorName, panNumber, section, tdsAmount, tdsRate, paymentDate } = req.body;
+        const branchId = getCreateBranchId(req);
         const log = new TdsLogModel({
             vendorName,
             panNumber,

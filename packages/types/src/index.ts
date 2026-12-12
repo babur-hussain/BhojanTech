@@ -9,7 +9,8 @@ export const UserRole = {
 } as const;
 export type UserRole = typeof UserRole[keyof typeof UserRole];
 
-export type IntegrationPlatform = 'ZOMATO' | 'SWIGGY' | 'ONDC' | 'MANUAL';
+export type IntegrationPlatform = 'ZOMATO' | 'SWIGGY' | 'ONDC' | 'MANUAL' | 'LOOMIFLOW';
+export type OrderStatus = 'OPEN' | 'BILLED' | 'PAID' | 'COMPLETED' | 'CANCELLED';
 export type IntegrationStatus = 'ACTIVE' | 'PAUSED' | 'ERROR';
 
 export interface Integration {
@@ -269,7 +270,7 @@ export interface KOT {
 
 // ─── Billing & Invoicing ────────────────────────────────────────────────────
 
-export type PaymentMode = 'CASH' | 'CARD' | 'UPI' | 'SPLIT' | 'ADVANCE';
+export type PaymentMode = 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'SPLIT' | 'ADVANCE';
 
 export interface GSTSlabBreakup {
   slab: 0 | 5 | 12 | 18;

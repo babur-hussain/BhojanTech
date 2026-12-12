@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { getISTDateCompact } from '../utils/istDate';
 
 export interface IInvoiceSequence extends Document {
   restaurantId: mongoose.Types.ObjectId;
@@ -30,7 +31,7 @@ InvoiceSequenceSchema.statics.getNextSequence = async function (
   date?: Date
 ): Promise<number> {
   const d = date || new Date();
-  const dateString = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const dateString = getISTDateCompact(d);
 
   const result = await this.findOneAndUpdate(
     { restaurantId, branchId: branchId || null, dateString },

@@ -311,6 +311,7 @@ export default function LiveOrders() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'OPEN' | 'BILLED' | 'PAID'>('OPEN');
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [error, setError] = useState('');
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [, tick] = useState(0);
 
@@ -322,6 +323,7 @@ export default function LiveOrders() {
 
   const fetchOrders = useCallback(async () => {
     try {
+      setError('');
       const res = await api.get('/orders/active');
       setOrders(res.data);
       setSelectedOrder((prev: any) => {
@@ -331,8 +333,9 @@ export default function LiveOrders() {
       });
       setLastRefresh(new Date());
       setLoading(false);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setError(e?.response?.data?.error || 'Failed to load live orders.');
       setLoading(false);
     }
   }, []);
@@ -480,6 +483,15 @@ export default function LiveOrders() {
         </div>
       </div>
 
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between text-sm text-red-700">
+          <span>{error}</span>
+          <button type="button" onClick={fetchOrders} className="px-3 py-1.5 bg-red-600 text-white rounded-lg font-semibold">
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Main content — always full width; drawer renders as fixed overlay */}
       <div>
         {filtered.length === 0 ? (
@@ -494,7 +506,7 @@ export default function LiveOrders() {
               <OrderCard
                 key={order._id}
                 order={order}
-                onClick={() => navigate(`/bill/${order._id}`)}
+                onClick={() => setSelectedOrder(order)}
               />
             ))}
           </div>

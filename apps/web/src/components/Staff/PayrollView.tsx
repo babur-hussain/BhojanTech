@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../utils/api';
 import PageLoader from '../PageLoader';
+import { toast, confirmDialog } from '../../utils/feedback';
 
 interface Props { staff: any[]; }
 
@@ -51,10 +52,11 @@ export default function PayrollView({ staff }: Props) {
     try {
       setLoading(true);
       await api.post(`/staff/payroll/${month}/calculate`);
+      toast.success('Payroll calculated');
       fetchPayroll();
     } catch (e) {
       console.error('Failed to calculate payroll:', e);
-      alert('Failed to calculate payroll');
+      toast.error('Failed to calculate payroll');
       setLoading(false);
     }
   };
@@ -62,20 +64,26 @@ export default function PayrollView({ staff }: Props) {
   const markPaid = async (recordId: string) => {
     try {
       await api.patch(`/staff/payroll/${recordId}/paid`);
+      toast.success('Salary marked as paid');
       fetchPayroll();
     } catch (e) {
       console.error('Failed to mark as paid:', e);
-      alert('Failed to mark as paid');
+      toast.error('Failed to mark as paid');
     }
   };
 
   const bulkMarkPaid = async () => {
-    if (!confirm(`Mark all unpaid records for ${month} as paid?`)) return;
+    const ok = await confirmDialog(`Mark all unpaid records for ${month} as paid?`, {
+      title: 'Bulk Mark Paid',
+      confirmText: 'Mark All Paid',
+    });
+    if (!ok) return;
     try {
       await api.post(`/staff/payroll/${month}/bulk-pay`);
+      toast.success(`Marked all unpaid records for ${month} as paid`);
       fetchPayroll();
     } catch (e) {
-      alert('Failed to mark all as paid');
+      toast.error('Failed to mark all as paid');
     }
   };
 
@@ -90,11 +98,12 @@ export default function PayrollView({ staff }: Props) {
       });
       setShowAdvanceModal(false);
       setAdvanceForm({ staffId: '', amount: '', reason: '' });
+      toast.success('Advance recorded');
       // Refresh data
       fetchPayroll();
       if (showAdvances) fetchAllAdvances();
     } catch (e: any) {
-      alert(e.response?.data?.error || 'Failed to give advance');
+      toast.error(e.response?.data?.error || 'Failed to give advance');
     } finally {
       setAdvanceSaving(false);
     }
@@ -113,13 +122,19 @@ export default function PayrollView({ staff }: Props) {
   };
 
   const cancelAdvance = async (advanceId: string) => {
-    if (!confirm('Cancel this advance? The amount will be restored.')) return;
+    const ok = await confirmDialog('Cancel this advance? The amount will be restored.', {
+      title: 'Cancel Advance',
+      confirmText: 'Cancel Advance',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.patch(`/staff/advance/${advanceId}/cancel`, { reason: 'Cancelled by manager' });
+      toast.success('Advance cancelled');
       fetchAllAdvances();
       fetchPayroll();
     } catch (e) {
-      alert('Failed to cancel advance');
+      toast.error('Failed to cancel advance');
     }
   };
 
@@ -129,19 +144,27 @@ export default function PayrollView({ staff }: Props) {
       const res = await api.get(`/staff/payroll/${month}/${staffId}/slip`);
       setSlipData(res.data);
     } catch (e) {
-      alert('Salary slip not available. Calculate payroll first.');
+      toast.warning('Salary slip not available. Calculate payroll first.');
     } finally {
       setSlipLoading(false);
     }
   };
 
+  const esc = (val: unknown): string =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const printSlip = () => {
-    const printWindow = window.open('', '_blank');
+    const printWindow = window.open('', '_blank', 'noopener,noreferrer');
     if (!printWindow || !slipData) return;
     const { staff: s, salary: sal, advanceDeductions } = slipData;
     printWindow.document.write(`
       <html>
-      <head><title>Salary Slip — ${s.name}</title>
+      <head><title>Salary Slip — ${esc(s.name)}</title>
       <style>
         body { font-family: Arial, sans-serif; padding: 40px; max-width: 600px; margin: 0 auto; }
         h1 { font-size: 18px; margin-bottom: 5px; }
@@ -158,34 +181,34 @@ export default function PayrollView({ staff }: Props) {
       </head>
       <body>
         <h1>SALARY SLIP</h1>
-        <h2>Month: ${sal.month} | Generated: ${new Date().toLocaleDateString('en-IN')}</h2>
+        <h2>Month: ${esc(sal.month)} | Generated: ${esc(new Date().toLocaleDateString('en-IN'))}</h2>
         <hr/>
         <table>
-          <tr><td>Employee Name</td><td><strong>${s.name}</strong></td></tr>
-          <tr><td>Designation</td><td>${s.designation}</td></tr>
-          <tr><td>Employee ID</td><td>${String(s.employeeId).slice(-8).toUpperCase()}</td></tr>
-          <tr><td>Joining Date</td><td>${new Date(s.joiningDate).toLocaleDateString('en-IN')}</td></tr>
-          ${s.bankDetails ? `<tr><td>Bank</td><td>${s.bankDetails.bankName} — ${s.bankDetails.accountNumber}</td></tr>` : ''}
+          <tr><td>Employee Name</td><td><strong>${esc(s.name)}</strong></td></tr>
+          <tr><td>Designation</td><td>${esc(s.designation)}</td></tr>
+          <tr><td>Employee ID</td><td>${esc(String(s.employeeId).slice(-8).toUpperCase())}</td></tr>
+          <tr><td>Joining Date</td><td>${esc(new Date(s.joiningDate).toLocaleDateString('en-IN'))}</td></tr>
+          ${s.bankDetails ? `<tr><td>Bank</td><td>${esc(s.bankDetails.bankName)} — ${esc(s.bankDetails.accountNumber)}</td></tr>` : ''}
         </table>
         <p class="section-title">EARNINGS</p>
         <table>
           <tr><th>Description</th><th>Amount (₹)</th></tr>
-          <tr><td>Base Salary (${sal.salaryType})</td><td>${sal.baseSalary.toLocaleString('en-IN')}</td></tr>
-          <tr><td>Working Days</td><td>${sal.totalWorkingDays}</td></tr>
-          <tr><td>Present Days</td><td>${sal.presentDays} ${sal.halfDays > 0 ? `(+${sal.halfDays} half)` : ''}</td></tr>
+          <tr><td>Base Salary (${esc(sal.salaryType)})</td><td>${esc(sal.baseSalary.toLocaleString('en-IN'))}</td></tr>
+          <tr><td>Working Days</td><td>${esc(sal.totalWorkingDays)}</td></tr>
+          <tr><td>Present Days</td><td>${esc(sal.presentDays)} ${sal.halfDays > 0 ? `(+${esc(sal.halfDays)} half)` : ''}</td></tr>
         </table>
         <p class="section-title">DEDUCTIONS</p>
         <table>
           <tr><th>Description</th><th>Amount (₹)</th></tr>
-          <tr><td>Absence Deductions (${sal.absentDays} days)</td><td>${sal.deductions.toLocaleString('en-IN')}</td></tr>
-          <tr><td>Advance Deductions</td><td>${sal.advances.toLocaleString('en-IN')}</td></tr>
-          ${advanceDeductions.map((a: any) => `<tr><td style="padding-left:30px;color:#888">↳ ${new Date(a.date).toLocaleDateString('en-IN')} — ${a.reason || 'Advance'}</td><td style="color:#888">${a.amount.toLocaleString('en-IN')}</td></tr>`).join('')}
+          <tr><td>Absence Deductions (${esc(sal.absentDays)} days)</td><td>${esc(sal.deductions.toLocaleString('en-IN'))}</td></tr>
+          <tr><td>Advance Deductions</td><td>${esc(sal.advances.toLocaleString('en-IN'))}</td></tr>
+          ${advanceDeductions.map((a: any) => `<tr><td style="padding-left:30px;color:#888">↳ ${esc(new Date(a.date).toLocaleDateString('en-IN'))} — ${esc(a.reason || 'Advance')}</td><td style="color:#888">${esc(a.amount.toLocaleString('en-IN'))}</td></tr>`).join('')}
         </table>
         <table>
-          <tr class="total"><td>NET PAYABLE</td><td>₹${sal.netPayable.toLocaleString('en-IN')}</td></tr>
+          <tr class="total"><td>NET PAYABLE</td><td>₹${esc(sal.netPayable.toLocaleString('en-IN'))}</td></tr>
         </table>
         <p>Status: <span class="${sal.isPaid ? 'paid-badge' : 'pending-badge'}">${sal.isPaid ? 'PAID' : 'PENDING'}</span>
-        ${sal.isPaid ? ` | Paid on: ${new Date(sal.paidDate).toLocaleDateString('en-IN')}` : ''}</p>
+        ${sal.isPaid ? ` | Paid on: ${esc(new Date(sal.paidDate).toLocaleDateString('en-IN'))}` : ''}</p>
         <hr/>
         <p style="font-size:11px;color:#999;text-align:center">This is a computer-generated salary slip and does not require a signature.</p>
       </body></html>

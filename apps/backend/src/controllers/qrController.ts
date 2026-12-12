@@ -40,6 +40,11 @@ export const downloadAllTableQRsPDF = async (req: Request, res: Response) => {
         // We already have pdfkit in dependencies from earlier.
         const PDFDocument = require('pdfkit');
         const { restaurantId } = req.params;
+        const user = (req as any).user;
+
+        if (!user || (user.role !== 'SUPER_OWNER' && user.restaurantId !== restaurantId)) {
+            return res.status(403).json({ error: 'Forbidden: Cannot access QR codes for another restaurant' });
+        }
 
         const tables = await Table.find({ restaurantId }).sort({ number: 1 });
 

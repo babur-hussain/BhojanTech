@@ -21,9 +21,21 @@ export const getLoyaltySettings = async (req: AuthRequest, res: Response) => {
 export const updateLoyaltySettings = async (req: AuthRequest, res: Response) => {
     try {
         const restaurantId = req.user!.restaurantId;
+        const allowedFields = [
+            'isEnabled', 'pointsPerRupee', 'pointsPerRupeeRedemption',
+            'minimumRedemptionPoints', 'maxRedemptionPercent', 'pointsExpiryDays',
+            'firstVisitBonusPoints', 'birthdayMultiplier', 'festivalOffers',
+            'tiers', 'msg91AuthKey', 'msg91SenderId',
+        ];
+        const updateData: Record<string, unknown> = {};
+        for (const field of allowedFields) {
+            if (req.body[field] !== undefined) {
+                updateData[field] = req.body[field];
+            }
+        }
         const settings = await LoyaltySettings.findOneAndUpdate(
             { restaurantId },
-            { $set: req.body },
+            { $set: updateData },
             { new: true, upsert: true }
         );
         return res.json({ settings });

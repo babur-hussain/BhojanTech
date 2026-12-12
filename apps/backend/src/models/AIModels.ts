@@ -31,7 +31,7 @@ export interface IAIInsight extends Document {
 
 const AIConversationSchema = new Schema<IAIConversation>({
   restaurantId: { type: Schema.Types.ObjectId, required: true, index: true },
-  branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true, index: true },
+  branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: false, index: true },
   userId: { type: String, required: true },
   sessionId: { type: String, required: true, index: true },
   messages: [{

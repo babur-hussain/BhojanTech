@@ -3,6 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MessageSquare, X, Send, Mic, RefreshCw, Menu, PlusCircle, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../utils/api';
+import { toast } from '../../utils/feedback';
 
 interface Message {
     id: string;
@@ -19,14 +21,11 @@ const QUICK_PROMPTS = [
     "Which waiter performed best today?"
 ];
 
-// Fallback dummy ID for local development without full auth context
-const DUMMY_RESTAURANT_ID = '64abcd1234567890abcd1234';
-
 export default function FloatingChatWidget() {
-    const { user } = useAuth();
+    const { user, accessToken } = useAuth();
     const API_URL = import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
-    const currentRestaurantId = user?.restaurantId || DUMMY_RESTAURANT_ID;
-    const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const currentRestaurantId = user?.restaurantId;
+    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
 
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<Message[]>([]);
@@ -39,12 +38,17 @@ export default function FloatingChatWidget() {
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
     const fetchSessions = () => {
-        fetch(`${API_URL}/ai/chat/sessions?restaurantId=${currentRestaurantId}`, {
-            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-        })
-            .then(r => r.json())
-            .then(data => {
-                if (Array.isArray(data)) setSessions(data);
+        if (!currentRestaurantId) return;
+        api.get('/ai/conversations')
+            .then(res => {
+                const data = res.data;
+                if (Array.isArray(data)) {
+                    setSessions(data.map((c: any) => ({
+                        sessionId: c.sessionId,
+                        firstMessage: c.messages?.[0]?.content || 'Conversation',
+                        updatedAt: c.updatedAt,
+                    })));
+                }
             })
             .catch(e => console.error("Could not load sessions", e));
     };
@@ -57,12 +61,10 @@ export default function FloatingChatWidget() {
         setSessionId(sid);
         setShowSidebar(false);
         try {
-            const res = await fetch(`${API_URL}/ai/chat/sessions/${sid}`, {
-                headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-            });
-            const data = await res.json();
-            if (Array.isArray(data)) {
-                setMessages(data.map((m: any, i: number) => ({
+            const res = await api.get('/ai/conversations');
+            const conv = Array.isArray(res.data) ? res.data.find((c: any) => c.sessionId === sid) : null;
+            if (Array.isArray(conv?.messages)) {
+                setMessages(conv.messages.map((m: any, i: number) => ({
                     id: m._id || `${sid}-${i}`,
                     role: m.role,
                     content: m.content
@@ -97,7 +99,7 @@ export default function FloatingChatWidget() {
 
     const toggleListen = () => {
         if (!recognition) {
-            alert("Voice input is not supported in this browser.");
+            toast.warning('Voice input is not supported in this browser.');
             return;
         }
         if (isListening) {

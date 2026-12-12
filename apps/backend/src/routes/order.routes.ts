@@ -17,5 +17,6 @@ router.post('/takeaway', validate(createTakeawaySchema), requirePermission(Permi
 router.post('/:id/items', validate(addItemsSchema), requirePermission(Permission.ORDER_MANAGE), orderCtrl.addItemsToOrder);
 router.post('/:id/kot', validate(generateKOTSchema), requirePermission(Permission.ORDER_MANAGE), orderCtrl.generateKOT);
 router.put('/:id/complete', requirePermission(Permission.ORDER_MANAGE), orderCtrl.completeOrder);
+router.put('/:id/cancel', requirePermission(Permission.ORDER_MANAGE), orderCtrl.cancelOrder);
 
 export default router;

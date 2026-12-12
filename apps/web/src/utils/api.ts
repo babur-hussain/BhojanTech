@@ -143,6 +143,7 @@ api.interceptors.response.use(
         if (newRefreshToken) {
           localStorage.setItem('refreshToken', newRefreshToken);
         }
+        window.dispatchEvent(new CustomEvent('bhojantech:token_refreshed', { detail: newAccessToken }));
 
         // Update the default auth header for future requests
         api.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
@@ -173,3 +174,18 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+/**
+ * Authenticated file download helper using the Axios instance (sends Bearer & x-branch-id).
+ */
+export async function downloadApiFile(url: string, filename: string): Promise<void> {
+  const res = await api.get(url, { responseType: 'blob' });
+  const blobUrl = window.URL.createObjectURL(new Blob([res.data]));
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  if (link.parentNode) link.parentNode.removeChild(link);
+  window.URL.revokeObjectURL(blobUrl);
+}

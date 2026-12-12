@@ -9,6 +9,7 @@ import { useBranchStore } from '../../store/branchStore';
 import { api } from '../../utils/api';
 import StaffLedgerModal from './StaffLedgerModal';
 import { ManagePermissionsModal } from './ManagePermissionsModal';
+import { toast, confirmDialog } from '../../utils/feedback';
 
 const ROLE_COLORS: Record<string, string> = {
   SUPER_OWNER: 'bg-purple-100 text-purple-700',
@@ -171,23 +172,31 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
       }
 
       setShowAdd(false);
+      toast.success('Staff member saved');
       fetchStaff();
     } catch (e: any) {
       console.error('Failed to save staff:', e);
-      alert(e.response?.data?.error || 'Failed to save staff');
+      toast.error(e.response?.data?.error || 'Failed to save staff');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to remove this staff member? They will be deactivated.')) return;
+    const ok = await confirmDialog('Are you sure you want to remove this staff member? They will be deactivated.', {
+      title: 'Remove Staff Member',
+      confirmText: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.delete(`/staff/${id}`);
+      toast.success('Staff member removed');
       fetchStaff();
       if (detailStaff && (detailStaff.id === id || detailStaff._id === id)) setDetailStaff(null);
     } catch (e) {
       console.error('Failed to delete staff:', e);
+      toast.error('Failed to delete staff member');
     }
   };
 
@@ -197,9 +206,10 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
       await api.post(`/staff/${transferStaffId}/transfer`, { targetBranchId });
       setTransferStaffId(null);
       setTargetBranchId('');
+      toast.success('Staff transferred');
       fetchStaff();
     } catch (e: any) {
-      alert(e.response?.data?.error || 'Failed to transfer');
+      toast.error(e.response?.data?.error || 'Failed to transfer');
     }
   };
 
@@ -462,7 +472,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                                   });
                                 } catch (err) {
                                   console.error('Failed to mark salary paid', err);
-                                  alert('Failed to mark salary as paid');
+                                  toast.error('Failed to mark salary as paid');
                                 }
                               }}
                               className="bg-green-100 text-green-700 px-2 py-0.5 rounded text-[10px] font-bold hover:bg-green-200 transition-colors"

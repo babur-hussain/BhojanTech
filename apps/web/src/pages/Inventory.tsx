@@ -9,8 +9,9 @@ import AddStockModal from '../components/Inventory/AddStockModal';
 import WastageModal from '../components/Inventory/WastageModal';
 import SupplierModal from '../components/Inventory/SupplierModal';
 import { useBranchStore } from '../store/branchStore';
-import { api } from '../utils/api';
+import { api, downloadApiFile } from '../utils/api';
 import PageLoader from '../components/PageLoader';
+import { toast } from '../utils/feedback';
 
 type EnrichedItem = InventoryItem & { status: StockStatus, _id: string, id?: string };
 
@@ -102,10 +103,11 @@ export default function Inventory() {
         await api.post('/inventory/items', data);
       }
       setItemModal({ open: false, item: null });
+      toast.success('Inventory item saved');
       fetchData();
     } catch (e) {
       console.error('Failed to save item:', e);
-      alert('Failed to save item. Please try again.');
+      toast.error('Failed to save item. Please try again.');
     }
   };
 
@@ -119,10 +121,11 @@ export default function Inventory() {
         invoiceNumber
       });
       setStockModal(null);
+      toast.success('Stock updated');
       fetchData();
     } catch (e) {
       console.error('Failed to add stock:', e);
-      alert('Failed to add stock. Please try again.');
+      toast.error('Failed to add stock. Please try again.');
     }
   };
 
@@ -135,10 +138,11 @@ export default function Inventory() {
         notes: notes || ''
       });
       setWaste(null);
+      toast.success('Wastage logged');
       fetchData();
     } catch (e: any) {
       console.error('Failed to log wastage:', e);
-      alert(e.response?.data?.error || 'Failed to log wastage.');
+      toast.error(e.response?.data?.error || 'Failed to log wastage.');
     }
   };
   
@@ -150,15 +154,16 @@ export default function Inventory() {
         await api.post('/inventory/suppliers', data);
       }
       setSupplier({ open: false, supplier: null });
+      toast.success('Supplier saved');
       fetchData();
     } catch (e) {
       console.error('Failed to save supplier:', e);
-      alert('Failed to save supplier. Please try again.');
+      toast.error('Failed to save supplier. Please try again.');
     }
   };
 
   const handleReorder = (item: EnrichedItem) => {
-    const msg = `Hi, please send ${item.reorderQty} ${item.unit} of ${item.name}. — Saffron Palace Restaurant`;
+    const msg = `Hi, please send ${item.reorderQty} ${item.unit} of ${item.name}.`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   };
 
@@ -181,18 +186,20 @@ export default function Inventory() {
           <p className="text-gray-500 text-sm">{items.length} items tracked</p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <a
-            href="/api/inventory/reports/purchases"
+          <button
+            type="button"
+            onClick={() => downloadApiFile('/inventory/reports/purchases', 'purchase-report.xlsx').catch(() => toast.error('Failed to download purchase report'))}
             className="flex items-center gap-1 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
           >
             <Download size={15}/> Purchase Report
-          </a>
-          <a
-            href="/api/inventory/reports/wastage"
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadApiFile('/inventory/reports/wastage', 'wastage-report.xlsx').catch(() => toast.error('Failed to download wastage report'))}
             className="flex items-center gap-1 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
           >
             <Download size={15}/> Wastage Report
-          </a>
+          </button>
           <button
             onClick={() => setItemModal({ open: true, item: null })}
             disabled={isAllBranches}
