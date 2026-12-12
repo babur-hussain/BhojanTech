@@ -735,19 +735,22 @@ export default function DirectPOS() {
           {/* Search + Layout Toggle + Scanner */}
           <div className="flex flex-wrap gap-2 items-center">
             <div className="relative flex-1 min-w-[180px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={17} />
               <input
                 ref={searchInputRef}
                 type="text"
                 placeholder={
                   showRetailTab
-                    ? 'Search retail or scan barcode… (F2 or /)'
-                    : 'Search menu… (F2 or /, ↑↓ + Enter)'
+                    ? 'Search retail or scan barcode…'
+                    : 'Search menu items… (↑↓ + Enter)'
                 }
-                className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-maroon focus:border-transparent"
+                className="w-full pl-10 pr-16 py-2 border border-black/[0.08] bg-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
+              <kbd className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono font-bold text-gray-400 bg-black/[0.04] px-1.5 py-0.5 rounded-md border border-black/[0.06]">
+                F2
+              </kbd>
             </div>
 
             {/* Grid vs Speed List View Toggle */}
@@ -861,17 +864,17 @@ export default function DirectPOS() {
           )}
 
           {/* Category + Retail tabs */}
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
             <button
               type="button"
               onClick={() => {
                 setShowRetailTab(false);
                 setSelectedCategory('all');
               }}
-              className={`whitespace-nowrap px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
+              className={`whitespace-nowrap px-4 py-1.5 rounded-full text-[13px] font-bold transition-all ${
                 !showRetailTab && selectedCategory === 'all'
-                  ? 'bg-maroon text-white'
-                  : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                  ? 'bg-maroon text-white shadow-apple-sm'
+                  : 'bg-white border border-black/[0.07] text-gray-600 hover:bg-black/[0.03]'
               }`}
             >
               All Items
@@ -884,10 +887,10 @@ export default function DirectPOS() {
                   setSelectedCategory((c as any)._id);
                   setShowRetailTab(false);
                 }}
-                className={`whitespace-nowrap px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
+                className={`whitespace-nowrap px-4 py-1.5 rounded-full text-[13px] font-bold transition-all ${
                   !showRetailTab && selectedCategory === (c as any)._id
-                    ? 'bg-maroon text-white'
-                    : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                    ? 'bg-maroon text-white shadow-apple-sm'
+                    : 'bg-white border border-black/[0.07] text-gray-600 hover:bg-black/[0.03]'
                 }`}
               >
                 {c.name}
@@ -899,16 +902,16 @@ export default function DirectPOS() {
                 setShowRetailTab(true);
                 setSelectedCategory('');
               }}
-              className={`whitespace-nowrap px-4 py-1.5 rounded-full text-sm font-bold transition-colors flex items-center gap-1.5 ${
+              className={`whitespace-nowrap px-4 py-1.5 rounded-full text-[13px] font-bold transition-all flex items-center gap-1.5 ${
                 showRetailTab
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100'
+                  ? 'bg-blue-600 text-white shadow-apple-sm'
+                  : 'bg-blue-50 border border-blue-200/80 text-blue-700 hover:bg-blue-100'
               }`}
             >
               <ShoppingBag size={13} /> Retail
               {retailItems.length > 0 && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                  className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold tabular-nums ${
                     showRetailTab ? 'bg-white text-blue-700' : 'bg-blue-600 text-white'
                   }`}
                 >
@@ -1019,42 +1022,55 @@ export default function DirectPOS() {
                       }`}
                     >
                       {item.imageUrls?.[0] || item.imageUrl ? (
-                        <img
-                          src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)}
-                          alt={item.name}
-                          className="w-full h-28 object-cover rounded-lg mb-3 border border-gray-50"
-                        />
+                        <div className="relative mb-3 rounded-xl overflow-hidden ring-1 ring-black/[0.05] aspect-[16/10] bg-gray-50">
+                          <img
+                            src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                          <div
+                            className={`absolute top-2 left-2 w-3.5 h-3.5 bg-white/95 rounded border flex items-center justify-center shadow-sm ${
+                              item.isVeg ? 'border-emerald-600' : 'border-rose-600'
+                            }`}
+                          >
+                            <div
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                item.isVeg ? 'bg-emerald-600' : 'bg-rose-600'
+                              }`}
+                            />
+                          </div>
+                        </div>
                       ) : (
-                        <div className="w-full h-28 bg-gray-50 border border-dashed border-gray-200 rounded-lg mb-3 flex items-center justify-center text-gray-300">
-                          <ImageIcon size={28} />
+                        <div className="relative w-full aspect-[16/10] bg-black/[0.03] border border-dashed border-black/[0.08] rounded-xl mb-3 flex items-center justify-center text-gray-300">
+                          <ImageIcon size={26} />
+                          <div
+                            className={`absolute top-2 left-2 w-3.5 h-3.5 bg-white rounded border flex items-center justify-center ${
+                              item.isVeg ? 'border-emerald-600' : 'border-rose-600'
+                            }`}
+                          >
+                            <div
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                item.isVeg ? 'bg-emerald-600' : 'bg-rose-600'
+                              }`}
+                            />
+                          </div>
                         </div>
                       )}
-                      <div className="flex justify-between items-start mb-2">
-                        <div
-                          className={`w-3 h-3 border flex items-center justify-center ${
-                            item.isVeg ? 'border-green-600' : 'border-red-600'
-                          }`}
-                        >
-                          <div
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              item.isVeg ? 'bg-green-600' : 'bg-red-600'
-                            }`}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1">
+                      <div className="flex justify-between items-start gap-2 mb-1">
+                        <h3 className="font-bold text-[#1D1D1F] text-sm leading-snug line-clamp-2">
+                          {item.name}
+                        </h3>
+                        <div className="flex items-center gap-1 shrink-0 tabular-nums">
                           {item.variants[0].specialPriceINR && (
                             <span className="text-xs text-gray-400 line-through">
                               ₹{item.variants[0].priceINR}
                             </span>
                           )}
-                          <span className="font-bold text-gray-800">
+                          <span className="font-bold text-[#1D1D1F] text-sm">
                             ₹{item.variants[0].specialPriceINR || item.variants[0].priceINR}
                           </span>
                         </div>
                       </div>
-                      <h3 className="font-semibold text-gray-800 text-sm leading-tight">
-                        {item.name}
-                      </h3>
                       {item.hindiName && <p className="text-xs text-gray-400">{item.hindiName}</p>}
                       {item.variants.length > 1 && (
                         <p className="text-xs text-saffron mt-auto italic">Multiple variants</p>

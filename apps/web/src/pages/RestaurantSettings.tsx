@@ -234,12 +234,12 @@ export default function RestaurantSettings() {
       <div className="w-full md:w-64 flex-shrink-0">
         <div className="sticky top-6">
           <div className="flex items-center gap-3 mb-6">
-            <div className="p-2.5 bg-maroon text-white rounded-xl shadow-sm">
-              <Settings size={22} />
+            <div className="w-10 h-10 bg-gradient-to-br from-maroon to-saffron text-white rounded-2xl shadow-apple-sm flex items-center justify-center shrink-0">
+              <Settings size={20} />
             </div>
             <div>
-              <h1 className="text-xl font-black text-gray-900 tracking-tight">Global Settings</h1>
-              <p className="text-xs text-gray-500 font-medium mt-0.5">Manage workspace</p>
+              <h1 className="text-xl font-bold text-[#1D1D1F] tracking-tight">System Settings</h1>
+              <p className="text-xs text-gray-500 font-semibold mt-0.5">Workspace configuration</p>
             </div>
           </div>
 
@@ -248,10 +248,10 @@ export default function RestaurantSettings() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all ${
-                  activeTab === tab.id 
-                    ? 'bg-white text-maroon shadow-sm border border-gray-100' 
-                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900 border border-transparent'
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-bold transition-all ${
+                  activeTab === tab.id
+                    ? 'bg-white text-maroon shadow-apple-sm border border-black/[0.06]'
+                    : 'text-gray-600 hover:bg-black/[0.04] hover:text-[#1D1D1F] border border-transparent'
                 }`}
               >
                 {tab.icon}
@@ -267,10 +267,10 @@ export default function RestaurantSettings() {
         <form onSubmit={handleSave} className="space-y-6">
           {/* General Tab */}
           <div className={activeTab === 'general' ? 'block' : 'hidden'}>
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b bg-gray-50">
-                <h2 className="font-bold text-gray-800 text-lg">General Information</h2>
-                <p className="text-xs text-gray-500">Your core business identity details.</p>
+            <div className="apple-card overflow-hidden">
+              <div className="px-6 py-4 border-b border-black/[0.06] bg-[#FBFBFD]">
+                <h2 className="font-bold text-[#1D1D1F] text-lg tracking-tight">General Information</h2>
+                <p className="text-xs font-medium text-gray-500">Your core business identity details.</p>
               </div>
               <div className="p-6 grid grid-cols-1 gap-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -660,14 +660,17 @@ export default function RestaurantSettings() {
             </div>
           </div>
 
-          <div className="flex items-center justify-end pt-4">
+          <div className="sticky bottom-4 z-10 flex items-center justify-between bg-white/90 backdrop-blur-xl border border-black/[0.08] shadow-apple-float rounded-2xl px-5 py-3">
+            <p className="text-xs font-semibold text-gray-500 hidden sm:block">
+              Changes apply across invoices, receipts, and connected stations.
+            </p>
             <button
               type="submit"
               disabled={saving}
-              className="flex items-center gap-2 px-8 py-3.5 bg-maroon text-white font-black tracking-wide rounded-xl shadow-lg hover:bg-opacity-90 transition-all active:scale-95 disabled:opacity-60"
+              className="ml-auto flex items-center gap-2 px-6 py-2.5 bg-maroon text-white font-bold text-sm tracking-tight rounded-full shadow-apple-sm hover:bg-maroon/90 transition-all active:scale-[0.98] disabled:opacity-60"
             >
-              {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-              {saving ? 'Saving...' : 'Save Configuration'}
+              {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+              {saving ? 'Saving...' : 'Save Settings'}
             </button>
           </div>
         </form>

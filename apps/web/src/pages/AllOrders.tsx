@@ -2,13 +2,16 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Filter, ChevronLeft, ChevronRight, RefreshCw, Loader2,
-  UtensilsCrossed, Globe, ShoppingBag, CheckCircle2, Clock, Receipt, XCircle, ChevronDown, ChevronUp, ExternalLink, Printer, MessageCircle
+  UtensilsCrossed, Globe, ShoppingBag, CheckCircle2, Clock, Receipt, XCircle, ChevronRight as InspectArrow, ExternalLink, Printer, MessageCircle, X
 } from 'lucide-react';
 import { api } from '../utils/api';
 
 import { printReceipt, toWordsEN, type ReceiptData } from '../utils/thermalPrint';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import OrderDetailsPanel, { type OrderDetailsData } from '../components/Orders/OrderDetailsPanel';
+import PageHeader from '../components/UI/PageHeader';
+import SegmentedControl from '../components/UI/SegmentedControl';
+import { TableRowSkeleton } from '../components/UI/Skeletons';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import { useBranchStore } from '../store/branchStore';
@@ -224,203 +227,200 @@ export default function AllOrders() {
   const totalRevenue = orders.filter(o => o.status === 'PAID' || o.status === 'COMPLETED').reduce((s, o) => s + (o.totalAmountINR || 0), 0);
   const openCount = orders.filter(o => o.status === 'OPEN').length;
   const billedCount = orders.filter(o => o.status === 'BILLED').length;
+  const inspectedOrder = expandedId ? orders.find(o => o._id === expandedId) : null;
+
+  useEffect(() => {
+    if (!expandedId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpandedId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expandedId]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900">All Orders</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{total.toLocaleString()} total orders across all branches</p>
-        </div>
-        <button
-          onClick={() => fetchOrders(page)}
-          className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50 shadow-sm transition"
-        >
-          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
-      </div>
+      <PageHeader
+        title="All Orders"
+        subtitle={`${total.toLocaleString()} total orders across selected scope`}
+        actions={
+          <button
+            onClick={() => fetchOrders(page)}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-black/[0.08] rounded-full text-sm font-semibold text-[#1D1D1F] hover:bg-gray-50 shadow-apple-sm transition"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        }
+      />
 
       {/* Summary KPIs */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[
-          { label: 'Showing Orders', value: orders.length, sub: `of ${total} total`, color: 'text-gray-800' },
-          { label: 'Open / Billed', value: `${openCount} / ${billedCount}`, sub: 'on this page', color: 'text-orange-600' },
-          { label: 'Page Revenue (Paid)', value: `₹${totalRevenue.toLocaleString()}`, sub: 'paid orders on this page', color: 'text-green-700' },
+          { label: 'Showing Orders', value: orders.length, sub: `of ${total.toLocaleString()} total`, color: 'text-[#1D1D1F]' },
+          { label: 'Open / Billed', value: `${openCount} / ${billedCount}`, sub: 'on this page', color: 'text-saffron' },
+          { label: 'Page Revenue (Paid)', value: `₹${totalRevenue.toLocaleString()}`, sub: 'paid orders on this page', color: 'text-emerald-700' },
         ].map(kpi => (
-          <div key={kpi.label} className="bg-white rounded-xl border border-gray-100 shadow-sm px-5 py-4">
-            <p className="text-xs text-gray-400 font-medium uppercase tracking-wide mb-1">{kpi.label}</p>
-            <p className={`text-2xl font-black ${kpi.color}`}>{kpi.value}</p>
-            <p className="text-xs text-gray-400 mt-0.5">{kpi.sub}</p>
+          <div key={kpi.label} className="apple-card px-5 py-4">
+            <p className="text-xs text-gray-500 font-bold uppercase tracking-[0.05em] mb-1">{kpi.label}</p>
+            <p className={`text-2xl md:text-[26px] font-bold tracking-tight tabular-nums ${kpi.color}`}>{kpi.value}</p>
+            <p className="text-[13px] font-medium text-gray-500 mt-0.5">{kpi.sub}</p>
           </div>
         ))}
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex flex-wrap gap-3 items-end">
-        {/* Search */}
-        <div className="flex-1 min-w-48">
-          <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Search</label>
-          <div className="relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text" value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Table, waiter, customer..."
-              className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition-all"
-            />
+      <div className="apple-card p-4 space-y-3.5">
+        <div className="flex flex-wrap gap-3 items-center justify-between">
+          <SegmentedControl
+            value={status}
+            onChange={(val) => setStatus(val)}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'OPEN', label: 'Open' },
+              { value: 'BILLED', label: 'Billed' },
+              { value: 'PAID', label: 'Paid' },
+              { value: 'COMPLETED', label: 'Completed' },
+              { value: 'CANCELLED', label: 'Cancelled' },
+            ]}
+          />
+          <SegmentedControl
+            value={type}
+            onChange={(val) => setType(val)}
+            options={[
+              { value: 'all', label: 'All Types' },
+              { value: 'dine-in', label: 'Dine-In' },
+              { value: 'takeaway', label: 'Takeaway' },
+              { value: 'online', label: 'Online' },
+            ]}
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-3 items-end pt-1 border-t border-black/[0.05]">
+          {/* Search */}
+          <div className="flex-1 min-w-48">
+            <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">Search</label>
+            <div className="relative">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text" value={search} onChange={e => setSearch(e.target.value)}
+                placeholder="Table, waiter, customer…"
+                className="w-full pl-9 pr-3 py-2 border border-black/[0.08] bg-black/[0.02] rounded-xl text-sm font-medium focus:bg-white focus:ring-2 focus:ring-maroon/25 focus:border-maroon/40 outline-none transition-all"
+              />
+            </div>
           </div>
-        </div>
 
-        {/* Status */}
-        <div>
-          <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Status</label>
-          <select value={status} onChange={e => setStatus(e.target.value)}
-            className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-maroon focus:border-transparent">
-            <option value="all">All Statuses</option>
-            <option value="OPEN">Open</option>
-            <option value="BILLED">Billed</option>
-            <option value="PAID">Paid</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
-        </div>
+          {/* Branch (owners only) */}
+          {isOwner && branches.length > 0 && (
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">Branch</label>
+              <select value={branchId} onChange={e => setBranchId(e.target.value)}
+                className="border border-black/[0.08] rounded-xl px-3 py-2 text-sm font-semibold bg-white focus:ring-2 focus:ring-maroon/25 focus:border-maroon/40 outline-none">
+                <option value="all">All Branches</option>
+                {branches.map((b: any) => <option key={b._id} value={b._id}>{b.name}</option>)}
+              </select>
+            </div>
+          )}
 
-        {/* Type */}
-        <div>
-          <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Order Type</label>
-          <select value={type} onChange={e => setType(e.target.value)}
-            className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-maroon focus:border-transparent">
-            <option value="all">All Types</option>
-            <option value="dine-in">Dine-In</option>
-            <option value="takeaway">Takeaway</option>
-            <option value="online">Online</option>
-          </select>
-        </div>
-
-        {/* Branch (owners only) */}
-        {isOwner && branches.length > 0 && (
+          {/* Date Range */}
           <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Branch</label>
-            <select value={branchId} onChange={e => setBranchId(e.target.value)}
-              className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-maroon focus:border-transparent">
-              <option value="all">All Branches</option>
-              {branches.map((b: any) => <option key={b._id} value={b._id}>{b.name}</option>)}
-            </select>
+            <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">From</label>
+            <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+              className="border border-black/[0.08] rounded-xl px-3 py-2 text-sm font-medium bg-white focus:ring-2 focus:ring-maroon/25 focus:border-maroon/40 outline-none" />
           </div>
-        )}
+          <div>
+            <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">To</label>
+            <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+              className="border border-black/[0.08] rounded-xl px-3 py-2 text-sm font-medium bg-white focus:ring-2 focus:ring-maroon/25 focus:border-maroon/40 outline-none" />
+          </div>
 
-        {/* Date Range */}
-        <div>
-          <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">From</label>
-          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
-            className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-maroon focus:border-transparent" />
+          {/* Clear */}
+          {(search || status !== 'all' || type !== 'all' || branchId !== 'all' || dateFrom || dateTo) && (
+            <button onClick={() => { setSearch(''); setStatus('all'); setType('all'); setBranchId('all'); setDateFrom(''); setDateTo(''); }}
+              className="px-4 py-2 text-sm text-rose-600 bg-rose-50 border border-rose-200/70 rounded-xl hover:bg-rose-100 font-semibold transition">
+              Reset Filters
+            </button>
+          )}
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">To</label>
-          <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
-            className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-maroon focus:border-transparent" />
-        </div>
-
-        {/* Clear */}
-        {(search || status !== 'all' || type !== 'all' || branchId !== 'all' || dateFrom || dateTo) && (
-          <button onClick={() => { setSearch(''); setStatus('all'); setType('all'); setBranchId('all'); setDateFrom(''); setDateTo(''); }}
-            className="px-4 py-2.5 text-sm text-red-600 border border-red-200 rounded-lg hover:bg-red-50 font-medium transition">
-            Clear
-          </button>
-        )}
       </div>
 
       {/* Orders Table */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+      <div className="apple-card overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 size={32} className="animate-spin text-maroon opacity-60" />
-          </div>
+          <TableRowSkeleton rows={8} cols={7} />
         ) : orders.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-gray-400">
             <Filter size={40} className="mb-3 opacity-30" />
-            <p className="font-semibold">No orders found</p>
-            <p className="text-sm mt-1">Try adjusting your filters</p>
+            <p className="font-bold text-gray-600">No orders found</p>
+            <p className="text-sm mt-1">Try adjusting your filters or date range</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wide">
-              <tr>
-                <th className="px-4 py-3 text-left w-8"></th>
-                <th className="px-4 py-3 text-left">Order / Table</th>
-                <th className="px-4 py-3 text-left">Customer</th>
-                <th className="px-4 py-3 text-left">Waiter</th>
-                <th className="px-4 py-3 text-center">Items</th>
-                <th className="px-4 py-3 text-right">Amount</th>
-                <th className="px-4 py-3 text-center">Status</th>
-                <th className="px-4 py-3 text-left">Date & Time</th>
-                <th className="px-4 py-3 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {orders.map(order => {
-                const cfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.OPEN;
-                const isExpanded = expandedId === order._id;
-                return (
-                  <React.Fragment key={order._id}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-[#FBFBFD] border-b border-black/[0.06] text-xs font-bold text-gray-500 uppercase tracking-wide">
+                <tr>
+                  <th className="px-4 py-3.5 text-left">Order / Table</th>
+                  <th className="px-4 py-3.5 text-left">Customer</th>
+                  <th className="px-4 py-3.5 text-left">Waiter</th>
+                  <th className="px-4 py-3.5 text-center">Items</th>
+                  <th className="px-4 py-3.5 text-right">Amount</th>
+                  <th className="px-4 py-3.5 text-center">Status</th>
+                  <th className="px-4 py-3.5 text-left">Date & Time</th>
+                  <th className="px-4 py-3.5 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/[0.05]">
+                {orders.map(order => {
+                  const cfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.OPEN;
+                  const isSelected = expandedId === order._id;
+                  return (
                     <tr
+                      key={order._id}
                       onClick={() => toggleExpand(order._id)}
-                      className={`transition-colors cursor-pointer ${isExpanded ? 'bg-brand-50/40' : 'hover:bg-gray-50'}`}
+                      className={`transition-colors cursor-pointer ${isSelected ? 'bg-maroon/[0.06]' : 'hover:bg-black/[0.02]'}`}
                     >
-                      <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(order._id);
-                          }}
-                          className="text-gray-400 hover:text-maroon transition"
-                        >
-                          {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center">
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-xl bg-black/[0.04] flex items-center justify-center shrink-0">
                             {typeIcon(order)}
                           </span>
                           <div>
-                            <p className="font-semibold text-gray-900">{typeLabel(order)}</p>
-                            <p className="text-xs text-gray-400 font-mono">{order._id.slice(-8)}</p>
+                            <p className="font-bold text-[#1D1D1F]">{typeLabel(order)}</p>
+                            <p className="text-xs text-gray-500 font-mono">{order._id.slice(-8)}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5">
                         {order.customerName ? (
                           <div>
-                            <p className="font-medium text-gray-800">{order.customerName}</p>
-                            {order.customerPhone && <p className="text-xs text-gray-400">{order.customerPhone}</p>}
+                            <p className="font-semibold text-[#1D1D1F]">{order.customerName}</p>
+                            {order.customerPhone && <p className="text-xs text-gray-500 tabular-nums">{order.customerPhone}</p>}
                           </div>
-                        ) : <span className="text-gray-300 text-xs italic">Walk-in</span>}
+                        ) : <span className="text-gray-400 text-xs font-medium">Walk-in</span>}
                       </td>
-                      <td className="px-4 py-3">
-                        <span className="text-gray-700">{order.waiterName || '—'}</span>
+                      <td className="px-4 py-3.5">
+                        <span className="font-medium text-gray-700">{order.waiterName || '—'}</span>
                       </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className="font-semibold text-gray-700">{order.items?.length || 0}</span>
+                      <td className="px-4 py-3.5 text-center">
+                        <span className="font-bold text-gray-700 tabular-nums">{order.items?.length || 0}</span>
                       </td>
-                      <td className="px-4 py-3 text-right font-black text-gray-900">
+                      <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F] text-[15px] tabular-nums">
                         ₹{(order.totalAmountINR || 0).toLocaleString()}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-4 py-3.5 text-center">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${cfg.color}`}>
                           {cfg.icon} {cfg.label}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">
+                      <td className="px-4 py-3.5 text-gray-500 text-[13px] font-medium whitespace-nowrap tabular-nums">
                         {formatTime(order.createdAt)}
                       </td>
-                      <td className="px-4 py-3 text-center" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-4 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1.5">
                           <button
                             onClick={() => handlePrint(order._id)}
                             disabled={printingId === order._id}
-                            className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-semibold transition disabled:opacity-50"
+                            className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-black/[0.04] text-[#1D1D1F] rounded-lg hover:bg-black/[0.08] font-semibold transition disabled:opacity-50"
                           >
                             {printingId === order._id
                               ? <Loader2 size={12} className="animate-spin" />
@@ -429,7 +429,7 @@ export default function AllOrders() {
                           </button>
                           {(order.status === 'OPEN' || order.status === 'BILLED') && (
                             <button onClick={() => navigate(`/bill/${order._id}`)}
-                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-maroon text-white rounded-lg hover:bg-opacity-90 font-semibold transition">
+                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-maroon text-white rounded-lg hover:bg-maroon/90 font-semibold transition">
                               <ExternalLink size={12} /> Bill
                             </button>
                           )}
@@ -437,49 +437,82 @@ export default function AllOrders() {
                             <button
                               onClick={() => handleResendWhatsApp(order._id, order.customerPhone)}
                               disabled={sendingWaId === order._id}
-                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-green-500 text-white rounded-lg hover:bg-green-600 font-semibold transition disabled:opacity-50"
+                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-semibold transition disabled:opacity-50"
                             >
                               {sendingWaId === order._id ? <Loader2 size={12} className="animate-spin" /> : <MessageCircle size={12} />}
                               WA
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(order._id)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-maroon hover:bg-black/[0.05] transition"
+                            title="Inspect order"
+                            aria-label="Inspect order details"
+                          >
+                            <InspectArrow size={15} />
+                          </button>
                         </div>
                       </td>
                     </tr>
-
-                    {/* Expanded Full Order Details */}
-                    {isExpanded && (
-                      <tr>
-                        <td colSpan={9} className="p-0">
-                          <OrderDetailsPanel
-                            order={order}
-                            detailsState={detailsCache[order._id]}
-                            onPrint={handlePrint}
-                            onResendWhatsApp={handleResendWhatsApp}
-                            onNavigate={(path) => navigate(path)}
-                            printingId={printingId}
-                            sendingWaId={sendingWaId}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
+      {/* macOS Slide-Over Order Inspector Drawer */}
+      {inspectedOrder && (
+        <div
+          className="fixed inset-0 z-40 bg-black/25 backdrop-blur-sm flex justify-end"
+          onClick={() => setExpandedId(null)}
+        >
+          <aside
+            className="w-full max-w-2xl h-full bg-white/95 backdrop-blur-2xl shadow-apple-float border-l border-black/[0.08] flex flex-col animate-fadeIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between shrink-0">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-gray-400">Order Inspector</p>
+                <h2 className="text-lg font-bold text-[#1D1D1F] tracking-tight">
+                  {typeLabel(inspectedOrder)} · <span className="font-mono text-sm text-gray-500">#{inspectedOrder._id.slice(-8)}</span>
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpandedId(null)}
+                className="p-2 rounded-full bg-black/[0.05] hover:bg-black/[0.09] text-gray-600 transition-colors"
+                aria-label="Close order inspector"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <OrderDetailsPanel
+                order={inspectedOrder}
+                detailsState={detailsCache[inspectedOrder._id]}
+                onPrint={handlePrint}
+                onResendWhatsApp={handleResendWhatsApp}
+                onNavigate={(path) => navigate(path)}
+                printingId={printingId}
+                sendingWaId={sendingWaId}
+              />
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between bg-white rounded-xl border border-gray-100 shadow-sm px-5 py-3">
-          <p className="text-sm text-gray-500">
-            Showing <span className="font-bold text-gray-800">{(page - 1) * PAGE_LIMIT + 1}–{Math.min(page * PAGE_LIMIT, total)}</span> of <span className="font-bold text-gray-800">{total}</span> orders
+        <div className="flex items-center justify-between apple-card px-5 py-3.5">
+          <p className="text-sm font-medium text-gray-600 tabular-nums">
+            Showing <span className="font-bold text-[#1D1D1F]">{(page - 1) * PAGE_LIMIT + 1}–{Math.min(page * PAGE_LIMIT, total)}</span> of <span className="font-bold text-[#1D1D1F]">{total}</span> orders
           </p>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-              className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              className="p-2 rounded-xl border border-black/[0.08] hover:bg-black/[0.04] disabled:opacity-40 disabled:cursor-not-allowed transition">
               <ChevronLeft size={16} />
             </button>
             <div className="flex gap-1">
@@ -487,14 +520,14 @@ export default function AllOrders() {
                 const pg = Math.max(1, Math.min(totalPages - 4, page - 2)) + i;
                 return (
                   <button key={pg} onClick={() => setPage(pg)}
-                    className={`w-8 h-8 rounded-lg text-sm font-semibold transition ${pg === page ? 'bg-maroon text-white' : 'border border-gray-200 hover:bg-gray-50 text-gray-700'}`}>
+                    className={`w-8 h-8 rounded-xl text-sm font-bold tabular-nums transition ${pg === page ? 'bg-maroon text-white shadow-apple-sm' : 'border border-black/[0.08] hover:bg-black/[0.04] text-gray-700'}`}>
                     {pg}
                   </button>
                 );
               })}
             </div>
             <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-              className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              className="p-2 rounded-xl border border-black/[0.08] hover:bg-black/[0.04] disabled:opacity-40 disabled:cursor-not-allowed transition">
               <ChevronRight size={16} />
             </button>
           </div>

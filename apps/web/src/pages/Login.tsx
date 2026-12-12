@@ -234,26 +234,18 @@ export default function Login() {
   };
 
   return (
-    <div className="relative min-h-screen bg-cream flex items-center justify-center p-4 sm:p-6 lg:p-8 overflow-hidden">
-      {/* Subtle warm ambient background accents */}
+    <div className="relative min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4 sm:p-6 lg:p-8 overflow-hidden">
+      {/* Subtle Apple ambient mesh background accents */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-saffron/15 blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-36 -right-32 w-[28rem] h-[28rem] rounded-full bg-turmeric/20 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.35]"
-        style={{
-          backgroundImage: 'radial-gradient(#d8b99c 1px, transparent 1px)',
-          backgroundSize: '24px 24px',
-        }}
+        className="pointer-events-none absolute -bottom-36 -right-32 w-[28rem] h-[28rem] rounded-full bg-maroon/10 blur-3xl"
       />
 
-      <div className="relative z-10 w-full max-w-4xl bg-white/95 backdrop-blur-sm rounded-3xl shadow-[0_20px_60px_-15px_rgba(128,0,0,0.14)] border border-brand-100 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+      <div className="relative z-10 w-full max-w-4xl bg-white/90 backdrop-blur-2xl rounded-3xl shadow-apple-float ring-1 ring-black/[0.07] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
         {/* ── Left Brand Showcase Panel (Light Warm Cream/Saffron) ── */}
         <div className="hidden lg:flex lg:col-span-5 flex-col justify-center p-8 xl:p-10 bg-gradient-to-br from-[#FFF8F0] via-[#FFF1E0] to-[#FFE4C4] border-r border-brand-100 relative overflow-hidden">
           <div
@@ -352,14 +344,14 @@ export default function Login() {
 
           {/* Modern Segmented Pill Tabs */}
           {!confirmationResult && (
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-brand-50 border border-brand-100 rounded-xl mb-6">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-black/[0.05] rounded-2xl mb-6">
               <button
                 type="button"
                 onClick={() => { setLoginMethod('phone'); setError(''); }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-all ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-bold transition-all ${
                   loginMethod === 'phone'
-                    ? 'bg-white text-maroon shadow-sm ring-1 ring-brand-100'
-                    : 'text-gray-500 hover:text-maroon'
+                    ? 'bg-white text-[#1D1D1F] shadow-apple-sm'
+                    : 'text-gray-600 hover:text-[#1D1D1F]'
                 }`}
               >
                 <Smartphone size={16} />
@@ -368,10 +360,10 @@ export default function Login() {
               <button
                 type="button"
                 onClick={() => { setLoginMethod('email'); setError(''); }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-all ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-bold transition-all ${
                   loginMethod === 'email'
-                    ? 'bg-white text-maroon shadow-sm ring-1 ring-brand-100'
-                    : 'text-gray-500 hover:text-maroon'
+                    ? 'bg-white text-[#1D1D1F] shadow-apple-sm'
+                    : 'text-gray-600 hover:text-[#1D1D1F]'
                 }`}
               >
                 <Mail size={16} />

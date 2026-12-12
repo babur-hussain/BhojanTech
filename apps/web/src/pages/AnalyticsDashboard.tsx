@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import PageLoader from '../components/PageLoader';
+import { DashboardSkeleton } from '../components/UI/Skeletons';
 import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
+  AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import {
   TrendingUp, TrendingDown, ShoppingBag, Users,
@@ -30,10 +30,10 @@ function timeAgo(d: Date) {
 const RevenueTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-gray-900 text-white text-xs rounded-lg shadow-xl px-3 py-2">
-      <p className="font-bold mb-1">{label}</p>
+    <div className="bg-white/95 backdrop-blur-xl text-[#1D1D1F] text-[13px] rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] px-3.5 py-2.5 tabular-nums">
+      <p className="font-bold text-gray-500 text-xs mb-1">{label}</p>
       {payload.map((p: any) => (
-        <p key={p.dataKey} style={{ color: p.color }}>
+        <p key={p.dataKey} className="font-bold" style={{ color: p.color || '#7C1D1D' }}>
           {p.dataKey === 'revenue' ? inrFormat(p.value) : `${p.value} orders`}
         </p>
       ))}
@@ -145,7 +145,7 @@ export default function AnalyticsDashboard() {
         </div>
       );
     }
-    return <PageLoader />;
+    return <DashboardSkeleton />;
   }
 
   const shareWhatsApp = () => {
@@ -349,14 +349,27 @@ export default function AnalyticsDashboard() {
         <div className="lg:col-span-2 apple-card p-5">
           <h2 className="text-base font-bold tracking-tight text-[#1D1D1F] mb-4">7-Day Revenue Trend</h2>
           <ResponsiveContainer width="100%" height={220}>
-            <LineChart data={trend}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F3" />
+            <AreaChart data={trend}>
+              <defs>
+                <linearGradient id="revenueAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#7C1D1D" stopOpacity={0.22} />
+                  <stop offset="100%" stopColor="#7C1D1D" stopOpacity={0.0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F3" vertical={false} />
               <XAxis dataKey="date" tick={{ fontSize: 12, fontWeight: 500, fill: '#6E6E73' }} tickLine={false} axisLine={false} />
               <YAxis tickFormatter={v => shortInr(v)} tick={{ fontSize: 12, fontWeight: 500, fill: '#6E6E73' }} tickLine={false} axisLine={false} />
               <Tooltip content={<RevenueTooltip />} />
-              <Line type="monotone" dataKey="revenue" stroke="#7C1D1D" strokeWidth={2.5}
-                dot={{ r: 3.5, fill: '#7C1D1D', strokeWidth: 0 }} activeDot={{ r: 5.5 }} />
-            </LineChart>
+              <Area
+                type="monotone"
+                dataKey="revenue"
+                stroke="#7C1D1D"
+                strokeWidth={2.5}
+                fill="url(#revenueAreaGrad)"
+                dot={{ r: 3.5, fill: '#7C1D1D', strokeWidth: 0 }}
+                activeDot={{ r: 6, fill: '#7C1D1D', stroke: '#fff', strokeWidth: 2 }}
+              />
+            </AreaChart>
           </ResponsiveContainer>
         </div>
 

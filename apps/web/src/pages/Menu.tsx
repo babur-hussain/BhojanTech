@@ -67,137 +67,155 @@ export default function MenuManagement() {
     : items;
 
   return (
-    <div className="flex h-full gap-6">
+    <div className="flex flex-col lg:flex-row h-full gap-5">
       {/* Left Panel: Categories */}
-      <div className="w-1/4 bg-white rounded-lg shadow border border-gray-200 flex flex-col">
-        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-cream">
-          <h2 className="text-lg font-bold text-maroon">Categories</h2>
+      <div className="w-full lg:w-72 shrink-0 apple-card overflow-hidden flex flex-col">
+        <div className="px-4 py-3.5 border-b border-black/[0.06] flex justify-between items-center bg-[#FBFBFD]">
+          <h2 className="text-base font-bold tracking-tight text-[#1D1D1F]">Categories</h2>
           <button
             onClick={() => { setEditingCategory(null); setIsCategoryModalOpen(true); }}
             disabled={isAllBranches}
-            title={isAllBranches ? "Select a specific branch to add categories" : ""}
-            className={`p-1 rounded text-white ${isAllBranches ? 'bg-gray-400 cursor-not-allowed' : 'bg-saffron hover:bg-opacity-90'}`}
+            title={isAllBranches ? "Select a specific branch to add categories" : "Add Category"}
+            className={`w-8 h-8 rounded-full flex items-center justify-center text-white shadow-apple-sm transition ${isAllBranches ? 'bg-gray-400 cursor-not-allowed' : 'bg-maroon hover:bg-maroon/90'}`}
           >
-            <Plus size={20} />
+            <Plus size={18} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-2">
-          {categories.map(cat => (
-            <div
-              key={(cat as any)._id || cat.id}
-              className={`flex items-center justify-between p-3 mb-2 rounded cursor-pointer border-l-4 ${selectedCategoryId === ((cat as any)._id || cat.id) ? 'bg-orange-50 border-saffron' : 'bg-gray-50 border-transparent hover:bg-gray-100'
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+          <button
+            type="button"
+            onClick={() => setSelectedCategoryId(null)}
+            className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-bold transition-colors ${
+              selectedCategoryId === null
+                ? 'bg-maroon/[0.1] text-maroon'
+                : 'text-[#2C2C2E] hover:bg-black/[0.04]'
+            }`}
+          >
+            All Categories ({items.length})
+          </button>
+          {categories.map(cat => {
+            const catId = (cat as any)._id || cat.id;
+            const active = selectedCategoryId === catId;
+            return (
+              <div
+                key={catId}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
+                  active ? 'bg-maroon/[0.1] text-maroon' : 'hover:bg-black/[0.04]'
                 }`}
-              onClick={() => setSelectedCategoryId((cat as any)._id || cat.id)}
-            >
-              <div className="flex items-center">
-                <GripVertical size={16} className="text-gray-400 mr-2 cursor-grab" />
-                <span className="font-medium text-gray-800">{cat.name}</span>
+                onClick={() => setSelectedCategoryId(catId)}
+              >
+                <div className="flex items-center min-w-0">
+                  <GripVertical size={15} className="text-gray-400 mr-2 cursor-grab shrink-0" />
+                  <span className={`text-sm truncate ${active ? 'font-bold text-maroon' : 'font-semibold text-[#1D1D1F]'}`}>{cat.name}</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setEditingCategory(cat); setIsCategoryModalOpen(true); }}
+                    className="text-xs px-2.5 py-1 text-gray-600 bg-black/[0.04] hover:bg-black/[0.08] font-semibold rounded-full transition-colors"
+                  >
+                    Edit
+                  </button>
+                  <label className="relative inline-flex items-center cursor-pointer" onClick={e => e.stopPropagation()}>
+                    <input type="checkbox" className="sr-only peer" checked={cat.isAvailable} onChange={() => handleToggleCategory(catId, cat.isAvailable)} />
+                    <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                  </label>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={(e) => { e.stopPropagation(); setEditingCategory(cat); setIsCategoryModalOpen(true); }}
-                  className="text-xs px-2 py-1 text-saffron border border-saffron rounded hover:bg-orange-50 mr-2"
-                >
-                  Edit
-                </button>
-                <label className="relative inline-flex items-center cursor-pointer" onClick={e => e.stopPropagation()}>
-                  <input type="checkbox" className="sr-only peer" checked={cat.isAvailable} onChange={() => handleToggleCategory((cat as any)._id || cat.id, cat.isAvailable)} />
-                  <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-green-500"></div>
-                </label>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
       {/* Right Panel: Items */}
-      <div className="flex-1 bg-white rounded-lg shadow border border-gray-200 flex flex-col">
-        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-cream">
-          <h2 className="text-lg font-bold text-maroon">
+      <div className="flex-1 apple-card overflow-hidden flex flex-col">
+        <div className="px-5 py-3.5 border-b border-black/[0.06] flex flex-wrap gap-3 justify-between items-center bg-[#FBFBFD]">
+          <h2 className="text-lg font-bold tracking-tight text-[#1D1D1F]">
             {selectedCategoryId ? categories.find(c => ((c as any)._id || c.id) === selectedCategoryId)?.name : 'All Items'}
           </h2>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {!isAllBranches && (
               <button
                 onClick={() => setIsShareModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 font-medium hover:bg-indigo-100 transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-[13px] font-semibold hover:bg-indigo-100 transition-colors"
                 title="Share menu to other branches"
               >
-                <Share2 size={16} /> Share Menu
+                <Share2 size={15} /> Share Menu
               </button>
             )}
             <button
               onClick={() => setIsAIModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded border border-[#F47E3E] text-[#F47E3E] font-medium hover:bg-orange-50"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-orange-50 border border-orange-200/80 text-saffron text-[13px] font-semibold hover:bg-orange-100 transition-colors"
             >
-              <Sparkles size={16} /> AI Menu Suggestions
+              <Sparkles size={15} /> AI Suggestions
             </button>
             <button
               onClick={() => { setEditingItem(null); setIsItemModalOpen(true); }}
               disabled={isAllBranches}
               title={isAllBranches ? "Select a specific branch to add items" : ""}
-              className={`flex items-center gap-2 px-4 py-2 rounded text-white font-medium ${isAllBranches ? 'bg-gray-400 cursor-not-allowed' : 'bg-maroon hover:bg-opacity-90'}`}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-white text-[13px] font-bold shadow-apple-sm transition ${isAllBranches ? 'bg-gray-400 cursor-not-allowed' : 'bg-maroon hover:bg-maroon/90'}`}
             >
-              <Plus size={16} /> Add Item
+              <Plus size={15} /> Add Item
             </button>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto p-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredItems.map(item => (
-              <div key={(item as any)._id || item.id} className={`border rounded-lg p-4 flex flex-col ${!item.isAvailable ? 'opacity-60 bg-gray-50' : 'bg-white'}`}>
-                <div className="flex justify-between items-start mb-2">
-                  <div className="flex items-center gap-2">
-                    {/* Veg/Non-veg indicator */}
-                    <div className={`w-4 h-4 border-2 flex items-center justify-center ${item.isVeg ? 'border-green-600' : 'border-red-600'}`}>
-                      <div className={`w-2 h-2 rounded-full ${item.isVeg ? 'bg-green-600' : 'bg-red-600'}`}></div>
-                    </div>
-                    <h3 className="font-bold text-gray-900">{item.name}</h3>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" className="sr-only peer" checked={item.isAvailable} onChange={() => handleToggleItem((item as any)._id || item.id, item.isAvailable)} />
-                    <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-green-500"></div>
-                  </label>
-                </div>
-                {item.hindiName && <p className="text-sm text-gray-500 mb-2">{item.hindiName}</p>}
-
+              <div key={(item as any)._id || item.id} className={`rounded-2xl border border-black/[0.06] shadow-apple-sm hover:shadow-apple-card transition-all p-3.5 flex flex-col ${!item.isAvailable ? 'opacity-60 bg-black/[0.02]' : 'bg-white'}`}>
                 {item.imageUrls?.[0] || item.imageUrl ? (
-                  <img src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)} alt={item.name} className="w-full h-32 object-cover rounded mb-2" />
+                  <div className="relative mb-3 rounded-xl overflow-hidden ring-1 ring-black/[0.05] aspect-[16/10] bg-gray-50">
+                    <img src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)} alt={item.name} className="w-full h-full object-cover" />
+                    <div className={`absolute top-2 left-2 w-4 h-4 bg-white/95 rounded border-2 flex items-center justify-center shadow-sm ${item.isVeg ? 'border-emerald-600' : 'border-rose-600'}`}>
+                      <div className={`w-2 h-2 rounded-full ${item.isVeg ? 'bg-emerald-600' : 'bg-rose-600'}`}></div>
+                    </div>
+                  </div>
                 ) : (
-                  <div className="w-full h-32 bg-gray-100 rounded mb-2 flex items-center justify-center text-gray-400">
-                    <ImageIcon size={32} />
+                  <div className="relative w-full aspect-[16/10] bg-black/[0.03] border border-dashed border-black/[0.08] rounded-xl mb-3 flex items-center justify-center text-gray-300">
+                    <ImageIcon size={28} />
+                    <div className={`absolute top-2 left-2 w-4 h-4 bg-white rounded border-2 flex items-center justify-center ${item.isVeg ? 'border-emerald-600' : 'border-rose-600'}`}>
+                      <div className={`w-2 h-2 rounded-full ${item.isVeg ? 'bg-emerald-600' : 'bg-rose-600'}`}></div>
+                    </div>
                   </div>
                 )}
 
-                <div className="mt-auto">
-                  <div className="flex gap-1 mb-2">
-                    {item.zomatoItemId && <span className="bg-red-100 text-red-800 text-[10px] font-bold px-1.5 py-0.5 rounded tracking-widest">ZOMATO</span>}
-                    {item.swiggyItemId && <span className="bg-orange-100 text-orange-800 text-[10px] font-bold px-1.5 py-0.5 rounded tracking-widest">SWIGGY</span>}
-                    {item.ondcItemId && <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-1.5 py-0.5 rounded tracking-widest">ONDC</span>}
+                <div className="flex justify-between items-start gap-2 mb-1">
+                  <h3 className="font-bold text-[#1D1D1F] text-[15px] leading-snug">{item.name}</h3>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" className="sr-only peer" checked={item.isAvailable} onChange={() => handleToggleItem((item as any)._id || item.id, item.isAvailable)} />
+                    <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                  </label>
+                </div>
+                {item.hindiName && <p className="text-xs font-medium text-gray-500 mb-2">{item.hindiName}</p>}
+
+                <div className="mt-auto pt-2">
+                  <div className="flex gap-1.5 mb-2 flex-wrap">
+                    {item.zomatoItemId && <span className="bg-rose-50 text-rose-700 text-[10px] font-bold px-2 py-0.5 rounded-full tracking-wider">ZOMATO</span>}
+                    {item.swiggyItemId && <span className="bg-orange-50 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-full tracking-wider">SWIGGY</span>}
+                    {item.ondcItemId && <span className="bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-full tracking-wider">ONDC</span>}
                   </div>
-                  <div className="text-sm font-medium text-maroon mb-2">
+                  <div className="text-sm font-bold text-maroon mb-2.5 tabular-nums">
                     {item.variants.length === 1 ? (
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         {item.variants[0].specialPriceINR && (
                           <span className="text-xs text-gray-400 line-through">₹{item.variants[0].priceINR}</span>
                         )}
-                        <span>₹{item.variants[0].specialPriceINR || item.variants[0].priceINR}</span>
+                        <span className="text-base font-bold">₹{item.variants[0].specialPriceINR || item.variants[0].priceINR}</span>
                         {item.variants[0].name !== 'Regular' && (
-                          <span className="text-xs text-gray-500 font-normal">({item.variants[0].name})</span>
+                          <span className="text-xs text-gray-500 font-medium">({item.variants[0].name})</span>
                         )}
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
                         {item.variants.map((v, idx) => (
                           <span key={idx} className="text-xs">
-                            <span className="text-gray-500 font-normal">{v.name}:</span>{' '}
+                            <span className="text-gray-500 font-medium">{v.name}:</span>{' '}
                             {v.specialPriceINR ? (
                               <>
                                 <span className="text-gray-400 line-through mr-0.5">₹{v.priceINR}</span>
-                                <span className="text-maroon font-semibold">₹{v.specialPriceINR}</span>
+                                <span className="text-maroon font-bold">₹{v.specialPriceINR}</span>
                               </>
                             ) : (
-                              <span className="text-maroon font-semibold">₹{v.priceINR}</span>
+                              <span className="text-maroon font-bold">₹{v.priceINR}</span>
                             )}
                           </span>
                         ))}
@@ -206,9 +224,9 @@ export default function MenuManagement() {
                   </div>
                   <button
                     onClick={() => { setEditingItem(item); setIsItemModalOpen(true); }}
-                    className="w-full py-1 text-sm border border-maroon text-maroon rounded hover:bg-maroon hover:text-white transition-colors"
+                    className="w-full py-1.5 text-[13px] font-bold bg-black/[0.04] text-[#1D1D1F] hover:bg-maroon hover:text-white rounded-full transition-colors"
                   >
-                    Edit
+                    Edit Item
                   </button>
                 </div>
               </div>
