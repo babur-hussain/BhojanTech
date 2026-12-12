@@ -72,72 +72,90 @@ export default function Sidebar({
   const canOpenSettings =
     user && ([UserRole.SUPER_OWNER, UserRole.OWNER] as UserRole[]).includes(user.role);
 
+  const userInitials = (user?.name || 'User')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
   const sidebarContent = (isDrawer: boolean) => {
     const compact = !isDrawer && isCollapsed;
     return (
       <div
-        className={`flex flex-col bg-maroon h-full transition-all duration-200 select-none ${
+        className={`flex flex-col bg-[#FBFBFD]/90 backdrop-blur-2xl border-r border-black/[0.07] h-full transition-all duration-200 select-none ${
           compact ? 'w-[72px]' : 'w-64'
         }`}
       >
         {/* Top brand bar */}
-        <div className="flex items-center justify-between h-16 px-3.5 bg-black/15 shrink-0">
+        <div className="flex items-center justify-between h-16 px-3.5 border-b border-black/[0.05] shrink-0">
           {!compact && (
-            <span className="text-white font-black text-base tracking-wider truncate">
-              RESTAURANT OS
-            </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-maroon to-saffron text-white flex items-center justify-center font-bold text-xs shadow-apple-sm shrink-0">
+                R
+              </div>
+              <div className="min-w-0">
+                <p className="text-[15px] font-semibold tracking-tight text-[#1D1D1F] truncate leading-tight">
+                  Resto<span className="text-saffron">OS</span>
+                </p>
+                <p className="text-[10px] font-medium text-gray-400 truncate leading-tight">
+                  BhojanTech Cloud
+                </p>
+              </div>
+            </div>
           )}
           {isDrawer ? (
             <button
               type="button"
               onClick={onCloseMobile}
-              className="p-1.5 text-cream hover:text-white hover:bg-white/10 rounded-lg ml-auto"
+              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-black/[0.05] rounded-lg ml-auto transition-colors"
               aria-label="Close navigation menu"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setIsCollapsed((v) => !v)}
-              className={`p-1.5 text-cream hover:text-white hover:bg-white/10 rounded-lg ${
+              className={`p-1.5 text-gray-400 hover:text-gray-700 hover:bg-black/[0.05] rounded-lg transition-colors ${
                 compact ? 'mx-auto' : ''
               }`}
               title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
             >
-              {compact ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+              {compact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
           )}
         </div>
 
         {/* Quick Search Trigger */}
         {onOpenCommandPalette && (
-          <div className="px-2.5 pt-3 pb-1 shrink-0">
+          <div className="px-3 pt-3 pb-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 onCloseMobile?.();
                 onOpenCommandPalette();
               }}
-              title="Quick Navigation (Cmd+K / Ctrl+K)"
-              className={`w-full flex items-center gap-2 rounded-lg bg-black/20 hover:bg-black/30 text-cream/90 hover:text-white transition-colors px-2.5 py-2 text-xs font-medium ${
+              title="Spotlight Search (Cmd+K / Ctrl+K)"
+              className={`w-full flex items-center gap-2 rounded-xl bg-black/[0.04] hover:bg-black/[0.07] text-gray-500 hover:text-[#1D1D1F] border border-black/[0.04] transition-colors px-2.5 py-2 text-xs font-medium ${
                 compact ? 'justify-center' : 'justify-between'
               }`}
             >
               <span className="flex items-center gap-2">
-                <Search size={14} className="shrink-0" />
+                <Search size={14} className="shrink-0 text-gray-400" />
                 {!compact && <span>Quick Jump…</span>}
               </span>
               {!compact && (
-                <kbd className="text-[10px] font-mono bg-white/15 px-1.5 py-0.5 rounded">⌘K</kbd>
+                <kbd className="text-[10px] font-mono bg-white text-gray-400 px-1.5 py-0.5 rounded-md border border-black/[0.06] shadow-[0_1px_1px_rgba(0,0,0,0.04)]">
+                  ⌘K
+                </kbd>
               )}
             </button>
           </div>
         )}
 
         {/* Categorized Navigation */}
-        <div className="flex-1 overflow-y-auto px-2 py-2 space-y-3">
+        <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-3.5">
           {navCategories.map((category) => {
             const isSectionOpen = compact || openSections[category.id] !== false;
             return (
@@ -146,13 +164,13 @@ export default function Sidebar({
                   <button
                     type="button"
                     onClick={() => toggleSection(category.id)}
-                    className="w-full flex items-center justify-between px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-cream/65 hover:text-white transition-colors"
+                    className="w-full flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-400 hover:text-gray-600 transition-colors"
                   >
                     <span>{category.label}</span>
-                    {isSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    {isSectionOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   </button>
                 ) : (
-                  <div className="border-t border-white/10 my-1" />
+                  <div className="border-t border-black/[0.06] my-1.5" />
                 )}
 
                 {isSectionOpen && (
@@ -167,18 +185,24 @@ export default function Sidebar({
                         className={({ isActive }) =>
                           `group flex items-center ${
                             compact ? 'justify-center px-2 py-2.5' : 'px-2.5 py-2'
-                          } text-sm font-medium rounded-lg transition-colors ${
+                          } text-[13.5px] rounded-xl transition-all duration-150 ${
                             isActive
-                              ? 'bg-saffron text-white shadow-sm'
-                              : 'text-cream hover:bg-saffron/85 hover:text-white'
+                              ? 'bg-maroon/[0.09] text-maroon font-semibold'
+                              : 'text-[#3A3A3C] font-medium hover:bg-black/[0.04] hover:text-[#1D1D1F]'
                           }`
                         }
                       >
-                        <item.icon
-                          className={`${compact ? '' : 'mr-3'} flex-shrink-0 h-[18px] w-[18px]`}
-                          aria-hidden="true"
-                        />
-                        {!compact && <span className="truncate">{item.name}</span>}
+                        {({ isActive }) => (
+                          <>
+                            <item.icon
+                              className={`${compact ? '' : 'mr-2.5'} flex-shrink-0 h-[17px] w-[17px] transition-colors ${
+                                isActive ? 'text-maroon' : 'text-gray-400 group-hover:text-gray-600'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            {!compact && <span className="truncate">{item.name}</span>}
+                          </>
+                        )}
                       </NavLink>
                     ))}
                   </nav>
@@ -189,11 +213,20 @@ export default function Sidebar({
         </div>
 
         {/* User Footer */}
-        <div className="p-3 bg-black/15 shrink-0 border-t border-white/10">
+        <div className="p-3 bg-white/50 shrink-0 border-t border-black/[0.06]">
           {!compact && (
-            <div className="px-2 mb-3">
-              <p className="text-sm font-semibold text-white truncate">{user?.name || 'User'}</p>
-              <p className="text-[11px] font-medium text-cream/70 truncate">{user?.role}</p>
+            <div className="flex items-center gap-2.5 px-1.5 mb-2.5">
+              <div className="w-8 h-8 rounded-full bg-maroon/10 text-maroon flex items-center justify-center text-xs font-semibold shrink-0">
+                {userInitials}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#1D1D1F] truncate leading-tight">
+                  {user?.name || 'User'}
+                </p>
+                <p className="text-[11px] font-medium text-gray-400 truncate leading-tight">
+                  {String(user?.role || '').replace(/_/g, ' ')}
+                </p>
+              </div>
             </div>
           )}
 
@@ -205,12 +238,14 @@ export default function Sidebar({
               className={({ isActive }) =>
                 `flex w-full items-center ${
                   compact ? 'justify-center px-2 py-2.5' : 'px-2.5 py-2'
-                } mb-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  isActive ? 'bg-saffron text-white' : 'text-cream hover:bg-saffron hover:text-white'
+                } mb-1 text-[13.5px] rounded-xl transition-colors ${
+                  isActive
+                    ? 'bg-maroon/[0.09] text-maroon font-semibold'
+                    : 'text-[#3A3A3C] font-medium hover:bg-black/[0.04] hover:text-[#1D1D1F]'
                 }`
               }
             >
-              <Settings className={`${compact ? '' : 'mr-3'} h-[18px] w-[18px]`} />
+              <Settings className={`${compact ? '' : 'mr-2.5'} h-[17px] w-[17px] opacity-75`} />
               {!compact && <span>Global Settings</span>}
             </NavLink>
           )}
@@ -221,9 +256,9 @@ export default function Sidebar({
             title={compact ? 'Logout' : undefined}
             className={`flex w-full items-center ${
               compact ? 'justify-center px-2 py-2.5' : 'px-2.5 py-2'
-            } text-sm font-medium text-cream rounded-lg hover:bg-saffron hover:text-white transition-colors`}
+            } text-[13.5px] font-medium text-gray-500 rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-colors`}
           >
-            <LogOut className={`${compact ? '' : 'mr-3'} h-[18px] w-[18px]`} />
+            <LogOut className={`${compact ? '' : 'mr-2.5'} h-[17px] w-[17px] opacity-75`} />
             {!compact && <span>Logout</span>}
           </button>
         </div>

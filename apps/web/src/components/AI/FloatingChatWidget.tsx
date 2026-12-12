@@ -194,25 +194,26 @@ export default function FloatingChatWidget() {
         <>
             <button
                 onClick={() => setIsOpen(true)}
-                className={`fixed bottom-6 right-6 p-4 rounded-full shadow-2xl transition-transform hover:scale-110 z-50 focus:outline-none ${isOpen ? 'scale-0' : 'scale-100'} bg-[#F47E3E] text-white`}
+                aria-label="Open AI Assistant"
+                className={`fixed bottom-6 right-6 w-13 h-13 p-3.5 rounded-2xl shadow-apple-float transition-all duration-200 hover:scale-105 z-50 focus:outline-none ${isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100'} bg-gradient-to-br from-maroon to-saffron text-white`}
             >
-                <MessageSquare size={28} />
+                <MessageSquare size={22} />
             </button>
 
             {/* Chat Drawer Widget */}
-            <div className={`fixed bottom-6 right-6 w-[400px] h-[600px] bg-white rounded-2xl shadow-2xl flex flex-col z-50 transition-all duration-300 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'} overflow-hidden`}>
+            <div className={`fixed bottom-6 right-6 w-[390px] max-w-[calc(100vw-2rem)] h-[580px] max-h-[calc(100vh-5rem)] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] flex flex-col z-50 transition-all duration-300 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'} overflow-hidden`}>
 
                 {/* Header */}
-                <div className="bg-[#F47E3E] text-white p-4 flex justify-between items-center shadow-md z-30 relative">
+                <div className="bg-gradient-to-r from-maroon to-[#9E2A2B] text-white px-4 py-3.5 flex justify-between items-center z-30 relative">
                     <div className="flex items-center space-x-2">
-                        <button onClick={() => setShowSidebar(!showSidebar)} className="hover:bg-white/20 p-1 rounded transition-colors mr-1">
-                            <Menu size={20} />
+                        <button onClick={() => setShowSidebar(!showSidebar)} className="hover:bg-white/15 p-1.5 rounded-lg transition-colors mr-0.5">
+                            <Menu size={18} />
                         </button>
-                        <MessageSquare size={20} />
-                        <h3 className="font-semibold text-lg">AI Assistant</h3>
+                        <MessageSquare size={18} />
+                        <h3 className="font-semibold text-[15px] tracking-tight">AI Assistant</h3>
                     </div>
-                    <button onClick={() => setIsOpen(false)} className="hover:bg-white/20 p-1 rounded-full transition-colors">
-                        <X size={20} />
+                    <button onClick={() => setIsOpen(false)} className="hover:bg-white/15 p-1.5 rounded-full transition-colors">
+                        <X size={18} />
                     </button>
                 </div>
 

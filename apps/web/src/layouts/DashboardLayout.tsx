@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
@@ -23,6 +23,8 @@ export default function DashboardLayout() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
+  const soundRef = useRef<HTMLDivElement>(null);
 
   // Global Cmd+K / Ctrl+K quick navigation palette
   useEffect(() => {
@@ -30,11 +32,25 @@ export default function DashboardLayout() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setSoundPopoverOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // Close sound popover when clicking outside
+  useEffect(() => {
+    if (!soundPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (soundRef.current && !soundRef.current.contains(e.target as Node)) {
+        setSoundPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [soundPopoverOpen]);
 
   // Close mobile drawer on route change
   useEffect(() => {
@@ -42,7 +58,7 @@ export default function DashboardLayout() {
   }, [location.pathname]);
 
   if (loading) {
-    return <div className="min-h-screen bg-cream flex items-center justify-center">Loading...</div>;
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -56,7 +72,7 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className="flex h-screen bg-cream overflow-hidden">
+    <div className="flex h-screen bg-[#F5F5F7] overflow-hidden">
       <Sidebar
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -64,35 +80,37 @@ export default function DashboardLayout() {
       />
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <header className="h-16 bg-white border-b border-gray-200 shadow-sm flex items-center justify-between px-4 md:px-6 z-10 shrink-0 gap-3">
+        <header className="h-16 bg-white/80 backdrop-blur-xl border-b border-black/[0.06] flex items-center justify-between px-4 md:px-6 z-20 shrink-0 gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+              className="lg:hidden p-2 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-black/[0.05] transition-colors"
               aria-label="Open navigation menu"
             >
-              <MenuIcon size={22} />
+              <MenuIcon size={20} />
             </button>
-            <div className="text-xl font-black tracking-tight text-gray-900 truncate">
-              <span className="text-saffron">Resto</span>OS
+            <div className="lg:hidden text-[17px] font-semibold tracking-tight text-[#1D1D1F] truncate">
+              Resto<span className="text-saffron">OS</span>
             </div>
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 ml-2 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs text-gray-500 transition-colors"
-              title="Quick jump to any page (Ctrl+K / Cmd+K)"
+              className="hidden sm:inline-flex items-center justify-between gap-6 w-52 lg:w-64 px-3 py-1.5 rounded-full border border-black/[0.06] bg-black/[0.035] hover:bg-black/[0.06] text-[13px] text-gray-500 transition-colors"
+              title="Spotlight Search (Ctrl+K / Cmd+K)"
             >
-              <Search size={13} />
-              <span>Quick Jump</span>
-              <kbd className="font-mono text-[10px] bg-white px-1.5 py-0.5 rounded border border-gray-200">
+              <span className="flex items-center gap-2 truncate">
+                <Search size={14} className="text-gray-400 shrink-0" />
+                <span className="truncate">Search pages…</span>
+              </span>
+              <kbd className="font-mono text-[10px] text-gray-400 bg-white px-1.5 py-0.5 rounded-md border border-black/[0.06] shrink-0">
                 ⌘K
               </kbd>
             </button>
           </div>
 
-          <div className="flex items-center gap-3 md:gap-5 shrink-0">
-            {/* Printer / QZ Tray Status Pill */}
+          <div className="flex items-center gap-2.5 md:gap-3 shrink-0">
+            {/* Printer / QZ Tray Status Capsule */}
             <button
               type="button"
               onClick={() => navigate('/settings')}
@@ -101,52 +119,87 @@ export default function DashboardLayout() {
                   ? 'QZ Tray connected (Silent ESC/POS printing active)'
                   : 'QZ Tray offline — browser print fallback active. Click to configure in Settings.'
               }
-              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                 qzConnected
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                  ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
+                  : 'bg-black/[0.04] text-gray-600 border-black/[0.06] hover:bg-black/[0.07]'
               }`}
             >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  qzConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
               <Printer size={13} />
               <span>{qzConnected ? 'QZ Ready' : 'Browser Print'}</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            {/* Control Center Sound Popover Pill */}
+            <div className="relative" ref={soundRef}>
               <button
                 type="button"
-                onClick={() => setGlobalMuted(!globalMuted)}
-                className="text-gray-400 hover:text-gray-600 transition-colors"
-                title={globalMuted ? 'Unmute Notifications' : 'Mute Notifications'}
+                onClick={() => setSoundPopoverOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                  globalMuted
+                    ? 'bg-rose-50 text-rose-600 border-rose-200/70'
+                    : 'bg-black/[0.04] hover:bg-black/[0.07] text-gray-700 border-black/[0.05]'
+                }`}
+                title="Sound & Alerts"
+                aria-label="Open sound controls"
               >
-                {globalMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+                {globalMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                <span className="hidden sm:inline tabular-nums text-[12px]">
+                  {globalMuted ? 'Muted' : `${Math.round(globalVolume * 100)}%`}
+                </span>
               </button>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={globalMuted ? 0 : globalVolume}
-                onChange={(e) => {
-                  setGlobalVolume(+e.target.value);
-                  setGlobalMuted(false);
-                }}
-                className="hidden sm:block w-16 md:w-20 accent-amber-500 cursor-pointer border-0"
-                title="Notification Volume"
-              />
-              <button
-                type="button"
-                onClick={() => !globalMuted && playNewOrderAlert(globalVolume)}
-                className="hidden sm:inline-block text-[10px] text-gray-500 hover:text-gray-700 uppercase font-bold"
-                title="Test Sound"
-              >
-                Test
-              </button>
+
+              {soundPopoverOpen && (
+                <div className="absolute right-0 mt-2 w-60 bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] p-3.5 z-50 animate-fadeIn">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <span className="text-xs font-semibold text-[#1D1D1F]">Order Alert Sound</span>
+                    <span className="text-[11px] font-medium text-gray-400 tabular-nums">
+                      {globalMuted ? 'Muted' : `${Math.round(globalVolume * 100)}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={globalMuted ? 0 : globalVolume}
+                    onChange={(e) => {
+                      setGlobalVolume(+e.target.value);
+                      setGlobalMuted(false);
+                    }}
+                    className="apple-slider w-full mb-3 border-0"
+                    title="Notification Volume"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGlobalMuted(!globalMuted)}
+                      className="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-medium bg-black/[0.04] hover:bg-black/[0.08] text-gray-700 transition-colors"
+                    >
+                      {globalMuted ? 'Unmute' : 'Mute'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => !globalMuted && playNewOrderAlert(globalVolume)}
+                      disabled={globalMuted}
+                      className="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold bg-maroon text-white hover:bg-maroon/90 disabled:opacity-40 transition-colors"
+                    >
+                      Test Chime
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+
             <BranchSelector />
           </div>
         </header>
 
-        <main className="flex-1 overflow-x-hidden overflow-y-auto bg-cream p-4 md:p-6">
+        <main className="flex-1 overflow-x-hidden overflow-y-auto bg-[#F5F5F7] p-4 md:p-6">
           <GlobalSoundPlayer />
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoader />}>

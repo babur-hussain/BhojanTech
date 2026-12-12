@@ -198,34 +198,58 @@ export default function Tables() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
           {tables.map(table => (
             <div
               key={table.id}
               onClick={() => handleTableClick(table)}
-              className={`cursor-pointer rounded-lg shadow-md p-4 flex flex-col items-center justify-center aspect-square transition-transform hover:scale-105 relative group ${table.status === 'AVAILABLE' ? 'bg-white border-2 border-green-500' :
-                  table.status === 'OCCUPIED' ? 'bg-red-50 border-2 border-red-500' :
-                    'bg-yellow-50 border-2 border-yellow-500'
-                }`}
+              className={`cursor-pointer rounded-2xl p-4 flex flex-col items-center justify-center aspect-square transition-all duration-150 hover:-translate-y-0.5 hover:shadow-apple-card relative group border ${
+                table.status === 'AVAILABLE'
+                  ? 'bg-white border-emerald-500/30 shadow-apple-sm'
+                  : table.status === 'OCCUPIED'
+                  ? 'bg-rose-50/60 border-rose-400/40 shadow-apple-sm'
+                  : 'bg-amber-50/60 border-amber-400/40 shadow-apple-sm'
+              }`}
             >
+              <span
+                className={`w-2 h-2 rounded-full absolute top-3 left-3 ${
+                  table.status === 'AVAILABLE'
+                    ? 'bg-emerald-500'
+                    : table.status === 'OCCUPIED'
+                    ? 'bg-rose-500 animate-pulse'
+                    : 'bg-amber-500'
+                }`}
+              />
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setEditingTable(table); }}
-                className="absolute top-2 right-2 p-1.5 text-gray-500 hover:text-gray-800 bg-white/90 rounded-full opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus:opacity-100 transition-opacity z-10 shadow-sm"
+                className="absolute top-2 right-2 p-1.5 text-gray-400 hover:text-[#1D1D1F] bg-white/90 rounded-full opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus:opacity-100 transition-opacity z-10 shadow-apple-sm border border-black/[0.06]"
                 aria-label={`Settings for Table ${table.number}`}
               >
-                <Settings size={18} />
+                <Settings size={15} />
               </button>
-              <span className="text-3xl font-bold text-gray-800 mb-2">{table.number}</span>
-              <span className="text-xs text-gray-500 mb-2">{table.capacity} Seats</span>
+              <span className="text-[28px] font-semibold tracking-tight text-[#1D1D1F] tabular-nums mb-1">
+                {table.number}
+              </span>
+              <span className="text-xs text-gray-400 font-medium mb-2 tabular-nums">
+                {table.capacity} Seats
+              </span>
               {table.status === 'OCCUPIED' && table.seatedAt && (
-                <div className="mt-auto flex items-center text-red-700 bg-red-100 px-2 py-1 rounded text-xs font-medium">
-                  <Clock size={12} className="mr-1" />
+                <div className="mt-auto flex items-center text-rose-700 bg-rose-100/80 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums">
+                  <Clock size={11} className="mr-1" />
                   {formatTurnTime(table.seatedAt)}
                 </div>
               )}
-              {table.status === 'RESERVED' && <div className="mt-auto text-yellow-700 text-xs font-medium">Reserved</div>}
-              {table.status === 'AVAILABLE' && <div className="mt-auto text-green-700 text-xs font-medium">Open</div>}
+              {table.status === 'RESERVED' && (
+                <div className="mt-auto text-amber-700 bg-amber-100/80 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">
+                  Reserved
+                </div>
+              )}
+              {table.status === 'AVAILABLE' && (
+                <div className="mt-auto text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">
+                  Available
+                </div>
+              )}
             </div>
           ))}
         </div>

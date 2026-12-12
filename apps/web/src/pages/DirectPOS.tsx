@@ -651,8 +651,8 @@ export default function DirectPOS() {
   return (
     <div className="flex flex-col lg:flex-row gap-4 min-h-[calc(100vh-80px)] -m-2 md:-m-4 p-2 md:p-4">
       {/* ── Left: Menu + Retail ── */}
-      <div className="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden min-h-[55vh] lg:min-h-0">
-        <div className="p-4 border-b border-gray-100 space-y-3 bg-gray-50">
+      <div className="flex-1 flex flex-col bg-white rounded-2xl shadow-apple-card border border-black/[0.06] overflow-hidden min-h-[55vh] lg:min-h-0">
+        <div className="p-4 border-b border-black/[0.06] space-y-3 bg-[#FBFBFD]">
           {/* Customer */}
           <div className="flex gap-2 relative" ref={suggRef}>
             <input
@@ -664,8 +664,8 @@ export default function DirectPOS() {
                 updateActiveTab({ customerPhone: e.target.value.replace(/\D/g, '') });
                 setCustomer(null);
               }}
-              className={`flex-1 bg-white border rounded-lg px-3 py-2 text-sm font-medium text-gray-800 placeholder-gray-400 focus:ring-2 focus:ring-maroon focus:border-transparent outline-none shadow-sm ${
-                customer ? 'border-green-400 bg-green-50' : 'border-gray-300'
+              className={`flex-1 bg-white border rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm tabular-nums ${
+                customer ? 'border-emerald-400 bg-emerald-50/50' : 'border-black/[0.08]'
               }`}
             />
             <input
@@ -676,7 +676,7 @@ export default function DirectPOS() {
                 const capitalized = e.target.value.replace(/\b\w/g, (c) => c.toUpperCase());
                 updateActiveTab({ customerName: capitalized });
               }}
-              className="w-1/3 bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium text-gray-800 placeholder-gray-400 focus:ring-2 focus:ring-maroon focus:border-transparent outline-none shadow-sm capitalize"
+              className="w-1/3 bg-white border border-black/[0.08] rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm capitalize"
             />
             <input
               type="text"
@@ -691,7 +691,7 @@ export default function DirectPOS() {
                 if (digits.length > 4) formatted += '/' + digits.substring(4, 8);
                 updateActiveTab({ customerDob: formatted });
               }}
-              className="hidden sm:block w-1/4 bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium text-gray-800 placeholder-gray-400 focus:ring-2 focus:ring-maroon focus:border-transparent outline-none shadow-sm"
+              className="hidden sm:block w-1/4 bg-white border border-black/[0.08] rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm tabular-nums"
             />
 
             {showSugg && suggestions.length > 0 && !customer && (
@@ -751,12 +751,14 @@ export default function DirectPOS() {
             </div>
 
             {/* Grid vs Speed List View Toggle */}
-            <div className="flex items-center bg-white border border-gray-200 rounded-lg p-0.5 shadow-sm">
+            <div className="flex items-center bg-black/[0.05] rounded-xl p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-md text-xs font-semibold flex items-center gap-1 ${
-                  viewMode === 'grid' ? 'bg-maroon text-white' : 'text-gray-500 hover:text-gray-800'
+                className={`p-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all ${
+                  viewMode === 'grid'
+                    ? 'bg-white text-[#1D1D1F] shadow-apple-sm'
+                    : 'text-gray-500 hover:text-[#1D1D1F]'
                 }`}
                 title="Grid cards"
               >
@@ -765,8 +767,10 @@ export default function DirectPOS() {
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className={`p-1.5 rounded-md text-xs font-semibold flex items-center gap-1 ${
-                  viewMode === 'list' ? 'bg-maroon text-white' : 'text-gray-500 hover:text-gray-800'
+                className={`p-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all ${
+                  viewMode === 'list'
+                    ? 'bg-white text-[#1D1D1F] shadow-apple-sm'
+                    : 'text-gray-500 hover:text-[#1D1D1F]'
                 }`}
                 title="Compact Speed List (image-free)"
               >
@@ -1008,8 +1012,10 @@ export default function DirectPOS() {
                           addMenuToCart(item, 0);
                         }
                       }}
-                      className={`bg-white border rounded-xl p-3 cursor-pointer hover:border-saffron hover:shadow-md transition-all flex flex-col ${
-                        isHighlighted ? 'border-maroon ring-2 ring-saffron/40' : 'border-gray-100'
+                      className={`bg-white border rounded-2xl p-3 cursor-pointer hover:shadow-apple-card hover:-translate-y-0.5 transition-all flex flex-col ${
+                        isHighlighted
+                          ? 'border-maroon ring-2 ring-maroon/20 shadow-apple-card'
+                          : 'border-black/[0.06] shadow-apple-sm'
                       }`}
                     >
                       {item.imageUrls?.[0] || item.imageUrl ? (
@@ -1170,16 +1176,16 @@ export default function DirectPOS() {
             <div
               key={tab.id}
               onClick={() => setActiveTabId(tab.id)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer whitespace-nowrap transition-colors ${
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border cursor-pointer whitespace-nowrap transition-all ${
                 activeTab.id === tab.id
-                  ? 'bg-maroon text-white border-maroon shadow-sm'
-                  : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                  ? 'bg-maroon text-white border-maroon shadow-apple-sm'
+                  : 'bg-white text-gray-700 border-black/[0.07] hover:bg-gray-50'
               }`}
             >
-              <span className="text-sm font-bold">Order {idx + 1}</span>
+              <span className="text-[13px] font-semibold">Order {idx + 1}</span>
               {tab.cart.length > 0 && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold tabular-nums ${
                     activeTab.id === tab.id ? 'bg-white text-maroon' : 'bg-maroon text-white'
                   }`}
                 >
@@ -1200,7 +1206,7 @@ export default function DirectPOS() {
                     if (activeTab.id === tab.id) setActiveTabId(newTabs[newTabs.length - 1].id);
                   }
                 }}
-                className="p-0.5 rounded-full hover:bg-black/10 transition-colors ml-1"
+                className="p-0.5 rounded-full hover:bg-black/10 transition-colors ml-0.5"
               >
                 <X size={12} />
               </button>
@@ -1213,25 +1219,27 @@ export default function DirectPOS() {
               setTabs((prev) => [...prev, newTab]);
               setActiveTabId(newTab.id);
             }}
-            className="flex items-center justify-center p-1.5 bg-white border border-dashed border-gray-300 rounded-lg text-gray-500 hover:text-gray-800 hover:border-gray-400 transition ml-1"
+            className="flex items-center justify-center p-1.5 bg-white border border-dashed border-black/15 rounded-full text-gray-500 hover:text-[#1D1D1F] hover:border-black/30 transition ml-1"
             title="New Invoice Tab (F4)"
           >
-            <Plus size={16} />
+            <Plus size={15} />
           </button>
         </div>
 
-        <div className="w-full bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col overflow-hidden flex-1 min-h-0">
-          <div className="bg-maroon text-white px-4 py-3 flex items-center justify-between shrink-0">
-            <h2 className="font-bold flex items-center gap-2 text-sm">
-              <ShoppingCart size={17} /> Current Order
+        <div className="w-full bg-white rounded-2xl shadow-apple-card border border-black/[0.06] flex flex-col overflow-hidden flex-1 min-h-0">
+          <div className="bg-gradient-to-r from-maroon to-[#9E2A2B] text-white px-4 py-3 flex items-center justify-between shrink-0">
+            <h2 className="font-semibold flex items-center gap-2 text-sm tracking-tight">
+              <ShoppingCart size={16} /> Current Order
             </h2>
             <div className="flex items-center gap-2">
-              <span className="bg-white/20 px-2 py-0.5 rounded text-xs">{totalItems} items</span>
+              <span className="bg-white/20 px-2.5 py-0.5 rounded-full text-xs font-medium tabular-nums">
+                {totalItems} items
+              </span>
               {cart.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setCart([])}
-                  className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded text-xs transition"
+                  className="bg-white/10 hover:bg-white/20 px-2.5 py-0.5 rounded-full text-xs transition"
                 >
                   Clear
                 </button>
@@ -1378,23 +1386,23 @@ export default function DirectPOS() {
             <div className="pt-2 border-t border-gray-200 space-y-1 text-xs">
               <div className="flex justify-between text-gray-600">
                 <span>Sub-total (incl. ₹{inclusiveGst.toFixed(2)} GST)</span>
-                <span>₹{subtotal.toFixed(2)}</span>
+                <span className="tabular-nums">₹{subtotal.toFixed(2)}</span>
               </div>
               {discountFlat > 0 && (
-                <div className="flex justify-between text-emerald-700 font-semibold">
+                <div className="flex justify-between text-emerald-700 font-semibold tabular-nums">
                   <span>Discount</span>
                   <span>−₹{discountFlat.toFixed(2)}</span>
                 </div>
               )}
               {roundOff !== 0 && (
-                <div className="flex justify-between text-gray-400">
+                <div className="flex justify-between text-gray-400 tabular-nums">
                   <span>Round-off</span>
                   <span>
                     {roundOff >= 0 ? '+' : ''}₹{roundOff.toFixed(2)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-base font-black text-maroon pt-1">
+              <div className="flex justify-between text-base font-semibold tracking-tight text-maroon pt-1 tabular-nums">
                 <span>Payable Total</span>
                 <span>₹{payableTotal}</span>
               </div>
@@ -1524,14 +1532,14 @@ export default function DirectPOS() {
               type="button"
               onClick={handleProceed}
               disabled={cart.length === 0 || paying || splitInvalid}
-              className="w-full py-3.5 bg-maroon hover:bg-opacity-90 text-white font-black text-base rounded-xl shadow disabled:opacity-50 flex items-center justify-center gap-2 transition-transform active:scale-95"
+              className="w-full py-3.5 bg-maroon hover:bg-maroon/90 text-white font-semibold text-[15px] tracking-tight rounded-xl shadow-apple-sm disabled:opacity-50 flex items-center justify-center gap-2 transition-all active:scale-[0.98] tabular-nums"
             >
-              {paying ? <Loader2 size={20} className="animate-spin" /> : null}
+              {paying ? <Loader2 size={18} className="animate-spin" /> : null}
               {paying
                 ? 'Processing...'
                 : editInvoiceId
-                  ? `UPDATE INVOICE · ₹${payableTotal}`
-                  : `CREATE INVOICE · ₹${payableTotal}`}
+                  ? `Update Invoice · ₹${payableTotal}`
+                  : `Create Invoice · ₹${payableTotal}`}
             </button>
           </div>
         </div>
@@ -1549,8 +1557,8 @@ export default function DirectPOS() {
       )}
 
       {itemForVariant && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-lg w-full max-w-md p-5">
+        <div className="fixed inset-0 bg-black/25 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] w-full max-w-md p-5 animate-fadeIn">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-bold text-gray-800">Choose Variant</h3>
               <button

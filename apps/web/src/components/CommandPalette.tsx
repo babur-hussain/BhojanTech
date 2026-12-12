@@ -67,14 +67,14 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[9990] bg-black/50 backdrop-blur-[1px] flex items-start justify-center pt-[12vh] px-4"
+      className="fixed inset-0 z-[9990] bg-black/25 backdrop-blur-sm flex items-start justify-center pt-[13vh] px-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden"
+        className="w-full max-w-lg bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] overflow-hidden animate-fadeIn"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-gray-100">
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-black/[0.06]">
           <Search size={18} className="text-gray-400 shrink-0" />
           <input
             ref={inputRef}
@@ -96,22 +96,22 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 handleSelect(filtered[activeIndex].to);
               }
             }}
-            placeholder="Jump to page… (POS, KDS, Tables, GST, Staff)"
-            className="flex-1 text-sm text-gray-900 placeholder-gray-400 border-0 outline-none focus:ring-0 bg-transparent"
+            placeholder="Spotlight Search — pages, POS, KDS, tables, GST…"
+            className="flex-1 text-[15px] text-[#1D1D1F] placeholder-gray-400 border-0 outline-none focus:ring-0 bg-transparent"
           />
           <button
             type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 p-1 rounded"
+            className="text-gray-400 hover:text-gray-700 p-1 rounded-lg hover:bg-black/[0.05] transition-colors"
             aria-label="Close quick navigation"
           >
             <X size={16} />
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto divide-y divide-gray-50 p-1.5">
+        <div className="max-h-80 overflow-y-auto p-2 space-y-0.5">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-sm text-gray-400">
+            <div className="py-12 text-center text-sm text-gray-400">
               No matching pages for “{query}”
             </div>
           ) : (
@@ -124,27 +124,42 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => handleSelect(entry.to)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left transition-colors ${
-                    isSelected ? 'bg-maroon text-white' : 'text-gray-800 hover:bg-gray-50'
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors ${
+                    isSelected
+                      ? 'bg-maroon/[0.09] text-maroon'
+                      : 'text-[#1D1D1F] hover:bg-black/[0.04]'
                   }`}
                 >
-                  <Icon size={17} className={isSelected ? 'text-saffron' : 'text-gray-400'} />
+                  <span
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      isSelected
+                        ? 'bg-maroon text-white shadow-apple-sm'
+                        : 'bg-black/[0.04] text-gray-500'
+                    }`}
+                  >
+                    <Icon size={16} />
+                  </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold truncate">{entry.name}</p>
-                    <p className={`text-[11px] truncate ${isSelected ? 'text-white/75' : 'text-gray-400'}`}>
+                    <p className={`text-[11px] truncate ${isSelected ? 'text-maroon/70' : 'text-gray-400'}`}>
                       {entry.category} · {entry.to}
                     </p>
                   </div>
-                  <ArrowRight size={14} className={isSelected ? 'text-white' : 'text-gray-300'} />
+                  <ArrowRight
+                    size={14}
+                    className={isSelected ? 'text-maroon' : 'text-gray-300 opacity-0 group-hover:opacity-100'}
+                  />
                 </button>
               );
             })
           )}
         </div>
 
-        <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400">
-          <span>↑↓ Navigate · Enter Open · Esc Close</span>
-          <span className="font-mono">Ctrl / Cmd + K</span>
+        <div className="px-4 py-2.5 bg-black/[0.025] border-t border-black/[0.05] flex items-center justify-between text-[11px] text-gray-400">
+          <span>↑↓ Navigate · ↵ Open · Esc Close</span>
+          <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-black/[0.06] text-gray-500">
+            ⌘K
+          </span>
         </div>
       </div>
     </div>

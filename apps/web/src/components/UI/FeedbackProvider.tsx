@@ -98,14 +98,14 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto flex items-start gap-2.5 p-3.5 rounded-xl border shadow-lg text-sm transition-all ${meta.classes}`}
+              className={`pointer-events-auto flex items-start gap-2.5 p-3.5 rounded-2xl border bg-white/95 backdrop-blur-xl shadow-apple-float text-sm transition-all animate-fadeIn ${meta.classes}`}
             >
               {meta.icon}
               <p className="flex-1 font-medium leading-snug whitespace-pre-line">{t.message}</p>
               <button
                 type="button"
                 onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
-                className="text-gray-400 hover:text-gray-600 p-0.5 rounded"
+                className="text-gray-400 hover:text-gray-700 p-0.5 rounded-lg hover:bg-black/[0.05]"
                 aria-label="Dismiss notification"
               >
                 <X size={15} />
@@ -118,14 +118,14 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
       {/* Confirm Dialog */}
       {activeConfirm && (
         <div
-          className="fixed inset-0 z-[9998] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9998] bg-black/25 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => closeConfirm(false)}
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl border border-gray-100 max-w-md w-full p-6 space-y-4"
+            className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] max-w-md w-full p-6 space-y-4 animate-fadeIn"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-lg font-bold text-gray-900">
+            <h3 className="text-[17px] font-semibold tracking-tight text-[#1D1D1F]">
               {activeConfirm.title || 'Please Confirm'}
             </h3>
             <p className="text-sm text-gray-600 whitespace-pre-line leading-relaxed">
@@ -135,7 +135,7 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
               <button
                 type="button"
                 onClick={() => closeConfirm(false)}
-                className="px-4 py-2 rounded-lg border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                className="px-4 py-2 rounded-full border border-black/[0.08] bg-black/[0.03] text-sm font-medium text-[#1D1D1F] hover:bg-black/[0.06] transition-colors"
               >
                 {activeConfirm.cancelText || 'Cancel'}
               </button>
@@ -143,10 +143,10 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
                 type="button"
                 autoFocus
                 onClick={() => closeConfirm(true)}
-                className={`px-4 py-2 rounded-lg text-sm font-bold text-white shadow-sm ${
+                className={`px-4 py-2 rounded-full text-sm font-semibold text-white shadow-apple-sm transition-colors ${
                   activeConfirm.destructive
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-maroon hover:bg-opacity-90'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-maroon hover:bg-maroon/90'
                 }`}
               >
                 {activeConfirm.confirmText || 'Confirm'}
@@ -159,18 +159,18 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
       {/* Prompt Dialog */}
       {activePrompt && (
         <div
-          className="fixed inset-0 z-[9998] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9998] bg-black/25 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => closePrompt(null)}
         >
           <form
-            className="bg-white rounded-2xl shadow-2xl border border-gray-100 max-w-md w-full p-6 space-y-4"
+            className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] max-w-md w-full p-6 space-y-4 animate-fadeIn"
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               closePrompt(promptInput.trim() || null);
             }}
           >
-            <h3 className="text-lg font-bold text-gray-900">
+            <h3 className="text-[17px] font-semibold tracking-tight text-[#1D1D1F]">
               {activePrompt.title || 'Enter Details'}
             </h3>
             <p className="text-sm text-gray-600">{activePrompt.message}</p>
@@ -180,19 +180,19 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
               value={promptInput}
               onChange={(e) => setPromptInput(e.target.value)}
               placeholder={activePrompt.placeholder || ''}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-maroon"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-black/[0.1] bg-black/[0.02] text-sm text-[#1D1D1F] focus:outline-none focus:ring-2 focus:ring-maroon/30 focus:bg-white"
             />
             <div className="flex justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => closePrompt(null)}
-                className="px-4 py-2 rounded-lg border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                className="px-4 py-2 rounded-full border border-black/[0.08] bg-black/[0.03] text-sm font-medium text-[#1D1D1F] hover:bg-black/[0.06] transition-colors"
               >
                 {activePrompt.cancelText || 'Cancel'}
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-maroon hover:bg-opacity-90 shadow-sm"
+                className="px-4 py-2 rounded-full text-sm font-semibold text-white bg-maroon hover:bg-maroon/90 shadow-apple-sm transition-colors"
               >
                 {activePrompt.confirmText || 'Submit'}
               </button>
