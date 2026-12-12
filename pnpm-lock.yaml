@@ -113,7 +113,7 @@ importers:
         version: 4.2.1
       openai:
         specifier: ^6.34.0
-        version: 6.34.0(zod@4.3.6)
+        version: 6.34.0(ws@8.20.0)(zod@4.3.6)
       pdfkit:
         specifier: ^0.18.0
         version: 0.18.0
@@ -123,9 +123,6 @@ importers:
       razorpay:
         specifier: ^2.9.6
         version: 2.9.6
-      recharts:
-        specifier: ^3.8.1
-        version: 3.8.1(react-dom@19.2.5)(react-is@19.2.5)(react@18.2.0)(redux@5.0.1)
       sharp:
         specifier: ^0.34.5
         version: 0.34.5
@@ -213,16 +210,16 @@ importers:
         version: 19.2.5(react@19.2.5)
       react-router-dom:
         specifier: ^7.14.1
-        version: 7.14.1(react-dom@19.2.5)(react@19.2.5)
+        version: 7.14.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       socket.io-client:
         specifier: ^4.8.3
         version: 4.8.3
       vite-plugin-pwa:
         specifier: ^1.2.0
-        version: 1.2.0(vite@8.0.9)(workbox-build@7.4.0)(workbox-window@7.4.0)
+        version: 1.2.0(vite@8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3))(workbox-build@7.4.0(@types/babel__core@7.20.5))(workbox-window@7.4.0)
       zustand:
         specifier: ^4.5.4
-        version: 4.5.7(@types/react@18.2.79)(react@19.2.5)
+        version: 4.5.7(@types/react@18.2.79)(immer@11.1.4)(react@19.2.5)
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.4
@@ -238,19 +235,19 @@ importers:
         version: 18.2.25
       '@vitejs/plugin-react':
         specifier: ^6.0.1
-        version: 6.0.1(vite@8.0.9)
+        version: 6.0.1(vite@8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3))
       autoprefixer:
         specifier: ^10.4.19
         version: 10.5.0(postcss@8.5.10)
       eslint:
         specifier: ^9.39.4
-        version: 9.39.4
+        version: 9.39.4(jiti@1.21.7)
       eslint-plugin-react-hooks:
         specifier: ^7.1.1
-        version: 7.1.1(eslint@9.39.4)
+        version: 7.1.1(eslint@9.39.4(jiti@1.21.7))
       eslint-plugin-react-refresh:
         specifier: ^0.5.2
-        version: 0.5.2(eslint@9.39.4)
+        version: 0.5.2(eslint@9.39.4(jiti@1.21.7))
       globals:
         specifier: ^17.5.0
         version: 17.5.0
@@ -259,31 +256,31 @@ importers:
         version: 8.5.10
       tailwindcss:
         specifier: ^3.4.3
-        version: 3.4.19
+        version: 3.4.19(yaml@2.8.3)
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
       typescript-eslint:
         specifier: ^8.58.2
-        version: 8.59.0(eslint@9.39.4)(typescript@6.0.3)
+        version: 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
       vite:
         specifier: ^8.0.9
-        version: 8.0.9(@types/node@24.12.2)
+        version: 8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3)
 
   apps/mobile:
     dependencies:
       '@react-navigation/bottom-tabs':
         specifier: ^7.15.9
-        version: 7.15.9(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native-screens@4.24.0)(react-native@0.73.6)(react@18.2.0)
+        version: 7.15.9(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-navigation/native':
         specifier: ^7.2.2
-        version: 7.2.2(react-native@0.73.6)(react@18.2.0)
+        version: 7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-navigation/native-stack':
         specifier: ^7.14.11
-        version: 7.14.11(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native-screens@4.24.0)(react-native@0.73.6)(react@18.2.0)
+        version: 7.14.11(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       expo:
         specifier: ~50.0.14
-        version: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2)(react-native@0.73.6)(react@18.2.0)
+        version: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       expo-status-bar:
         specifier: ~1.11.1
         version: 1.11.1
@@ -295,13 +292,13 @@ importers:
         version: 18.2.0
       react-native:
         specifier: 0.73.6
-        version: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+        version: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
       react-native-safe-area-context:
         specifier: ^5.7.0
-        version: 5.7.0(react-native@0.73.6)(react@18.2.0)
+        version: 5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-screens:
         specifier: ^4.24.0
-        version: 4.24.0(react-native@0.73.6)(react@18.2.0)
+        version: 4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       socket.io-client:
         specifier: ^4.7.5
         version: 4.8.3
@@ -329,76 +326,76 @@ importers:
         version: 7.29.2
       '@gorhom/bottom-sheet':
         specifier: ^4.6.4
-        version: 4.6.4(@types/react-native@0.73.0)(@types/react@18.2.79)(react-native-gesture-handler@2.18.1)(react-native-reanimated@3.15.0)(react-native@0.73.6)(react@18.2.0)
+        version: 4.6.4(@types/react-native@0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(@types/react@18.2.79)(react-native-gesture-handler@2.18.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-reanimated@3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-native-async-storage/async-storage':
         specifier: ^1.23.1
-        version: 1.24.0(react-native@0.73.6)
+        version: 1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))
       '@react-native-community/netinfo':
         specifier: ^11.3.2
-        version: 11.5.2(react-native@0.73.6)(react@18.2.0)
+        version: 11.5.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-native-firebase/app':
         specifier: ^20.1.0
-        version: 20.5.0(@react-native-async-storage/async-storage@1.24.0)(react-native@0.73.6)(react@18.2.0)
+        version: 20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-native-firebase/auth':
         specifier: ^20.1.0
-        version: 20.5.0(@react-native-firebase/app@20.5.0)
+        version: 20.5.0(@react-native-firebase/app@20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
       '@react-native-firebase/messaging':
         specifier: ^20.1.0
-        version: 20.5.0(@react-native-firebase/app@20.5.0)
+        version: 20.5.0(@react-native-firebase/app@20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
       '@react-native-google-signin/google-signin':
         specifier: ^16.1.4
-        version: 16.1.4(react-native@0.73.6)(react@18.2.0)
+        version: 16.1.4(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-navigation/bottom-tabs':
         specifier: ^6.6.1
-        version: 6.6.1(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native-screens@3.31.1)(react-native@0.73.6)(react@18.2.0)
+        version: 6.6.1(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-navigation/native':
         specifier: ^6.1.18
-        version: 6.1.18(react-native@0.73.6)(react@18.2.0)
+        version: 6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       '@react-navigation/native-stack':
         specifier: ^6.10.1
-        version: 6.11.0(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native-screens@3.31.1)(react-native@0.73.6)(react@18.2.0)
+        version: 6.11.0(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react:
         specifier: 18.2.0
         version: 18.2.0
       react-native:
         specifier: 0.73.6
-        version: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+        version: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
       react-native-fast-image:
         specifier: ^8.6.3
-        version: 8.6.3(react-native@0.73.6)(react@18.2.0)
+        version: 8.6.3(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-gesture-handler:
         specifier: ^2.18.1
-        version: 2.18.1(react-native@0.73.6)(react@18.2.0)
+        version: 2.18.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-haptic-feedback:
         specifier: ^2.2.0
-        version: 2.3.4(react-native@0.73.6)
+        version: 2.3.4(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))
       react-native-keychain:
         specifier: ^8.2.0
         version: 8.2.0
       react-native-mmkv:
         specifier: ^2.12.2
-        version: 2.12.2(react-native@0.73.6)(react@18.2.0)
+        version: 2.12.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-reanimated:
         specifier: ^3.15.0
-        version: 3.15.0(@babel/core@7.29.0)(react-native@0.73.6)(react@18.2.0)
+        version: 3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-safe-area-context:
         specifier: ^4.10.8
-        version: 4.14.1(react-native@0.73.6)(react@18.2.0)
+        version: 4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-screens:
         specifier: ^3.31.1
-        version: 3.31.1(react-native@0.73.6)(react@18.2.0)
+        version: 3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-toast-message:
         specifier: ^2.2.0
-        version: 2.3.3(react-native@0.73.6)(react@18.2.0)
+        version: 2.3.3(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react-native-vision-camera:
         specifier: ^4.3.2
-        version: 4.7.3(react-native-reanimated@3.15.0)(react-native@0.73.6)(react@18.2.0)
+        version: 4.7.3(react-native-reanimated@3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       socket.io-client:
         specifier: ^4.7.5
         version: 4.8.3
       zustand:
         specifier: ^4.5.4
-        version: 4.5.7(@types/react@18.2.79)(react@18.2.0)
+        version: 4.5.7(@types/react@18.2.79)(immer@11.1.4)(react@18.2.0)
     devDependencies:
       '@react-native-community/cli':
         specifier: 13.6.9
@@ -414,13 +411,13 @@ importers:
         version: 0.73.4
       '@react-native/metro-config':
         specifier: ^0.73.0
-        version: 0.73.5(@babel/core@7.29.0)(@babel/preset-env@7.29.2)
+        version: 0.73.5(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       '@types/react':
         specifier: 18.2.79
         version: 18.2.79
       '@types/react-native':
         specifier: ^0.73.0
-        version: 0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+        version: 0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
       typescript:
         specifier: ^5.3.3
         version: 5.9.3
@@ -430,12 +427,6 @@ importers:
       '@lottiefiles/dotlottie-react':
         specifier: ^0.19.0
         version: 0.19.0(react@18.2.0)
-      '@types/pdfkit':
-        specifier: ^0.17.6
-        version: 0.17.6
-      '@zxing/browser':
-        specifier: ^0.2.0
-        version: 0.2.0(@zxing/library@0.23.0)
       '@zxing/library':
         specifier: ^0.23.0
         version: 0.23.0
@@ -451,15 +442,9 @@ importers:
       firebase:
         specifier: ^12.12.0
         version: 12.12.0
-      jsrsasign:
-        specifier: ^11.1.3
-        version: 11.1.3
       lucide-react:
         specifier: ^0.378.0
         version: 0.378.0(react@18.2.0)
-      pdfkit:
-        specifier: ^0.18.0
-        version: 0.18.0
       qz-tray:
         specifier: ^2.2.6
         version: 2.2.6
@@ -474,10 +459,10 @@ importers:
         version: 10.1.0(@types/react@18.2.79)(react@18.2.0)
       react-router-dom:
         specifier: ^6.30.3
-        version: 6.30.3(react-dom@18.3.1)(react@18.2.0)
+        version: 6.30.3(react-dom@18.3.1(react@18.2.0))(react@18.2.0)
       recharts:
         specifier: ^3.8.1
-        version: 3.8.1(@types/react@18.2.79)(react-dom@18.3.1)(react-is@19.2.5)(react@18.2.0)(redux@5.0.1)
+        version: 3.8.1(@types/react@18.2.79)(react-dom@18.3.1(react@18.2.0))(react-is@19.2.5)(react@18.2.0)(redux@5.0.1)
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
@@ -489,7 +474,7 @@ importers:
         version: 2.6.1
       zustand:
         specifier: ^4.5.4
-        version: 4.5.7(@types/react@18.2.79)(react@18.2.0)
+        version: 4.5.7(@types/react@18.2.79)(immer@11.1.4)(react@18.2.0)
     devDependencies:
       '@restaurant/tsconfig':
         specifier: workspace:*
@@ -497,9 +482,6 @@ importers:
       '@restaurant/types':
         specifier: workspace:*
         version: link:../../packages/types
-      '@types/jsrsasign':
-        specifier: ^10.5.15
-        version: 10.5.15
       '@types/react':
         specifier: 18.2.79
         version: 18.2.79
@@ -508,7 +490,7 @@ importers:
         version: 18.2.25
       '@vitejs/plugin-react':
         specifier: ^4.2.1
-        version: 4.7.0(vite@5.4.21)
+        version: 4.7.0(vite@5.4.21(@types/node@24.12.2)(lightningcss@1.32.0)(terser@5.46.1))
       autoprefixer:
         specifier: ^10.4.19
         version: 10.5.0(postcss@8.5.10)
@@ -517,17 +499,24 @@ importers:
         version: 8.5.10
       tailwindcss:
         specifier: ^3.4.3
-        version: 3.4.19
+        version: 3.4.19(yaml@2.8.3)
       typescript:
         specifier: ^5.2.2
         version: 5.9.3
       vite:
         specifier: ^5.2.0
-        version: 5.4.21(@types/node@20.19.39)
+        version: 5.4.21(@types/node@24.12.2)(lightningcss@1.32.0)(terser@5.46.1)
 
   packages/tsconfig: {}
 
-  packages/types: {}
+  packages/types:
+    devDependencies:
+      '@restaurant/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      typescript:
+        specifier: ^5.4.5
+        version: 5.9.3
 
 packages:
 
@@ -3996,9 +3985,6 @@ packages:
   '@types/jsonwebtoken@9.0.10':
     resolution: {integrity: sha512-asx5hIG9Qmf/1oStypjanR7iKTv0gXQ1Ov/jfrX6kS/EO0OFni8orbmGCn0672NHR3kXHwpAwR+B368ZGN/2rA==}
 
-  '@types/jsrsasign@10.5.15':
-    resolution: {integrity: sha512-3stUTaSRtN09PPzVWR6aySD9gNnuymz+WviNHoTb85dKu+BjaV4uBbWWGykBBJkfwPtcNZVfTn2lbX00U+yhpQ==}
-
   '@types/long@4.0.2':
     resolution: {integrity: sha512-MqTGEo5bj5t157U6fA/BiDynNkn0YknVdh48CMPkTSpFTVmvao5UQmm7uEF6xBEo7qIMAlY/JSleYaE6VOdpaA==}
 
@@ -4242,11 +4228,6 @@ packages:
   '@xmldom/xmldom@0.8.13':
     resolution: {integrity: sha512-KRYzxepc14G/CEpEGc3Yn+JKaAeT63smlDr+vjB8jRfgTBBI9wRj/nkQEO+ucV8p8I9bfKLWp37uHgFrbntPvw==}
     engines: {node: '>=10.0.0'}
-
-  '@zxing/browser@0.2.0':
-    resolution: {integrity: sha512-+ORhrLva0vm6ck74NDCmvYNW3XLoAG81Mu90qfcssN1PBKJjQadxZGeMCcIk+BdJbD/zEAjjHDXOwEK1QCmRtw==}
-    peerDependencies:
-      '@zxing/library': ^0.22.0
 
   '@zxing/library@0.23.0':
     resolution: {integrity: sha512-6fkkoFwP8CHxl6ugnPsj74PLJgX2iRv5zczGAyt5OBzQgxFhuhF0NCEc4t4OvSr8xAv2MRLlI0Iu9ZGDZQ2urA==}
@@ -6406,9 +6387,6 @@ packages:
   jsonwebtoken@9.0.3:
     resolution: {integrity: sha512-MT/xP0CrubFRNLNKvxJ2BYfy53Zkm++5bX9dtuPbqAeQpTVe0MQTFhao8+Cp//EmJp244xt6Drw/GVEGCUj40g==}
     engines: {node: '>=12', npm: '>=6'}
-
-  jsrsasign@11.1.3:
-    resolution: {integrity: sha512-nPnK5D/4lv0Dwr7TlzrKtAd8JlLZwFTqTUUB3NQCbtdobcRcohGFxjbPySDVh74iWUudcCsapYT6OxoyhJLhhA==}
 
   jszip@3.10.1:
     resolution: {integrity: sha512-xXDvecyTpGLrqFrvkrUSoxxfJI5AH7U8zxxtVclpsUtMCq4JQ290LY8AW5c7Ggnr/Y/oK+bQMbqK2qmtk3pN4g==}
@@ -10859,9 +10837,9 @@ snapshots:
   '@esbuild/win32-x64@0.21.5':
     optional: true
 
-  '@eslint-community/eslint-utils@4.9.1(eslint@9.39.4)':
+  '@eslint-community/eslint-utils@4.9.1(eslint@9.39.4(jiti@1.21.7))':
     dependencies:
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
       eslint-visitor-keys: 3.4.3
 
   '@eslint-community/regexpp@4.12.2': {}
@@ -10909,7 +10887,7 @@ snapshots:
     dependencies:
       uuid: 8.3.2
 
-  '@expo/cli@0.17.13(@react-native/babel-preset@0.85.2)(expo-modules-autolinking@1.10.3)':
+  '@expo/cli@0.17.13(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(expo-modules-autolinking@1.10.3)':
     dependencies:
       '@babel/runtime': 7.29.2
       '@expo/code-signing-certificates': 0.0.5
@@ -10919,7 +10897,7 @@ snapshots:
       '@expo/env': 0.2.3
       '@expo/image-utils': 0.4.2
       '@expo/json-file': 8.3.3
-      '@expo/metro-config': 0.17.8(@react-native/babel-preset@0.85.2)
+      '@expo/metro-config': 0.17.8(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))
       '@expo/osascript': 2.4.2
       '@expo/package-manager': 1.10.4
       '@expo/plist': 0.1.3
@@ -11096,7 +11074,7 @@ snapshots:
       json5: 2.2.3
       write-file-atomic: 2.4.3
 
-  '@expo/metro-config@0.17.8(@react-native/babel-preset@0.85.2)':
+  '@expo/metro-config@0.17.8(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))':
     dependencies:
       '@babel/core': 7.29.0
       '@babel/generator': 7.29.1
@@ -11182,11 +11160,11 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/vector-icons@14.1.0(expo-font@11.10.3)(react-native@0.73.6)(react@18.2.0)':
+  '@expo/vector-icons@14.1.0(expo-font@11.10.3(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      expo-font: 11.10.3(expo@50.0.21)
+      expo-font: 11.10.3(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
   '@expo/xcpretty@4.4.3':
     dependencies:
@@ -11443,10 +11421,10 @@ snapshots:
       idb: 7.1.1
       tslib: 2.8.1
 
-  '@firebase/auth-compat@0.5.9(@firebase/app-compat@0.2.35)(@firebase/app-types@0.9.2)(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0)':
+  '@firebase/auth-compat@0.5.9(@firebase/app-compat@0.2.35)(@firebase/app-types@0.9.2)(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))':
     dependencies:
       '@firebase/app-compat': 0.2.35
-      '@firebase/auth': 1.7.4(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0)
+      '@firebase/auth': 1.7.4(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))
       '@firebase/auth-types': 0.12.2(@firebase/app-types@0.9.2)(@firebase/util@1.9.6)
       '@firebase/component': 0.6.7
       '@firebase/util': 1.9.6
@@ -11520,15 +11498,16 @@ snapshots:
       '@firebase/util': 1.15.1
       tslib: 2.8.1
 
-  '@firebase/auth@1.7.4(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0)':
+  '@firebase/auth@1.7.4(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))':
     dependencies:
       '@firebase/app': 0.10.5
       '@firebase/component': 0.6.7
       '@firebase/logger': 0.4.2
       '@firebase/util': 1.9.6
-      '@react-native-async-storage/async-storage': 1.24.0(react-native@0.73.6)
       tslib: 2.8.1
       undici: 5.28.4
+    optionalDependencies:
+      '@react-native-async-storage/async-storage': 1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))
 
   '@firebase/component@0.6.7':
     dependencies:
@@ -12262,22 +12241,23 @@ snapshots:
       - supports-color
     optional: true
 
-  '@gorhom/bottom-sheet@4.6.4(@types/react-native@0.73.0)(@types/react@18.2.79)(react-native-gesture-handler@2.18.1)(react-native-reanimated@3.15.0)(react-native@0.73.6)(react@18.2.0)':
+  '@gorhom/bottom-sheet@4.6.4(@types/react-native@0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(@types/react@18.2.79)(react-native-gesture-handler@2.18.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-reanimated@3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@gorhom/portal': 1.0.14(react-native@0.73.6)(react@18.2.0)
-      '@types/react': 18.2.79
-      '@types/react-native': 0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      '@gorhom/portal': 1.0.14(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       invariant: 2.2.4
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-gesture-handler: 2.18.1(react-native@0.73.6)(react@18.2.0)
-      react-native-reanimated: 3.15.0(@babel/core@7.29.0)(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-gesture-handler: 2.18.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      react-native-reanimated: 3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+    optionalDependencies:
+      '@types/react': 18.2.79
+      '@types/react-native': 0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  '@gorhom/portal@1.0.14(react-native@0.73.6)(react@18.2.0)':
+  '@gorhom/portal@1.0.14(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
       nanoid: 3.3.11
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
   '@graphql-typed-document-node/core@3.2.0(graphql@15.8.0)':
     dependencies:
@@ -12858,10 +12838,10 @@ snapshots:
 
   '@protobufjs/utf8@1.1.0': {}
 
-  '@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6)':
+  '@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))':
     dependencies:
       merge-options: 3.0.4
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
   '@react-native-community/cli-clean@12.3.6':
     dependencies:
@@ -13151,39 +13131,39 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@react-native-community/netinfo@11.5.2(react-native@0.73.6)(react@18.2.0)':
+  '@react-native-community/netinfo@11.5.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  '@react-native-firebase/app@20.5.0(@react-native-async-storage/async-storage@1.24.0)(react-native@0.73.6)(react@18.2.0)':
+  '@react-native-firebase/app@20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      firebase: 10.12.2(@react-native-async-storage/async-storage@1.24.0)
+      firebase: 10.12.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
       superstruct: 0.6.2
     transitivePeerDependencies:
       - '@react-native-async-storage/async-storage'
 
-  '@react-native-firebase/auth@20.5.0(@react-native-firebase/app@20.5.0)':
+  '@react-native-firebase/auth@20.5.0(@react-native-firebase/app@20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))':
     dependencies:
-      '@react-native-firebase/app': 20.5.0(@react-native-async-storage/async-storage@1.24.0)(react-native@0.73.6)(react@18.2.0)
+      '@react-native-firebase/app': 20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       plist: 3.1.0
 
-  '@react-native-firebase/messaging@20.5.0(@react-native-firebase/app@20.5.0)':
+  '@react-native-firebase/messaging@20.5.0(@react-native-firebase/app@20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))':
     dependencies:
-      '@react-native-firebase/app': 20.5.0(@react-native-async-storage/async-storage@1.24.0)(react-native@0.73.6)(react@18.2.0)
+      '@react-native-firebase/app': 20.5.0(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
 
-  '@react-native-google-signin/google-signin@16.1.4(react-native@0.73.6)(react@18.2.0)':
+  '@react-native-google-signin/google-signin@16.1.4(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
   '@react-native/assets-registry@0.73.1': {}
 
-  '@react-native/babel-plugin-codegen@0.73.4(@babel/preset-env@7.29.2)':
+  '@react-native/babel-plugin-codegen@0.73.4(@babel/preset-env@7.29.2(@babel/core@7.29.0))':
     dependencies:
-      '@react-native/codegen': 0.73.3(@babel/preset-env@7.29.2)
+      '@react-native/codegen': 0.73.3(@babel/preset-env@7.29.2(@babel/core@7.29.0))
     transitivePeerDependencies:
       - '@babel/preset-env'
       - supports-color
@@ -13196,7 +13176,7 @@ snapshots:
       - '@babel/core'
       - supports-color
 
-  '@react-native/babel-preset@0.73.21(@babel/core@7.29.0)(@babel/preset-env@7.29.2)':
+  '@react-native/babel-preset@0.73.21(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))':
     dependencies:
       '@babel/core': 7.29.0
       '@babel/plugin-proposal-async-generator-functions': 7.20.7(@babel/core@7.29.0)
@@ -13237,7 +13217,7 @@ snapshots:
       '@babel/plugin-transform-typescript': 7.28.6(@babel/core@7.29.0)
       '@babel/plugin-transform-unicode-regex': 7.27.1(@babel/core@7.29.0)
       '@babel/template': 7.28.6
-      '@react-native/babel-plugin-codegen': 0.73.4(@babel/preset-env@7.29.2)
+      '@react-native/babel-plugin-codegen': 0.73.4(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       babel-plugin-transform-flow-enums: 0.0.2(@babel/core@7.29.0)
       react-refresh: 0.14.0
     transitivePeerDependencies:
@@ -13282,14 +13262,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@react-native/codegen@0.73.3(@babel/preset-env@7.29.2)':
+  '@react-native/codegen@0.73.3(@babel/preset-env@7.29.2(@babel/core@7.29.0))':
     dependencies:
       '@babel/parser': 7.29.2
       '@babel/preset-env': 7.29.2(@babel/core@7.29.0)
       flow-parser: 0.206.0
       glob: 7.2.3
       invariant: 2.2.4
-      jscodeshift: 0.14.0(@babel/preset-env@7.29.2)
+      jscodeshift: 0.14.0(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       mkdirp: 0.5.6
       nullthrows: 1.1.1
     transitivePeerDependencies:
@@ -13305,12 +13285,12 @@ snapshots:
       tinyglobby: 0.2.16
       yargs: 17.7.2
 
-  '@react-native/community-cli-plugin@0.73.17(@babel/core@7.29.0)(@babel/preset-env@7.29.2)':
+  '@react-native/community-cli-plugin@0.73.17(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))':
     dependencies:
       '@react-native-community/cli-server-api': 12.3.6
       '@react-native-community/cli-tools': 12.3.6
       '@react-native/dev-middleware': 0.73.8
-      '@react-native/metro-babel-transformer': 0.73.15(@babel/core@7.29.0)(@babel/preset-env@7.29.2)
+      '@react-native/metro-babel-transformer': 0.73.15(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       chalk: 4.1.2
       execa: 5.1.1
       metro: 0.80.12
@@ -13351,59 +13331,57 @@ snapshots:
 
   '@react-native/js-polyfills@0.73.1': {}
 
-  '@react-native/metro-babel-transformer@0.73.15(@babel/core@7.29.0)(@babel/preset-env@7.29.2)':
+  '@react-native/metro-babel-transformer@0.73.15(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))':
     dependencies:
       '@babel/core': 7.29.0
-      '@react-native/babel-preset': 0.73.21(@babel/core@7.29.0)(@babel/preset-env@7.29.2)
+      '@react-native/babel-preset': 0.73.21(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       hermes-parser: 0.15.0
       nullthrows: 1.1.1
     transitivePeerDependencies:
       - '@babel/preset-env'
       - supports-color
 
-  '@react-native/metro-config@0.73.5(@babel/core@7.29.0)(@babel/preset-env@7.29.2)':
+  '@react-native/metro-config@0.73.5(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))':
     dependencies:
       '@react-native/js-polyfills': 0.73.1
-      '@react-native/metro-babel-transformer': 0.73.15(@babel/core@7.29.0)(@babel/preset-env@7.29.2)
+      '@react-native/metro-babel-transformer': 0.73.15(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       metro-config: 0.80.12
       metro-runtime: 0.80.12
     transitivePeerDependencies:
       - '@babel/core'
       - '@babel/preset-env'
-      - bufferutil
       - supports-color
-      - utf-8-validate
 
   '@react-native/normalize-color@2.1.0': {}
 
   '@react-native/normalize-colors@0.73.2': {}
 
-  '@react-native/virtualized-lists@0.73.4(react-native@0.73.6)':
+  '@react-native/virtualized-lists@0.73.4(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))':
     dependencies:
       invariant: 2.2.4
       nullthrows: 1.1.1
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  '@react-navigation/bottom-tabs@6.6.1(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native-screens@3.31.1)(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/bottom-tabs@6.6.1(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@react-navigation/elements': 1.3.31(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native@0.73.6)(react@18.2.0)
-      '@react-navigation/native': 6.1.18(react-native@0.73.6)(react@18.2.0)
+      '@react-navigation/elements': 1.3.31(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      '@react-navigation/native': 6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       color: 4.2.3
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-safe-area-context: 4.14.1(react-native@0.73.6)(react@18.2.0)
-      react-native-screens: 3.31.1(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-safe-area-context: 4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      react-native-screens: 3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       warn-once: 0.1.1
 
-  '@react-navigation/bottom-tabs@7.15.9(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native-screens@4.24.0)(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/bottom-tabs@7.15.9(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@react-navigation/elements': 2.9.14(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native@0.73.6)(react@18.2.0)
-      '@react-navigation/native': 7.2.2(react-native@0.73.6)(react@18.2.0)
+      '@react-navigation/elements': 2.9.14(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      '@react-navigation/native': 7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       color: 4.2.3
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-safe-area-context: 5.7.0(react-native@0.73.6)(react@18.2.0)
-      react-native-screens: 4.24.0(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-safe-area-context: 5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      react-native-screens: 4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       sf-symbols-typescript: 2.2.0
     transitivePeerDependencies:
       - '@react-native-masked-view/masked-view'
@@ -13430,64 +13408,64 @@ snapshots:
       use-latest-callback: 0.2.6(react@18.2.0)
       use-sync-external-store: 1.6.0(react@18.2.0)
 
-  '@react-navigation/elements@1.3.31(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/elements@1.3.31(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@react-navigation/native': 6.1.18(react-native@0.73.6)(react@18.2.0)
+      '@react-navigation/native': 6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-safe-area-context: 4.14.1(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-safe-area-context: 4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
 
-  '@react-navigation/elements@2.9.14(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/elements@2.9.14(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@react-navigation/native': 7.2.2(react-native@0.73.6)(react@18.2.0)
+      '@react-navigation/native': 7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       color: 4.2.3
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-safe-area-context: 5.7.0(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-safe-area-context: 5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       use-latest-callback: 0.2.6(react@18.2.0)
       use-sync-external-store: 1.6.0(react@18.2.0)
 
-  '@react-navigation/native-stack@6.11.0(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native-screens@3.31.1)(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/native-stack@6.11.0(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@react-navigation/elements': 1.3.31(@react-navigation/native@6.1.18)(react-native-safe-area-context@4.14.1)(react-native@0.73.6)(react@18.2.0)
-      '@react-navigation/native': 6.1.18(react-native@0.73.6)(react@18.2.0)
+      '@react-navigation/elements': 1.3.31(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      '@react-navigation/native': 6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-safe-area-context: 4.14.1(react-native@0.73.6)(react@18.2.0)
-      react-native-screens: 3.31.1(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-safe-area-context: 4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      react-native-screens: 3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       warn-once: 0.1.1
 
-  '@react-navigation/native-stack@7.14.11(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native-screens@4.24.0)(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/native-stack@7.14.11(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-screens@4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
-      '@react-navigation/elements': 2.9.14(@react-navigation/native@7.2.2)(react-native-safe-area-context@5.7.0)(react-native@0.73.6)(react@18.2.0)
-      '@react-navigation/native': 7.2.2(react-native@0.73.6)(react@18.2.0)
+      '@react-navigation/elements': 2.9.14(@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      '@react-navigation/native': 7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       color: 4.2.3
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-safe-area-context: 5.7.0(react-native@0.73.6)(react@18.2.0)
-      react-native-screens: 4.24.0(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      react-native-safe-area-context: 5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+      react-native-screens: 4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       sf-symbols-typescript: 2.2.0
       warn-once: 0.1.1
     transitivePeerDependencies:
       - '@react-native-masked-view/masked-view'
 
-  '@react-navigation/native@6.1.18(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
       '@react-navigation/core': 6.4.17(react@18.2.0)
       escape-string-regexp: 4.0.0
       fast-deep-equal: 3.1.3
       nanoid: 3.3.11
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  '@react-navigation/native@7.2.2(react-native@0.73.6)(react@18.2.0)':
+  '@react-navigation/native@7.2.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)':
     dependencies:
       '@react-navigation/core': 7.17.2(react@18.2.0)
       escape-string-regexp: 4.0.0
       fast-deep-equal: 3.1.3
       nanoid: 3.3.11
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
       use-latest-callback: 0.2.6(react@18.2.0)
 
   '@react-navigation/routers@6.1.9':
@@ -13498,16 +13476,17 @@ snapshots:
     dependencies:
       nanoid: 3.3.11
 
-  '@reduxjs/toolkit@2.11.2(react-redux@9.2.0)(react@18.2.0)':
+  '@reduxjs/toolkit@2.11.2(react-redux@9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1))(react@18.2.0)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@standard-schema/utils': 0.3.0
       immer: 11.1.4
-      react: 18.2.0
-      react-redux: 9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1)
       redux: 5.0.1
       redux-thunk: 3.1.0(redux@5.0.1)
       reselect: 5.1.1
+    optionalDependencies:
+      react: 18.2.0
+      react-redux: 9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1)
 
   '@remix-run/router@1.23.2': {}
 
@@ -13566,12 +13545,14 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.0-rc.7': {}
 
-  '@rollup/plugin-babel@5.3.1(@babel/core@7.29.0)(rollup@2.80.0)':
+  '@rollup/plugin-babel@5.3.1(@babel/core@7.29.0)(@types/babel__core@7.20.5)(rollup@2.80.0)':
     dependencies:
       '@babel/core': 7.29.0
       '@babel/helper-module-imports': 7.28.6
       '@rollup/pluginutils': 3.1.0(rollup@2.80.0)
       rollup: 2.80.0
+    optionalDependencies:
+      '@types/babel__core': 7.20.5
     transitivePeerDependencies:
       - supports-color
 
@@ -13582,6 +13563,7 @@ snapshots:
       deepmerge: 4.3.1
       is-module: 1.0.0
       resolve: 1.22.12
+    optionalDependencies:
       rollup: 2.80.0
 
   '@rollup/plugin-replace@2.4.2(rollup@2.80.0)':
@@ -13592,10 +13574,11 @@ snapshots:
 
   '@rollup/plugin-terser@0.4.4(rollup@2.80.0)':
     dependencies:
-      rollup: 2.80.0
       serialize-javascript: 6.0.2
       smob: 1.6.1
       terser: 5.46.1
+    optionalDependencies:
+      rollup: 2.80.0
 
   '@rollup/pluginutils@3.1.0(rollup@2.80.0)':
     dependencies:
@@ -13609,6 +13592,7 @@ snapshots:
       '@types/estree': 1.0.8
       estree-walker: 2.0.2
       picomatch: 4.0.4
+    optionalDependencies:
       rollup: 2.80.0
 
   '@rollup/rollup-android-arm-eabi@4.60.2':
@@ -13698,16 +13682,17 @@ snapshots:
 
   '@sentry/core@10.49.0': {}
 
-  '@sentry/node-core@10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0)(@opentelemetry/instrumentation@0.214.0)(@opentelemetry/sdk-trace-base@2.7.0)(@opentelemetry/semantic-conventions@1.40.0)':
+  '@sentry/node-core@10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/instrumentation@0.214.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.40.0)':
     dependencies:
+      '@sentry/core': 10.49.0
+      '@sentry/opentelemetry': 10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.40.0)
+      import-in-the-middle: 3.0.1
+    optionalDependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.7.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/instrumentation': 0.214.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/sdk-trace-base': 2.7.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/semantic-conventions': 1.40.0
-      '@sentry/core': 10.49.0
-      '@sentry/opentelemetry': 10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0)(@opentelemetry/sdk-trace-base@2.7.0)(@opentelemetry/semantic-conventions@1.40.0)
-      import-in-the-middle: 3.0.1
 
   '@sentry/node@10.49.0':
     dependencies:
@@ -13740,14 +13725,14 @@ snapshots:
       '@opentelemetry/semantic-conventions': 1.40.0
       '@prisma/instrumentation': 7.6.0(@opentelemetry/api@1.9.1)
       '@sentry/core': 10.49.0
-      '@sentry/node-core': 10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0)(@opentelemetry/instrumentation@0.214.0)(@opentelemetry/sdk-trace-base@2.7.0)(@opentelemetry/semantic-conventions@1.40.0)
-      '@sentry/opentelemetry': 10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0)(@opentelemetry/sdk-trace-base@2.7.0)(@opentelemetry/semantic-conventions@1.40.0)
+      '@sentry/node-core': 10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/instrumentation@0.214.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.40.0)
+      '@sentry/opentelemetry': 10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.40.0)
       import-in-the-middle: 3.0.1
     transitivePeerDependencies:
       - '@opentelemetry/exporter-trace-otlp-http'
       - supports-color
 
-  '@sentry/opentelemetry@10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0)(@opentelemetry/sdk-trace-base@2.7.0)(@opentelemetry/semantic-conventions@1.40.0)':
+  '@sentry/opentelemetry@10.49.0(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.40.0)':
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.7.0(@opentelemetry/api@1.9.1)
@@ -14307,8 +14292,6 @@ snapshots:
       '@types/ms': 2.1.0
       '@types/node': 20.19.39
 
-  '@types/jsrsasign@10.5.15': {}
-
   '@types/long@4.0.2':
     optional: true
 
@@ -14385,9 +14368,9 @@ snapshots:
     dependencies:
       '@types/react': 18.2.79
 
-  '@types/react-native@0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)':
+  '@types/react-native@0.73.0(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)':
     dependencies:
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
     transitivePeerDependencies:
       - '@babel/core'
       - '@babel/preset-env'
@@ -14478,15 +14461,15 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@typescript-eslint/eslint-plugin@8.59.0(@typescript-eslint/parser@8.59.0)(eslint@9.39.4)(typescript@6.0.3)':
+  '@typescript-eslint/eslint-plugin@8.59.0(@typescript-eslint/parser@8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3))(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.2
-      '@typescript-eslint/parser': 8.59.0(eslint@9.39.4)(typescript@6.0.3)
+      '@typescript-eslint/parser': 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
       '@typescript-eslint/scope-manager': 8.59.0
-      '@typescript-eslint/type-utils': 8.59.0(eslint@9.39.4)(typescript@6.0.3)
-      '@typescript-eslint/utils': 8.59.0(eslint@9.39.4)(typescript@6.0.3)
+      '@typescript-eslint/type-utils': 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
       '@typescript-eslint/visitor-keys': 8.59.0
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
       ignore: 7.0.5
       natural-compare: 1.4.0
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -14494,14 +14477,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/parser@8.59.0(eslint@9.39.4)(typescript@6.0.3)':
+  '@typescript-eslint/parser@8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.59.0
       '@typescript-eslint/types': 8.59.0
       '@typescript-eslint/typescript-estree': 8.59.0(typescript@6.0.3)
       '@typescript-eslint/visitor-keys': 8.59.0
       debug: 4.4.3
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
       typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
@@ -14524,13 +14507,13 @@ snapshots:
     dependencies:
       typescript: 6.0.3
 
-  '@typescript-eslint/type-utils@8.59.0(eslint@9.39.4)(typescript@6.0.3)':
+  '@typescript-eslint/type-utils@8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/types': 8.59.0
       '@typescript-eslint/typescript-estree': 8.59.0(typescript@6.0.3)
-      '@typescript-eslint/utils': 8.59.0(eslint@9.39.4)(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
       debug: 4.4.3
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
       ts-api-utils: 2.5.0(typescript@6.0.3)
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -14553,13 +14536,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/utils@8.59.0(eslint@9.39.4)(typescript@6.0.3)':
+  '@typescript-eslint/utils@8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)':
     dependencies:
-      '@eslint-community/eslint-utils': 4.9.1(eslint@9.39.4)
+      '@eslint-community/eslint-utils': 4.9.1(eslint@9.39.4(jiti@1.21.7))
       '@typescript-eslint/scope-manager': 8.59.0
       '@typescript-eslint/types': 8.59.0
       '@typescript-eslint/typescript-estree': 8.59.0(typescript@6.0.3)
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
       typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
@@ -14583,7 +14566,7 @@ snapshots:
       graphql: 15.8.0
       wonka: 4.0.15
 
-  '@vitejs/plugin-react@4.7.0(vite@5.4.21)':
+  '@vitejs/plugin-react@4.7.0(vite@5.4.21(@types/node@24.12.2)(lightningcss@1.32.0)(terser@5.46.1))':
     dependencies:
       '@babel/core': 7.29.0
       '@babel/plugin-transform-react-jsx-self': 7.27.1(@babel/core@7.29.0)
@@ -14591,24 +14574,18 @@ snapshots:
       '@rolldown/pluginutils': 1.0.0-beta.27
       '@types/babel__core': 7.20.5
       react-refresh: 0.17.0
-      vite: 5.4.21(@types/node@20.19.39)
+      vite: 5.4.21(@types/node@24.12.2)(lightningcss@1.32.0)(terser@5.46.1)
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-react@6.0.1(vite@8.0.9)':
+  '@vitejs/plugin-react@6.0.1(vite@8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3))':
     dependencies:
       '@rolldown/pluginutils': 1.0.0-rc.7
-      vite: 8.0.9(@types/node@24.12.2)
+      vite: 8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3)
 
   '@xmldom/xmldom@0.7.13': {}
 
   '@xmldom/xmldom@0.8.13': {}
-
-  '@zxing/browser@0.2.0(@zxing/library@0.23.0)':
-    dependencies:
-      '@zxing/library': 0.23.0
-    optionalDependencies:
-      '@zxing/text-encoding': 0.9.0
 
   '@zxing/library@0.23.0':
     dependencies:
@@ -14881,7 +14858,7 @@ snapshots:
       '@babel/plugin-transform-parameters': 7.27.7(@babel/core@7.29.0)
       '@babel/preset-env': 7.29.2(@babel/core@7.29.0)
       '@babel/preset-react': 7.28.5(@babel/core@7.29.0)
-      '@react-native/babel-preset': 0.73.21(@babel/core@7.29.0)(@babel/preset-env@7.29.2)
+      '@react-native/babel-preset': 0.73.21(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       babel-plugin-react-native-web: 0.18.12
       react-refresh: 0.14.0
     transitivePeerDependencies:
@@ -15823,20 +15800,20 @@ snapshots:
 
   escape-string-regexp@5.0.0: {}
 
-  eslint-plugin-react-hooks@7.1.1(eslint@9.39.4):
+  eslint-plugin-react-hooks@7.1.1(eslint@9.39.4(jiti@1.21.7)):
     dependencies:
       '@babel/core': 7.29.0
       '@babel/parser': 7.29.2
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
       hermes-parser: 0.25.1
       zod: 4.3.6
       zod-validation-error: 4.0.2(zod@4.3.6)
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-react-refresh@0.5.2(eslint@9.39.4):
+  eslint-plugin-react-refresh@0.5.2(eslint@9.39.4(jiti@1.21.7)):
     dependencies:
-      eslint: 9.39.4
+      eslint: 9.39.4(jiti@1.21.7)
 
   eslint-scope@8.4.0:
     dependencies:
@@ -15849,9 +15826,9 @@ snapshots:
 
   eslint-visitor-keys@5.0.1: {}
 
-  eslint@9.39.4:
+  eslint@9.39.4(jiti@1.21.7):
     dependencies:
-      '@eslint-community/eslint-utils': 4.9.1(eslint@9.39.4)
+      '@eslint-community/eslint-utils': 4.9.1(eslint@9.39.4(jiti@1.21.7))
       '@eslint-community/regexpp': 4.12.2
       '@eslint/config-array': 0.21.2
       '@eslint/config-helpers': 0.4.2
@@ -15885,6 +15862,8 @@ snapshots:
       minimatch: 3.1.5
       natural-compare: 1.4.0
       optionator: 0.9.4
+    optionalDependencies:
+      jiti: 1.21.7
     transitivePeerDependencies:
       - supports-color
 
@@ -15954,37 +15933,37 @@ snapshots:
       signal-exit: 3.0.7
       strip-final-newline: 2.0.0
 
-  expo-asset@9.0.2(expo@50.0.21):
+  expo-asset@9.0.2(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)):
     dependencies:
       '@react-native/assets-registry': 0.73.1
       blueimp-md5: 2.19.0
-      expo-constants: 15.4.6(expo@50.0.21)
-      expo-file-system: 16.0.9(expo@50.0.21)
+      expo-constants: 15.4.6(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
+      expo-file-system: 16.0.9(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
       invariant: 2.2.4
       md5-file: 3.2.3
     transitivePeerDependencies:
       - expo
       - supports-color
 
-  expo-constants@15.4.6(expo@50.0.21):
+  expo-constants@15.4.6(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)):
     dependencies:
       '@expo/config': 8.5.6
-      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2)(react-native@0.73.6)(react@18.2.0)
+      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
     transitivePeerDependencies:
       - supports-color
 
-  expo-file-system@16.0.9(expo@50.0.21):
+  expo-file-system@16.0.9(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)):
     dependencies:
-      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2)(react-native@0.73.6)(react@18.2.0)
+      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
 
-  expo-font@11.10.3(expo@50.0.21):
+  expo-font@11.10.3(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)):
     dependencies:
-      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2)(react-native@0.73.6)(react@18.2.0)
+      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       fontfaceobserver: 2.3.0
 
-  expo-keep-awake@12.8.2(expo@50.0.21):
+  expo-keep-awake@12.8.2(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)):
     dependencies:
-      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2)(react-native@0.73.6)(react@18.2.0)
+      expo: 50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
 
   expo-modules-autolinking@1.10.3:
     dependencies:
@@ -16003,19 +15982,19 @@ snapshots:
 
   expo-status-bar@1.11.1: {}
 
-  expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2)(react-native@0.73.6)(react@18.2.0):
+  expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.29.2
-      '@expo/cli': 0.17.13(@react-native/babel-preset@0.85.2)(expo-modules-autolinking@1.10.3)
+      '@expo/cli': 0.17.13(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(expo-modules-autolinking@1.10.3)
       '@expo/config': 8.5.6
       '@expo/config-plugins': 7.9.2
-      '@expo/metro-config': 0.17.8(@react-native/babel-preset@0.85.2)
-      '@expo/vector-icons': 14.1.0(expo-font@11.10.3)(react-native@0.73.6)(react@18.2.0)
+      '@expo/metro-config': 0.17.8(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))
+      '@expo/vector-icons': 14.1.0(expo-font@11.10.3(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
       babel-preset-expo: 10.0.2(@babel/core@7.29.0)
-      expo-asset: 9.0.2(expo@50.0.21)
-      expo-file-system: 16.0.9(expo@50.0.21)
-      expo-font: 11.10.3(expo@50.0.21)
-      expo-keep-awake: 12.8.2(expo@50.0.21)
+      expo-asset: 9.0.2(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
+      expo-file-system: 16.0.9(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
+      expo-font: 11.10.3(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
+      expo-keep-awake: 12.8.2(expo@50.0.21(@babel/core@7.29.0)(@react-native/babel-preset@0.85.2(@babel/core@7.29.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))
       expo-modules-autolinking: 1.10.3
       expo-modules-core: 1.11.14
       fbemitter: 3.0.0
@@ -16155,7 +16134,7 @@ snapshots:
       - encoding
 
   fdir@6.5.0(picomatch@4.0.4):
-    dependencies:
+    optionalDependencies:
       picomatch: 4.0.4
 
   fecha@4.2.3: {}
@@ -16242,7 +16221,7 @@ snapshots:
       - encoding
       - supports-color
 
-  firebase@10.12.2(@react-native-async-storage/async-storage@1.24.0):
+  firebase@10.12.2(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))):
     dependencies:
       '@firebase/analytics': 0.10.4(@firebase/app@0.10.5)
       '@firebase/analytics-compat': 0.2.10(@firebase/app-compat@0.2.35)(@firebase/app@0.10.5)
@@ -16251,8 +16230,8 @@ snapshots:
       '@firebase/app-check-compat': 0.3.11(@firebase/app-compat@0.2.35)(@firebase/app@0.10.5)
       '@firebase/app-compat': 0.2.35
       '@firebase/app-types': 0.9.2
-      '@firebase/auth': 1.7.4(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0)
-      '@firebase/auth-compat': 0.5.9(@firebase/app-compat@0.2.35)(@firebase/app-types@0.9.2)(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0)
+      '@firebase/auth': 1.7.4(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))
+      '@firebase/auth-compat': 0.5.9(@firebase/app-compat@0.2.35)(@firebase/app-types@0.9.2)(@firebase/app@0.10.5)(@react-native-async-storage/async-storage@1.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)))
       '@firebase/database': 1.0.5
       '@firebase/database-compat': 1.0.5
       '@firebase/firestore': 4.6.3(@firebase/app@0.10.5)
@@ -17184,7 +17163,7 @@ snapshots:
 
   jsc-safe-url@0.2.4: {}
 
-  jscodeshift@0.14.0(@babel/preset-env@7.29.2):
+  jscodeshift@0.14.0(@babel/preset-env@7.29.2(@babel/core@7.29.0)):
     dependencies:
       '@babel/core': 7.29.0
       '@babel/parser': 7.29.2
@@ -17263,8 +17242,6 @@ snapshots:
       lodash.once: 4.1.1
       ms: 2.1.3
       semver: 7.7.4
-
-  jsrsasign@11.1.3: {}
 
   jszip@3.10.1:
     dependencies:
@@ -18430,8 +18407,9 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@6.34.0(zod@4.3.6):
-    dependencies:
+  openai@6.34.0(ws@8.20.0)(zod@4.3.6):
+    optionalDependencies:
+      ws: 8.20.0
       zod: 4.3.6
 
   optionator@0.9.4:
@@ -18628,11 +18606,13 @@ snapshots:
       camelcase-css: 2.0.1
       postcss: 8.5.10
 
-  postcss-load-config@6.0.1(jiti@1.21.7)(postcss@8.5.10):
+  postcss-load-config@6.0.1(jiti@1.21.7)(postcss@8.5.10)(yaml@2.8.3):
     dependencies:
-      jiti: 1.21.7
       lilconfig: 3.1.3
+    optionalDependencies:
+      jiti: 1.21.7
       postcss: 8.5.10
+      yaml: 2.8.3
 
   postcss-nested@6.2.0(postcss@8.5.10):
     dependencies:
@@ -18819,11 +18799,6 @@ snapshots:
       react: 18.2.0
       scheduler: 0.23.2
 
-  react-dom@19.2.5(react@18.2.0):
-    dependencies:
-      react: 18.2.0
-      scheduler: 0.27.0
-
   react-dom@19.2.5(react@19.2.5):
     dependencies:
       react: 19.2.5
@@ -18859,32 +18834,32 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  react-native-fast-image@8.6.3(react-native@0.73.6)(react@18.2.0):
+  react-native-fast-image@8.6.3(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  react-native-gesture-handler@2.18.1(react-native@0.73.6)(react@18.2.0):
+  react-native-gesture-handler@2.18.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       '@egjs/hammerjs': 2.0.17
       hoist-non-react-statics: 3.3.2
       invariant: 2.2.4
       prop-types: 15.8.1
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  react-native-haptic-feedback@2.3.4(react-native@0.73.6):
+  react-native-haptic-feedback@2.3.4(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)):
     dependencies:
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
   react-native-keychain@8.2.0: {}
 
-  react-native-mmkv@2.12.2(react-native@0.73.6)(react@18.2.0):
+  react-native-mmkv@2.12.2(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  react-native-reanimated@3.15.0(@babel/core@7.29.0)(react-native@0.73.6)(react@18.2.0):
+  react-native-reanimated@3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/core': 7.29.0
       '@babel/plugin-transform-arrow-functions': 7.27.1(@babel/core@7.29.0)
@@ -18899,58 +18874,59 @@ snapshots:
       convert-source-map: 2.0.0
       invariant: 2.2.4
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
     transitivePeerDependencies:
       - supports-color
 
-  react-native-safe-area-context@4.14.1(react-native@0.73.6)(react@18.2.0):
+  react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  react-native-safe-area-context@5.7.0(react-native@0.73.6)(react@18.2.0):
+  react-native-safe-area-context@5.7.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  react-native-screens@3.31.1(react-native@0.73.6)(react@18.2.0):
-    dependencies:
-      react: 18.2.0
-      react-freeze: 1.0.4(react@18.2.0)
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      warn-once: 0.1.1
-
-  react-native-screens@4.24.0(react-native@0.73.6)(react@18.2.0):
+  react-native-screens@3.31.1(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
       react-freeze: 1.0.4(react@18.2.0)
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
       warn-once: 0.1.1
 
-  react-native-toast-message@2.3.3(react-native@0.73.6)(react@18.2.0):
+  react-native-screens@4.24.0(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
+      react-freeze: 1.0.4(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+      warn-once: 0.1.1
 
-  react-native-vision-camera@4.7.3(react-native-reanimated@3.15.0)(react-native@0.73.6)(react@18.2.0):
+  react-native-toast-message@2.3.3(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
-      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0)
-      react-native-reanimated: 3.15.0(@babel/core@7.29.0)(react-native@0.73.6)(react@18.2.0)
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
 
-  react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2)(react@18.2.0):
+  react-native-vision-camera@4.7.3(react-native-reanimated@3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0):
+    dependencies:
+      react: 18.2.0
+      react-native: 0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0)
+    optionalDependencies:
+      react-native-reanimated: 3.15.0(@babel/core@7.29.0)(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))(react@18.2.0)
+
+  react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0):
     dependencies:
       '@jest/create-cache-key-function': 29.7.0
       '@react-native-community/cli': 12.3.6
       '@react-native-community/cli-platform-android': 12.3.6
       '@react-native-community/cli-platform-ios': 12.3.6
       '@react-native/assets-registry': 0.73.1
-      '@react-native/codegen': 0.73.3(@babel/preset-env@7.29.2)
-      '@react-native/community-cli-plugin': 0.73.17(@babel/core@7.29.0)(@babel/preset-env@7.29.2)
+      '@react-native/codegen': 0.73.3(@babel/preset-env@7.29.2(@babel/core@7.29.0))
+      '@react-native/community-cli-plugin': 0.73.17(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))
       '@react-native/gradle-plugin': 0.73.4
       '@react-native/js-polyfills': 0.73.1
       '@react-native/normalize-colors': 0.73.2
-      '@react-native/virtualized-lists': 0.73.4(react-native@0.73.6)
+      '@react-native/virtualized-lists': 0.73.4(react-native@0.73.6(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(react@18.2.0))
       abort-controller: 3.0.0
       anser: 1.4.10
       ansi-regex: 5.0.1
@@ -18989,11 +18965,12 @@ snapshots:
 
   react-redux@9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1):
     dependencies:
-      '@types/react': 18.2.79
       '@types/use-sync-external-store': 0.0.6
       react: 18.2.0
-      redux: 5.0.1
       use-sync-external-store: 1.6.0(react@18.2.0)
+    optionalDependencies:
+      '@types/react': 18.2.79
+      redux: 5.0.1
 
   react-refresh@0.14.0: {}
 
@@ -19001,30 +18978,31 @@ snapshots:
 
   react-refresh@0.17.0: {}
 
-  react-router-dom@6.30.3(react-dom@18.3.1)(react@18.2.0):
+  react-router-dom@6.30.3(react-dom@18.3.1(react@18.2.0))(react@18.2.0):
     dependencies:
       '@remix-run/router': 1.23.2
       react: 18.2.0
       react-dom: 18.3.1(react@18.2.0)
       react-router: 6.30.3(react@18.2.0)
 
-  react-router-dom@7.14.1(react-dom@19.2.5)(react@19.2.5):
+  react-router-dom@7.14.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
     dependencies:
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
-      react-router: 7.14.1(react-dom@19.2.5)(react@19.2.5)
+      react-router: 7.14.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
 
   react-router@6.30.3(react@18.2.0):
     dependencies:
       '@remix-run/router': 1.23.2
       react: 18.2.0
 
-  react-router@7.14.1(react-dom@19.2.5)(react@19.2.5):
+  react-router@7.14.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
     dependencies:
       cookie: 1.1.1
       react: 19.2.5
-      react-dom: 19.2.5(react@19.2.5)
       set-cookie-parser: 2.7.2
+    optionalDependencies:
+      react-dom: 19.2.5(react@19.2.5)
 
   react-shallow-renderer@16.15.0(react@18.2.0):
     dependencies:
@@ -19075,9 +19053,9 @@ snapshots:
       source-map: 0.6.1
       tslib: 2.8.1
 
-  recharts@3.8.1(@types/react@18.2.79)(react-dom@18.3.1)(react-is@19.2.5)(react@18.2.0)(redux@5.0.1):
+  recharts@3.8.1(@types/react@18.2.79)(react-dom@18.3.1(react@18.2.0))(react-is@19.2.5)(react@18.2.0)(redux@5.0.1):
     dependencies:
-      '@reduxjs/toolkit': 2.11.2(react-redux@9.2.0)(react@18.2.0)
+      '@reduxjs/toolkit': 2.11.2(react-redux@9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1))(react@18.2.0)
       clsx: 2.1.1
       decimal.js-light: 2.5.1
       es-toolkit: 1.45.1
@@ -19085,26 +19063,6 @@ snapshots:
       immer: 10.2.0
       react: 18.2.0
       react-dom: 18.3.1(react@18.2.0)
-      react-is: 19.2.5
-      react-redux: 9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1)
-      reselect: 5.1.1
-      tiny-invariant: 1.3.3
-      use-sync-external-store: 1.6.0(react@18.2.0)
-      victory-vendor: 37.3.6
-    transitivePeerDependencies:
-      - '@types/react'
-      - redux
-
-  recharts@3.8.1(react-dom@19.2.5)(react-is@19.2.5)(react@18.2.0)(redux@5.0.1):
-    dependencies:
-      '@reduxjs/toolkit': 2.11.2(react-redux@9.2.0)(react@18.2.0)
-      clsx: 2.1.1
-      decimal.js-light: 2.5.1
-      es-toolkit: 1.45.1
-      eventemitter3: 5.0.4
-      immer: 10.2.0
-      react: 18.2.0
-      react-dom: 19.2.5(react@18.2.0)
       react-is: 19.2.5
       react-redux: 9.2.0(@types/react@18.2.79)(react@18.2.0)(redux@5.0.1)
       reselect: 5.1.1
@@ -19860,7 +19818,7 @@ snapshots:
 
   tailwind-merge@2.6.1: {}
 
-  tailwindcss@3.4.19:
+  tailwindcss@3.4.19(yaml@2.8.3):
     dependencies:
       '@alloc/quick-lru': 5.2.0
       arg: 5.0.2
@@ -19879,7 +19837,7 @@ snapshots:
       postcss: 8.5.10
       postcss-import: 15.1.0(postcss@8.5.10)
       postcss-js: 4.1.0(postcss@8.5.10)
-      postcss-load-config: 6.0.1(jiti@1.21.7)(postcss@8.5.10)
+      postcss-load-config: 6.0.1(jiti@1.21.7)(postcss@8.5.10)(yaml@2.8.3)
       postcss-nested: 6.2.0(postcss@8.5.10)
       postcss-selector-parser: 6.1.2
       resolve: 1.22.12
@@ -20149,13 +20107,13 @@ snapshots:
 
   typedarray@0.0.6: {}
 
-  typescript-eslint@8.59.0(eslint@9.39.4)(typescript@6.0.3):
+  typescript-eslint@8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3):
     dependencies:
-      '@typescript-eslint/eslint-plugin': 8.59.0(@typescript-eslint/parser@8.59.0)(eslint@9.39.4)(typescript@6.0.3)
-      '@typescript-eslint/parser': 8.59.0(eslint@9.39.4)(typescript@6.0.3)
+      '@typescript-eslint/eslint-plugin': 8.59.0(@typescript-eslint/parser@8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3))(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
+      '@typescript-eslint/parser': 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
       '@typescript-eslint/typescript-estree': 8.59.0(typescript@6.0.3)
-      '@typescript-eslint/utils': 8.59.0(eslint@9.39.4)(typescript@6.0.3)
-      eslint: 9.39.4
+      '@typescript-eslint/utils': 8.59.0(eslint@9.39.4(jiti@1.21.7))(typescript@6.0.3)
+      eslint: 9.39.4(jiti@1.21.7)
       typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
@@ -20356,36 +20314,41 @@ snapshots:
       d3-time: 3.1.0
       d3-timer: 3.0.1
 
-  vite-plugin-pwa@1.2.0(vite@8.0.9)(workbox-build@7.4.0)(workbox-window@7.4.0):
+  vite-plugin-pwa@1.2.0(vite@8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3))(workbox-build@7.4.0(@types/babel__core@7.20.5))(workbox-window@7.4.0):
     dependencies:
       debug: 4.4.3
       pretty-bytes: 6.1.1
       tinyglobby: 0.2.16
-      vite: 8.0.9(@types/node@24.12.2)
-      workbox-build: 7.4.0
+      vite: 8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3)
+      workbox-build: 7.4.0(@types/babel__core@7.20.5)
       workbox-window: 7.4.0
     transitivePeerDependencies:
       - supports-color
 
-  vite@5.4.21(@types/node@20.19.39):
+  vite@5.4.21(@types/node@24.12.2)(lightningcss@1.32.0)(terser@5.46.1):
     dependencies:
-      '@types/node': 20.19.39
       esbuild: 0.21.5
       postcss: 8.5.10
       rollup: 4.60.2
     optionalDependencies:
-      fsevents: 2.3.3
-
-  vite@8.0.9(@types/node@24.12.2):
-    dependencies:
       '@types/node': 24.12.2
+      fsevents: 2.3.3
+      lightningcss: 1.32.0
+      terser: 5.46.1
+
+  vite@8.0.9(@types/node@24.12.2)(jiti@1.21.7)(terser@5.46.1)(yaml@2.8.3):
+    dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.4
       postcss: 8.5.10
       rolldown: 1.0.0-rc.16
       tinyglobby: 0.2.16
     optionalDependencies:
+      '@types/node': 24.12.2
       fsevents: 2.3.3
+      jiti: 1.21.7
+      terser: 5.46.1
+      yaml: 2.8.3
 
   vlq@1.0.1: {}
 
@@ -20529,13 +20492,13 @@ snapshots:
     dependencies:
       workbox-core: 7.4.0
 
-  workbox-build@7.4.0:
+  workbox-build@7.4.0(@types/babel__core@7.20.5):
     dependencies:
       '@apideck/better-ajv-errors': 0.3.7(ajv@8.18.0)
       '@babel/core': 7.29.0
       '@babel/preset-env': 7.29.2(@babel/core@7.29.0)
       '@babel/runtime': 7.29.2
-      '@rollup/plugin-babel': 5.3.1(@babel/core@7.29.0)(rollup@2.80.0)
+      '@rollup/plugin-babel': 5.3.1(@babel/core@7.29.0)(@types/babel__core@7.20.5)(rollup@2.80.0)
       '@rollup/plugin-node-resolve': 15.3.1(rollup@2.80.0)
       '@rollup/plugin-replace': 2.4.2(rollup@2.80.0)
       '@rollup/plugin-terser': 0.4.4(rollup@2.80.0)
@@ -20742,16 +20705,20 @@ snapshots:
 
   zod@4.3.6: {}
 
-  zustand@4.5.7(@types/react@18.2.79)(react@18.2.0):
+  zustand@4.5.7(@types/react@18.2.79)(immer@11.1.4)(react@18.2.0):
     dependencies:
-      '@types/react': 18.2.79
-      react: 18.2.0
       use-sync-external-store: 1.6.0(react@18.2.0)
-
-  zustand@4.5.7(@types/react@18.2.79)(react@19.2.5):
-    dependencies:
+    optionalDependencies:
       '@types/react': 18.2.79
-      react: 19.2.5
+      immer: 11.1.4
+      react: 18.2.0
+
+  zustand@4.5.7(@types/react@18.2.79)(immer@11.1.4)(react@19.2.5):
+    dependencies:
       use-sync-external-store: 1.6.0(react@19.2.5)
+    optionalDependencies:
+      '@types/react': 18.2.79
+      immer: 11.1.4
+      react: 19.2.5
 
   zwitch@2.0.4: {}
