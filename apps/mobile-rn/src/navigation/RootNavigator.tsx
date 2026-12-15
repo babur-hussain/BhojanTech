@@ -8,8 +8,9 @@ import { Colors } from '../constants/theme';
 import { linking } from './linking';
 
 import AuthStack from './AuthStack';
-import OwnerTabs from './OwnerTabs';
-import WaiterTabs from './WaiterTabs';
+import SetupRestaurantScreen from '../screens/shared/SetupRestaurantScreen';
+import OwnerWorkspace from './OwnerWorkspace';
+import WaiterWorkspace from './WaiterWorkspace';
 import KitchenNavigator from './KitchenNavigator';
 
 // Waiter sub-screens (pushed on top of tabs)
@@ -27,38 +28,47 @@ const RootStack = createNativeStackNavigator();
 
 function AppContent() {
     const { isAuthenticated, user } = useAuthStore();
-    // Activate socket event listeners when authenticated
     useSocket();
 
     if (!isAuthenticated || !user) {
         return <AuthStack />;
     }
 
+    if (
+        (user.role === 'OWNER' || user.role === 'SUPER_OWNER') &&
+        !user.restaurantId
+    ) {
+        return (
+            <RootStack.Navigator screenOptions={{ headerShown: false }}>
+                <RootStack.Screen name="SetupRestaurant" component={SetupRestaurantScreen} />
+            </RootStack.Navigator>
+        );
+    }
+
     switch (user.role) {
+        case 'SUPER_OWNER':
         case 'OWNER':
+        case 'BRANCH_MANAGER':
         case 'MANAGER':
+        case 'ACCOUNTANT':
             return <OwnerStack />;
         case 'WAITER':
             return <WaiterStack />;
         case 'KITCHEN_STAFF':
             return <KitchenNavigator />;
         default:
-            return <AuthStack />;
+            return <OwnerStack />;
     }
 }
 
-// Owner gets a stack wrapping tabs to push management screens
 function OwnerStack() {
     return (
         <RootStack.Navigator screenOptions={{ headerShown: false }}>
-            <RootStack.Screen name="OwnerHome" component={OwnerTabs} />
-            {/* Table Management */}
+            <RootStack.Screen name="OwnerHome" component={OwnerWorkspace} />
             <RootStack.Screen name="TableManage" component={TableManageScreen} />
-            {/* Staff Management */}
             <RootStack.Screen name="InviteStaff" component={InviteStaffScreen} />
             <RootStack.Screen name="StaffDetail" component={StaffDetailScreen} />
             <RootStack.Screen name="Attendance" component={AttendanceScreen} />
-            {/* Owner can also view orders/billing */}
             <RootStack.Screen name="OrderScreen" component={OrderScreen} />
             <RootStack.Screen name="OrderSummary" component={OrderSummaryScreen} />
             <RootStack.Screen name="Billing" component={BillingScreen} />
@@ -66,11 +76,10 @@ function OwnerStack() {
     );
 }
 
-// Waiter gets a stack wrapping the tabs to allow pushing order/billing screens
 function WaiterStack() {
     return (
         <RootStack.Navigator screenOptions={{ headerShown: false }}>
-            <RootStack.Screen name="WaiterHome" component={WaiterTabs} />
+            <RootStack.Screen name="WaiterHome" component={WaiterWorkspace} />
             <RootStack.Screen name="OrderScreen" component={OrderScreen} />
             <RootStack.Screen name="OrderSummary" component={OrderSummaryScreen} />
             <RootStack.Screen name="Billing" component={BillingScreen} />
@@ -79,9 +88,9 @@ function WaiterStack() {
 }
 
 export default function RootNavigator() {
-    const isLoading = useAuthStore((s) => s.isLoading);
+    const isInitializing = useAuthStore((s) => s.isInitializing);
 
-    if (isLoading) {
+    if (isInitializing) {
         return (
             <View style={styles.splash}>
                 <Text style={styles.splashEmoji}>🍛</Text>

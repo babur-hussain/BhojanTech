@@ -8,7 +8,16 @@
  */
 
 import { Platform, Alert } from 'react-native';
-import messaging from '@react-native-firebase/messaging';
+import {
+    getMessaging,
+    requestPermission,
+    getToken,
+    onMessage,
+    setBackgroundMessageHandler,
+    subscribeToTopic,
+    unsubscribeFromTopic,
+    AuthorizationStatus,
+} from '@react-native-firebase/messaging';
 
 // ─── Android Notification Channels ──────────────────────────────────────────
 // Created at app startup on Android only.
@@ -20,10 +29,10 @@ export const NotificationChannels = {
 
 export async function requestNotificationPermission(): Promise<boolean> {
     try {
-        const authStatus = await messaging().requestPermission();
+        const authStatus = await requestPermission(getMessaging());
         const enabled =
-            authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
-            authStatus === messaging.AuthorizationStatus.PROVISIONAL;
+            authStatus === AuthorizationStatus.AUTHORIZED ||
+            authStatus === AuthorizationStatus.PROVISIONAL;
         return enabled;
     } catch (err) {
         console.warn('[Notifications] Permission error:', err);
@@ -33,7 +42,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 export async function getFCMToken(): Promise<string | null> {
     try {
-        const token = await messaging().getToken();
+        const token = await getToken(getMessaging());
         console.log('[Notifications] FCM token:', token?.slice(0, 20) + '...');
         return token;
     } catch (err) {
@@ -43,7 +52,7 @@ export async function getFCMToken(): Promise<string | null> {
 }
 
 export function setupForegroundHandler() {
-    messaging().onMessage(async (remoteMessage) => {
+    onMessage(getMessaging(), async (remoteMessage) => {
         const title = remoteMessage.notification?.title || 'Notification';
         const body = remoteMessage.notification?.body || '';
         // Show in-app alert for foreground messages
@@ -52,7 +61,7 @@ export function setupForegroundHandler() {
 }
 
 export function setupBackgroundHandler() {
-    messaging().setBackgroundMessageHandler(async (remoteMessage) => {
+    setBackgroundMessageHandler(getMessaging(), async (remoteMessage) => {
         console.log('[Notifications] Background message:', remoteMessage.messageId);
         // Background messages are handled by the system notification tray automatically.
         // This handler is for any data-only messages that need processing.
@@ -65,7 +74,7 @@ export function setupBackgroundHandler() {
  */
 export async function subscribeToRestaurant(restaurantId: string): Promise<void> {
     try {
-        await messaging().subscribeToTopic(`restaurant_${restaurantId}`);
+        await subscribeToTopic(getMessaging(), `restaurant_${restaurantId}`);
         console.log('[Notifications] Subscribed to restaurant topic');
     } catch (err) {
         console.warn('[Notifications] Subscribe error:', err);
@@ -77,7 +86,7 @@ export async function subscribeToRestaurant(restaurantId: string): Promise<void>
  */
 export async function unsubscribeFromRestaurant(restaurantId: string): Promise<void> {
     try {
-        await messaging().unsubscribeFromTopic(`restaurant_${restaurantId}`);
+        await unsubscribeFromTopic(getMessaging(), `restaurant_${restaurantId}`);
         console.log('[Notifications] Unsubscribed from restaurant topic');
     } catch (err) {
         console.warn('[Notifications] Unsubscribe error:', err);

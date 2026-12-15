@@ -6,7 +6,7 @@ A production-grade, multi-tenant monorepo for managing an Indian Restaurant.
 - **Monorepo:** pnpm + Turborepo
 - **Backend:** Node.js, Express.js, Socket.io, Mongoose (MongoDB Atlas), ioredis (Redis)
 - **Frontend (Web):** React 18, Vite, Tailwind CSS (Manager & Kitchen Staff UI)
-- **Frontend (Mobile):** React Native, Expo (Waiter App)
+- **Frontend (Mobile):** React Native CLI (`apps/mobile-rn`)
 - **Cloud & Auth:** Firebase Auth, AWS S3, Razorpay, Anthropic Claude
 - **Local Dev:** Docker Compose
 

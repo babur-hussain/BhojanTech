@@ -4,10 +4,28 @@ import { SocketEvents } from '../constants/socketEvents';
 
 let socket: Socket | null = null;
 let reconnectAttempts = 0;
+let currentRestaurantId: string | null = null;
+let currentBranchId: string | null = null;
 const MAX_RECONNECT_DELAY = 30000; // 30s cap
 
-export function connectSocket(token: string, restaurantId: string) {
-    if (socket?.connected) return;
+export function connectSocket(token: string, restaurantId: string, branchId?: string | null) {
+    currentRestaurantId = restaurantId;
+    if (branchId !== undefined) {
+        currentBranchId = branchId && branchId !== 'all' ? branchId : null;
+    }
+
+    if (socket?.connected) {
+        socket.emit(SocketEvents.JOIN_RESTAURANT, {
+            restaurantId,
+            ...(currentBranchId ? { branchId: currentBranchId } : {}),
+        });
+        return;
+    }
+
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
 
     socket = io(API_BASE_URL, {
         transports: ['websocket'],
@@ -19,19 +37,27 @@ export function connectSocket(token: string, restaurantId: string) {
 
     socket.on('connect', () => {
         reconnectAttempts = 0;
-        socket?.emit(SocketEvents.JOIN_RESTAURANT, restaurantId);
-        console.log('[Socket] Connected & joined restaurant room');
+        if (currentRestaurantId) {
+            socket?.emit(SocketEvents.JOIN_RESTAURANT, {
+                restaurantId: currentRestaurantId,
+                ...(currentBranchId ? { branchId: currentBranchId } : {}),
+            });
+        }
     });
 
-    socket.on('disconnect', (reason) => {
-        console.log('[Socket] Disconnected:', reason);
-    });
-
-    socket.on('connect_error', (err) => {
+    socket.on('connect_error', () => {
         reconnectAttempts++;
-        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), MAX_RECONNECT_DELAY);
-        console.log(`[Socket] Reconnect attempt ${reconnectAttempts}, next in ${delay}ms`);
     });
+}
+
+export function updateSocketBranch(branchId?: string | null) {
+    currentBranchId = branchId && branchId !== 'all' ? branchId : null;
+    if (socket?.connected && currentRestaurantId) {
+        socket.emit(SocketEvents.JOIN_RESTAURANT, {
+            restaurantId: currentRestaurantId,
+            ...(currentBranchId ? { branchId: currentBranchId } : {}),
+        });
+    }
 }
 
 export function disconnectSocket() {
@@ -40,6 +66,8 @@ export function disconnectSocket() {
         socket = null;
         reconnectAttempts = 0;
     }
+    currentRestaurantId = null;
+    currentBranchId = null;
 }
 
 export function getSocket(): Socket | null {

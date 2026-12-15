@@ -38,7 +38,6 @@ echo "📦 Syncing code to EC2 ($SERVER_IP)..."
 rsync -avz --exclude 'node_modules' \
            --exclude '.git' \
            --exclude 'apps/web' \
-           --exclude 'apps/mobile' \
            --exclude 'apps/mobile-rn' \
            --exclude 'apps/customer-web' \
            --exclude 'dist' \

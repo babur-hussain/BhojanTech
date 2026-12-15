@@ -1,29 +1,44 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { UserRole } from '../types';
-import { setAuthToken } from '../services/api';
+import { registerAuthHandlers, setAuthToken, setRefreshToken } from '../services/api';
 import { connectSocket, disconnectSocket } from '../services/socket';
-// import * as Keychain from 'react-native-keychain';
+import { useBranchStore } from './branchStore';
 
-interface AuthUser {
+const AUTH_STORAGE_KEY = '@bhojantech/auth_session';
+
+export interface AuthUser {
     id: string;
     role: UserRole;
     restaurantId?: string;
     branchId?: string;
+    accessibleBranches?: string[];
     name?: string;
+    email?: string;
+    phoneNumber?: string;
     selectedBranchId?: string | null;
     permissions?: string[];
+}
+
+interface StoredSession {
+    user: AuthUser;
+    token: string;
+    refreshToken?: string | null;
 }
 
 interface AuthState {
     user: AuthUser | null;
     token: string | null;
     refreshToken: string | null;
+    isInitializing: boolean;
     isLoading: boolean;
     isAuthenticated: boolean;
 
     setAuth: (user: AuthUser, token: string, refreshToken?: string) => void;
+    hydrateFromStorage: () => Promise<StoredSession | null>;
     logout: () => void;
     setLoading: (loading: boolean) => void;
+    setInitializing: (initializing: boolean) => void;
 
     // Helpers
     isOwnerOrManager: () => boolean;
@@ -31,42 +46,129 @@ interface AuthState {
     isKitchen: () => boolean;
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
-    user: null,
-    token: null,
-    refreshToken: null,
-    isLoading: false,
-    isAuthenticated: false,
-
-    setAuth: (user, token, refreshToken) => {
-        setAuthToken(token);
-        if (user.restaurantId) {
-            connectSocket(token, user.restaurantId);
+async function persistSession(session: StoredSession | null) {
+    try {
+        if (session) {
+            await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+        } else {
+            await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
         }
-        // Persist to Keychain
-        // Keychain.setGenericPassword('auth', JSON.stringify({ user, token, refreshToken }));
-        set({
-            user,
-            token,
-            refreshToken: refreshToken || null,
-            isAuthenticated: true,
-            isLoading: false,
-        });
-    },
+    } catch {
+        // Non-fatal storage error
+    }
+}
 
-    logout: () => {
-        setAuthToken(null);
-        disconnectSocket();
-        // Keychain.resetGenericPassword();
-        set({ user: null, token: null, refreshToken: null, isAuthenticated: false, isLoading: false });
-    },
+export const useAuthStore = create<AuthState>((set, get) => {
+    registerAuthHandlers({
+        onTokensRefreshed: (nextToken, nextRefreshToken, updatedUser) => {
+            const currentUser = get().user;
+            const mergedUser = updatedUser ? { ...currentUser, ...updatedUser } : currentUser;
+            setAuthToken(nextToken);
+            setRefreshToken(nextRefreshToken || null);
+            if (mergedUser) {
+                persistSession({
+                    user: mergedUser,
+                    token: nextToken,
+                    refreshToken: nextRefreshToken || null,
+                });
+                if (mergedUser.restaurantId) {
+                    connectSocket(nextToken, mergedUser.restaurantId);
+                }
+            }
+            set({
+                user: mergedUser,
+                token: nextToken,
+                refreshToken: nextRefreshToken || null,
+            });
+        },
+        onAuthExpired: () => {
+            get().logout();
+        },
+    });
 
-    setLoading: (loading) => set({ isLoading: loading }),
+    return {
+        user: null,
+        token: null,
+        refreshToken: null,
+        isInitializing: true,
+        isLoading: false,
+        isAuthenticated: false,
 
-    isOwnerOrManager: () => {
-        const role = get().user?.role;
-        return role === UserRole.OWNER || role === UserRole.MANAGER;
-    },
-    isWaiter: () => get().user?.role === UserRole.WAITER,
-    isKitchen: () => get().user?.role === UserRole.KITCHEN_STAFF,
-}));
+        setAuth: (user, token, refreshToken) => {
+            setAuthToken(token);
+            setRefreshToken(refreshToken || null);
+            const branchStore = useBranchStore.getState();
+            const initialBranch = user.selectedBranchId || user.branchId || null;
+            if (initialBranch) {
+                branchStore.initFromServer(initialBranch);
+            }
+            if (user.restaurantId) {
+                connectSocket(token, user.restaurantId, initialBranch);
+                branchStore.fetchBranches();
+            }
+            persistSession({ user, token, refreshToken: refreshToken || null });
+            set({
+                user,
+                token,
+                refreshToken: refreshToken || null,
+                isAuthenticated: true,
+                isLoading: false,
+                isInitializing: false,
+            });
+        },
+
+        hydrateFromStorage: async () => {
+            try {
+                const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw) as StoredSession;
+                if (!parsed?.user || !parsed?.token) return null;
+                setAuthToken(parsed.token);
+                setRefreshToken(parsed.refreshToken || null);
+                if (parsed.user.restaurantId) {
+                    connectSocket(parsed.token, parsed.user.restaurantId);
+                }
+                set({
+                    user: parsed.user,
+                    token: parsed.token,
+                    refreshToken: parsed.refreshToken || null,
+                    isAuthenticated: true,
+                });
+                return parsed;
+            } catch {
+                return null;
+            }
+        },
+
+        logout: () => {
+            setAuthToken(null);
+            setRefreshToken(null);
+            disconnectSocket();
+            useBranchStore.getState().clearBranches();
+            persistSession(null);
+            set({
+                user: null,
+                token: null,
+                refreshToken: null,
+                isAuthenticated: false,
+                isLoading: false,
+                isInitializing: false,
+            });
+        },
+
+        setLoading: (loading) => set({ isLoading: loading }),
+        setInitializing: (initializing) => set({ isInitializing: initializing }),
+
+        isOwnerOrManager: () => {
+            const role = get().user?.role;
+            return (
+                role === UserRole.SUPER_OWNER ||
+                role === UserRole.OWNER ||
+                role === UserRole.BRANCH_MANAGER ||
+                role === UserRole.MANAGER
+            );
+        },
+        isWaiter: () => get().user?.role === UserRole.WAITER,
+        isKitchen: () => get().user?.role === UserRole.KITCHEN_STAFF,
+    };
+});

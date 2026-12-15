@@ -1,18 +1,44 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, Linking } from 'react-native';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import {
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    StyleSheet,
+    Alert,
+    Linking,
+    TextInput,
+    ActivityIndicator,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
 import { api } from '../../services/api';
 import { Endpoints } from '../../constants/api';
 import { inrFormat } from '../../utils/formatters';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { isValidIndianPhone } from '../../utils/validators';
+import { useTablesStore } from '../../store/tablesStore';
+import { useOrdersStore } from '../../store/ordersStore';
+import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
 interface BillPreview {
+    order?: {
+        id: string;
+        tableNumber: string;
+        customerName?: string;
+        customerPhone?: string;
+    };
     subtotalINR: number;
-    gstBreakup: any[];
+    gstBreakup: Array<{ slab: number; taxableAmount: number; cgst: number; sgst: number }>;
     totalGSTINR: number;
     grandTotalINR: number;
-    lineItems: any[];
+    roundOff?: number;
+    lineItems: Array<{ name: string; variantName?: string; quantity: number; lineTotal: number }>;
+}
+
+interface RestaurantInfo {
+    name?: string;
+    upiId?: string;
 }
 
 export default function BillingScreen() {
@@ -20,29 +46,112 @@ export default function BillingScreen() {
     const navigation = useNavigation<any>();
     const { orderId } = route.params || {};
     const [preview, setPreview] = useState<BillPreview | null>(null);
+    const [restaurantInfo, setRestaurantInfo] = useState<RestaurantInfo | null>(null);
+    const [loadingPreview, setLoadingPreview] = useState(true);
     const [paymentMode, setPaymentMode] = useState<'CASH' | 'CARD' | 'UPI'>('CASH');
+    const [customerPhone, setCustomerPhone] = useState('');
+    const [customerName, setCustomerName] = useState('');
+    const [loyaltyInfo, setLoyaltyInfo] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
-        if (orderId) {
-            api<BillPreview>(Endpoints.BILLING_PREVIEW(orderId)).then(setPreview).catch(console.warn);
-        }
+        if (!orderId) return;
+        Promise.all([
+            api<BillPreview>(Endpoints.BILLING_PREVIEW(orderId)),
+            api<RestaurantInfo>(Endpoints.RESTAURANT_PRINT_INFO).catch(() => null),
+        ])
+            .then(([bill, info]) => {
+                setPreview(bill);
+                if (info) setRestaurantInfo(info);
+                if (bill?.order?.customerPhone) setCustomerPhone(bill.order.customerPhone);
+                if (bill?.order?.customerName) setCustomerName(bill.order.customerName);
+            })
+            .catch((err: any) => Alert.alert('Error', err?.message || 'Could not load bill preview'))
+            .finally(() => setLoadingPreview(false));
     }, [orderId]);
 
+    const handlePhoneChange = async (text: string) => {
+        const digits = text.replace(/\D/g, '').slice(0, 10);
+        setCustomerPhone(digits);
+        setLoyaltyInfo(null);
+        if (isValidIndianPhone(digits)) {
+            try {
+                const res = await api<{
+                    found: boolean;
+                    customer?: { name: string; tier: string; loyaltyPoints: number };
+                }>(Endpoints.BILLING_CUSTOMER(digits));
+                if (res.found && res.customer) {
+                    if (!customerName.trim()) {
+                        setCustomerName(res.customer.name);
+                    }
+                    setLoyaltyInfo(`${res.customer.tier} · ${res.customer.loyaltyPoints} pts`);
+                }
+            } catch {
+                // New customer — ignore 404
+            }
+        }
+    };
+
     const handlePay = async () => {
+        const cleanPhone = customerPhone.replace(/\D/g, '');
+        if (!isValidIndianPhone(cleanPhone)) {
+            Alert.alert('Customer Phone Required', 'Please enter a valid 10-digit customer mobile number.');
+            return;
+        }
+        if (!customerName.trim()) {
+            Alert.alert('Customer Name Required', 'Please enter the customer name for the invoice.');
+            return;
+        }
+
         setLoading(true);
         try {
             await api(Endpoints.BILLING_PAY, {
                 method: 'POST',
-                body: { orderId, paymentMode, amountPaidINR: preview?.grandTotalINR },
+                body: {
+                    orderId,
+                    paymentMode,
+                    amountPaidINR: preview?.grandTotalINR,
+                    customerPhone: cleanPhone,
+                    customerName: customerName.trim(),
+                },
             });
-            Alert.alert('Payment Successful ✅', 'Table has been cleared.', [
-                { text: 'OK', onPress: () => navigation.popToTop() },
+            ReactNativeHapticFeedback.trigger('notificationSuccess');
+            await Promise.all([
+                useTablesStore.getState().fetchTables(),
+                useOrdersStore.getState().fetchActiveOrders(),
+            ]);
+            Alert.alert('Payment Settled', 'Invoice generated and table cleared.', [
+                { text: 'Done', onPress: () => navigation.popToTop() },
             ]);
         } catch (err: any) {
-            Alert.alert('Error', err.message || 'Payment failed');
+            Alert.alert('Payment Failed', err?.message || 'Could not settle payment');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleUPIPay = async () => {
+        const cleanPhone = customerPhone.replace(/\D/g, '');
+        if (!isValidIndianPhone(cleanPhone) || !customerName.trim()) {
+            Alert.alert('Customer Details Required', 'Enter customer mobile and name before opening UPI.');
+            return;
+        }
+        if (!restaurantInfo?.upiId) {
+            handlePay();
+            return;
+        }
+        const upiLink = `upi://pay?pa=${encodeURIComponent(restaurantInfo.upiId)}&pn=${encodeURIComponent(restaurantInfo.name || 'BhojanTech')}&am=${preview?.grandTotalINR || 0}&cu=INR`;
+        try {
+            await Linking.openURL(upiLink);
+            Alert.alert('Confirm UPI Payment', 'Did the UPI payment succeed?', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Confirm Paid', onPress: handlePay },
+            ]);
+        } catch {
+            Alert.alert('No UPI App Found', 'Settle manually once payment is received.', [
+                { text: 'Confirm Paid', onPress: handlePay },
+                { text: 'Cancel', style: 'cancel' },
+            ]);
         }
     };
 
@@ -56,78 +165,108 @@ export default function BillingScreen() {
         <SafeAreaView style={styles.container} edges={['top']}>
             <View style={styles.header}>
                 <TouchableOpacity onPress={() => navigation.goBack()}>
-                    <Text style={styles.back}>← Back</Text>
+                    <Text style={styles.back}>‹ Back</Text>
                 </TouchableOpacity>
-                <Text style={styles.title}>Bill</Text>
+                <Text style={styles.title}>
+                    Bill{preview?.order?.tableNumber ? ` · Table ${preview.order.tableNumber}` : ''}
+                </Text>
             </View>
 
-            <ScrollView contentContainerStyle={styles.scroll}>
-                {preview?.lineItems.map((item: any, idx: number) => (
-                    <View key={idx} style={styles.lineItem}>
-                        <Text style={styles.liName}>{item.quantity}× {item.name}</Text>
-                        <Text style={styles.liPrice}>{inrFormat(item.lineTotal)}</Text>
+            {loadingPreview ? (
+                <View style={styles.loadingBox}>
+                    <ActivityIndicator size="large" color={Colors.saffron} />
+                </View>
+            ) : (
+                <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+                    {/* Customer Details */}
+                    <View style={styles.card}>
+                        <View style={styles.cardHeaderRow}>
+                            <Text style={styles.sectionTitle}>Customer Details</Text>
+                            {loyaltyInfo ? <Text style={styles.loyaltyBadge}>★ {loyaltyInfo}</Text> : null}
+                        </View>
+                        <TextInput
+                            style={styles.input}
+                            value={customerPhone}
+                            onChangeText={handlePhoneChange}
+                            placeholder="10-digit mobile number *"
+                            placeholderTextColor={Colors.textMuted}
+                            keyboardType="phone-pad"
+                            maxLength={10}
+                        />
+                        <TextInput
+                            style={[styles.input, { marginTop: Spacing.sm }]}
+                            value={customerName}
+                            onChangeText={setCustomerName}
+                            placeholder="Customer name *"
+                            placeholderTextColor={Colors.textMuted}
+                        />
                     </View>
-                ))}
 
-                <View style={styles.divider} />
-                <View style={styles.summaryRow}>
-                    <Text style={styles.summLabel}>Subtotal</Text>
-                    <Text style={styles.summValue}>{inrFormat(preview?.subtotalINR || 0)}</Text>
-                </View>
-                <View style={styles.summaryRow}>
-                    <Text style={styles.summLabel}>GST</Text>
-                    <Text style={styles.summValue}>{inrFormat(preview?.totalGSTINR || 0)}</Text>
-                </View>
-                <View style={[styles.summaryRow, styles.grandRow]}>
-                    <Text style={styles.grandLabel}>Grand Total</Text>
-                    <Text style={styles.grandValue}>{inrFormat(preview?.grandTotalINR || 0)}</Text>
-                </View>
+                    {/* Line Items & GST */}
+                    <View style={styles.card}>
+                        <Text style={styles.sectionTitle}>Itemized Summary</Text>
+                        {preview?.lineItems.map((item, idx) => (
+                            <View key={idx} style={styles.lineItem}>
+                                <Text style={styles.liName}>
+                                    {item.quantity}× {item.name}
+                                    {item.variantName ? ` (${item.variantName})` : ''}
+                                </Text>
+                                <Text style={styles.liPrice}>{inrFormat(item.lineTotal)}</Text>
+                            </View>
+                        ))}
 
-                <Text style={styles.sectionTitle}>Payment Mode</Text>
-                <View style={styles.modeRow}>
-                    {MODES.map((m) => (
-                        <TouchableOpacity
-                            key={m.key}
-                            style={[styles.modeBtn, paymentMode === m.key && styles.modeBtnActive]}
-                            onPress={() => setPaymentMode(m.key)}
-                        >
-                            <Text style={styles.modeEmoji}>{m.emoji}</Text>
-                            <Text style={[styles.modeLabel, paymentMode === m.key && styles.modeLabelActive]}>{m.label}</Text>
-                        </TouchableOpacity>
-                    ))}
-                </View>
-            </ScrollView>
+                        <View style={styles.divider} />
+                        <View style={styles.summaryRow}>
+                            <Text style={styles.summLabel}>Subtotal (incl. GST)</Text>
+                            <Text style={styles.summValue}>{inrFormat(preview?.subtotalINR || 0)}</Text>
+                        </View>
+                        <View style={styles.summaryRow}>
+                            <Text style={styles.summLabel}>Included GST</Text>
+                            <Text style={styles.summValue}>{inrFormat(preview?.totalGSTINR || 0)}</Text>
+                        </View>
+                        <View style={[styles.summaryRow, styles.grandRow]}>
+                            <Text style={styles.grandLabel}>Grand Total</Text>
+                            <Text style={styles.grandValue}>{inrFormat(preview?.grandTotalINR || 0)}</Text>
+                        </View>
+                    </View>
+
+                    {/* Payment Mode */}
+                    <Text style={styles.modeHeading}>Payment Mode</Text>
+                    <View style={styles.modeRow}>
+                        {MODES.map((m) => (
+                            <TouchableOpacity
+                                key={m.key}
+                                style={[styles.modeBtn, paymentMode === m.key && styles.modeBtnActive]}
+                                onPress={() => setPaymentMode(m.key)}
+                            >
+                                <Text style={styles.modeEmoji}>{m.emoji}</Text>
+                                <Text style={[styles.modeLabel, paymentMode === m.key && styles.modeLabelActive]}>
+                                    {m.label}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+                </ScrollView>
+            )}
 
             <View style={styles.footer}>
-                {paymentMode === 'UPI' ? (
-                    <TouchableOpacity
-                        style={[styles.payBtn, { backgroundColor: Colors.upi }, loading && styles.payBtnDisabled]}
-                        onPress={async () => {
-                            const upiLink = `upi://pay?pa=restaurant@upi&pn=Restaurant&am=${preview?.grandTotalINR}&cu=INR`;
-                            try {
-                                await Linking.openURL(upiLink);
-                                // After successful redirect, we would ideally verify. For now, we proceed to handlePay.
-                                handlePay();
-                            } catch {
-                                Alert.alert('UPI Error', 'No UPI app found on your phone. Please verify payment manually.', [
-                                    { text: 'Verify Manually', onPress: handlePay },
-                                    { text: 'Cancel', style: 'cancel' }
-                                ]);
-                            }
-                        }}
-                        disabled={loading || !preview}
-                    >
-                        <Text style={styles.payBtnText}>{loading ? 'Processing...' : `Open UPI App & Pay ${inrFormat(preview?.grandTotalINR || 0)}`}</Text>
-                    </TouchableOpacity>
-                ) : (
-                    <TouchableOpacity
-                        style={[styles.payBtn, loading && styles.payBtnDisabled]}
-                        onPress={handlePay}
-                        disabled={loading || !preview}
-                    >
-                        <Text style={styles.payBtnText}>{loading ? 'Processing...' : `Pay ${inrFormat(preview?.grandTotalINR || 0)}`}</Text>
-                    </TouchableOpacity>
-                )}
+                <TouchableOpacity
+                    style={[
+                        styles.payBtn,
+                        paymentMode === 'UPI' && { backgroundColor: Colors.upi },
+                        (loading || !preview) && styles.payBtnDisabled,
+                    ]}
+                    onPress={paymentMode === 'UPI' ? handleUPIPay : handlePay}
+                    disabled={loading || !preview}
+                >
+                    <Text style={styles.payBtnText}>
+                        {loading
+                            ? 'Settling Bill...'
+                            : paymentMode === 'UPI' && restaurantInfo?.upiId
+                                ? `Pay via UPI · ${inrFormat(preview?.grandTotalINR || 0)}`
+                                : `Settle ${inrFormat(preview?.grandTotalINR || 0)}`}
+                    </Text>
+                </TouchableOpacity>
             </View>
         </SafeAreaView>
     );
@@ -136,28 +275,42 @@ export default function BillingScreen() {
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: Colors.cream },
     header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
-    back: { fontSize: FontSize.base, color: Colors.saffron, fontWeight: '600', marginRight: Spacing.md },
-    title: { fontSize: FontSize.lg, fontWeight: '900', color: Colors.maroon },
-    scroll: { padding: Spacing.lg },
-    lineItem: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Spacing.sm },
-    liName: { fontSize: FontSize.base, color: Colors.gray700 },
-    liPrice: { fontSize: FontSize.base, color: Colors.gray900, fontWeight: '600' },
-    divider: { height: 1, backgroundColor: Colors.gray200, marginVertical: Spacing.lg },
-    summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.sm },
-    summLabel: { fontSize: FontSize.base, color: Colors.gray500 },
-    summValue: { fontSize: FontSize.base, color: Colors.gray700, fontWeight: '600' },
-    grandRow: { marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: 2, borderTopColor: Colors.maroon },
-    grandLabel: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.maroon },
-    grandValue: { fontSize: FontSize.xl, fontWeight: '900', color: Colors.maroon },
-    sectionTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.gray800, marginTop: Spacing.xxl, marginBottom: Spacing.md },
-    modeRow: { flexDirection: 'row', justifyContent: 'space-between' },
-    modeBtn: { flex: 1, alignItems: 'center', paddingVertical: Spacing.lg, borderRadius: Radius.lg, backgroundColor: Colors.white, marginHorizontal: 4, borderWidth: 2, borderColor: Colors.gray200 },
-    modeBtnActive: { borderColor: Colors.saffron, backgroundColor: Colors.saffron + '10' },
-    modeEmoji: { fontSize: 28, marginBottom: Spacing.xs },
-    modeLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.gray600 },
-    modeLabelActive: { color: Colors.saffron },
-    footer: { padding: Spacing.lg, backgroundColor: Colors.white, borderTopWidth: 1, borderTopColor: Colors.gray200 },
-    payBtn: { backgroundColor: Colors.success, borderRadius: Radius.lg, paddingVertical: Spacing.lg, alignItems: 'center' },
-    payBtnDisabled: { opacity: 0.6 },
-    payBtnText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '800' },
+    back: { fontSize: FontSize.md, color: Colors.saffronDark, fontWeight: '600', marginRight: Spacing.md },
+    title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
+    loadingBox: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+    card: {
+        backgroundColor: Colors.white,
+        borderRadius: Radius.xl,
+        padding: Spacing.lg,
+        marginBottom: Spacing.md,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        ...Shadows.card,
+    },
+    cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
+    sectionTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary },
+    loyaltyBadge: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.saffronDark, backgroundColor: Colors.saffronTint, paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full },
+    input: { backgroundColor: Colors.cream, borderRadius: Radius.lg, paddingHorizontal: Spacing.md, paddingVertical: 10, fontSize: FontSize.base, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.borderLight },
+    lineItem: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
+    liName: { fontSize: FontSize.sm, color: Colors.textPrimary, flex: 1, paddingRight: Spacing.sm },
+    liPrice: { fontSize: FontSize.sm, color: Colors.textPrimary, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    divider: { height: 1, backgroundColor: Colors.borderLight, marginVertical: Spacing.md },
+    summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+    summLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
+    summValue: { fontSize: FontSize.sm, color: Colors.textPrimary, fontWeight: '600', fontVariant: ['tabular-nums'] },
+    grandRow: { marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: 1, borderTopColor: Colors.borderMedium },
+    grandLabel: { fontSize: FontSize.md, fontWeight: '800', color: Colors.maroon },
+    grandValue: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.maroon, fontVariant: ['tabular-nums'] },
+    modeHeading: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: Spacing.sm, marginBottom: Spacing.sm },
+    modeRow: { flexDirection: 'row', gap: Spacing.sm },
+    modeBtn: { flex: 1, alignItems: 'center', paddingVertical: Spacing.lg, borderRadius: Radius.xl, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: Colors.borderLight, ...Shadows.sm },
+    modeBtnActive: { borderColor: Colors.saffron, backgroundColor: Colors.saffronTint },
+    modeEmoji: { fontSize: 24, marginBottom: 4 },
+    modeLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textSecondary },
+    modeLabelActive: { color: Colors.saffronDark, fontWeight: '700' },
+    footer: { padding: Spacing.lg, backgroundColor: Colors.white, borderTopWidth: 1, borderTopColor: Colors.borderLight },
+    payBtn: { backgroundColor: Colors.success, borderRadius: Radius.lg, paddingVertical: Spacing.lg, alignItems: 'center', ...Shadows.sm },
+    payBtnDisabled: { opacity: 0.55 },
+    payBtnText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

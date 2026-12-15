@@ -5,7 +5,10 @@ require Pod::Executable.execute_command('node', ['-p',
     {paths: [process.argv[1]]},
   )', __dir__]).strip
 
-platform :ios, min_ios_version_supported
+ENV['USE_FRAMEWORKS'] ||= 'static'
+$RNFirebaseAsStaticFramework = true
+
+platform :ios, '26.0'
 prepare_react_native_project!
 
 # If you are using a `react-native-flipper` your iOS build will fail when `NO_FLIPPER=1` is set.
@@ -17,7 +20,7 @@ prepare_react_native_project!
 #   dependencies: {
 #     ...(process.env.NO_FLIPPER ? { 'react-native-flipper': { platforms: { ios: null } } } : {}),
 # ```
-flipper_config = ENV['NO_FLIPPER'] == "1" ? FlipperConfiguration.disabled : FlipperConfiguration.enabled
+flipper_config = FlipperConfiguration.disabled
 
 linkage = ENV['USE_FRAMEWORKS']
 if linkage != nil
@@ -27,9 +30,10 @@ end
 
 target 'RestaurantApp' do
   config = use_native_modules!
+  rn_path = Pathname.new(File.realpath(File.expand_path(config[:reactNativePath], __dir__))).relative_path_from(Pathname.new(__dir__)).to_s
 
   use_react_native!(
-    :path => config[:reactNativePath],
+    :path => rn_path,
     # Enables Flipper.
     #
     # Note that if you have use_frameworks! enabled, Flipper will not work and
@@ -48,8 +52,44 @@ target 'RestaurantApp' do
     # https://github.com/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
     react_native_post_install(
       installer,
-      config[:reactNativePath],
+      rn_path,
       :mac_catalyst_enabled => false
     )
+    installer.pods_project.targets.each do |target|
+      target.build_phases.each do |phase|
+        if phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
+          phase.always_out_of_date = '1'
+        end
+      end
+      target.build_configurations.each do |build_config|
+        if build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 26.0
+          build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '26.0'
+        end
+        build_config.build_settings['GCC_WARN_INHIBIT_ALL_WARNINGS'] = 'YES'
+        build_config.build_settings['SWIFT_SUPPRESS_WARNINGS'] = 'YES'
+        build_config.build_settings['OTHER_LIBTOOLFLAGS'] = '$(inherited) -no_warning_for_no_symbols'
+        if target.name == 'Yoga'
+          build_config.build_settings['HEADER_SEARCH_PATHS'] ||= ['$(inherited)']
+          build_config.build_settings['HEADER_SEARCH_PATHS'] << '${PODS_TARGET_SRCROOT}'
+        end
+      end
+    end
+    installer.aggregate_targets.each do |aggregate_target|
+      aggregate_target.user_project.targets.each do |user_target|
+        user_target.build_phases.each do |phase|
+          if phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase) &&
+             (phase.name == 'Bundle React Native code and images' || phase.name == '[CP-User] [RNFB] Core Configuration')
+            phase.always_out_of_date = '1'
+          end
+        end
+      end
+      aggregate_target.user_project.save
+    end
+    Dir.glob(File.join(__dir__, 'Pods/Target Support Files/**/*.xcconfig')).each do |xcconfig_path|
+      content = File.read(xcconfig_path)
+      if content.include?('TOOLCHAIN_DIR')
+        File.write(xcconfig_path, content.gsub('${TOOLCHAIN_DIR}', '$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain').gsub('$(TOOLCHAIN_DIR)', '$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain'))
+      end
+    end
   end
 end

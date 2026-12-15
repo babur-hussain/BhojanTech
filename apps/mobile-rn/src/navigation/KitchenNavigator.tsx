@@ -1,13 +1,23 @@
 import React from 'react';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import SidebarLayout from '../components/SidebarLayout';
+import { SidebarCategory } from '../components/SidebarDrawer';
 import KDSScreen from '../screens/kitchen/KDSScreen';
 
-const Stack = createNativeStackNavigator();
+const KITCHEN_CATEGORIES: SidebarCategory[] = [
+    {
+        id: 'kitchen',
+        label: 'Kitchen',
+        items: [{ key: 'KDS', label: 'Kitchen Display', icon: '🍳' }],
+    },
+];
 
 export default function KitchenNavigator() {
     return (
-        <Stack.Navigator screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="KDS" component={KDSScreen} />
-        </Stack.Navigator>
+        <SidebarLayout
+            categories={KITCHEN_CATEGORIES}
+            initialRoute="KDS"
+            renderScreen={() => <KDSScreen />}
+            darkHeader
+        />
     );
 }

@@ -7,13 +7,13 @@
  */
 
 import React, { useEffect } from 'react';
-import { StatusBar, useColorScheme } from 'react-native';
+import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import RootNavigator from './navigation/RootNavigator';
+import ErrorBoundary from './components/ErrorBoundary';
 import {
     setupForegroundHandler,
-    setupBackgroundHandler,
     requestNotificationPermission,
     getFCMToken,
     subscribeToRestaurant,
@@ -23,15 +23,17 @@ import { api } from './services/api';
 import OfflineBanner from './components/OfflineBanner';
 import { Colors } from './constants/theme';
 import { useAuthStore } from './store/authStore';
+import { bootstrapAuthSession } from './hooks/useAuth';
 
 export default function App() {
-    const colorScheme = useColorScheme();
     const restaurantId = useAuthStore((s) => s.user?.restaurantId);
 
     useEffect(() => {
+        // Restore persisted auth session and listen to Firebase Auth state
+        const unsubAuth = bootstrapAuthSession();
+
         // Setup push notification handlers
         setupForegroundHandler();
-        setupBackgroundHandler();
 
         // Request notification permission and get FCM token
         requestNotificationPermission().then((enabled) => {
@@ -49,6 +51,7 @@ export default function App() {
         });
 
         return () => {
+            unsubAuth();
             unsubNetInfo();
         };
     }, []);
@@ -64,11 +67,13 @@ export default function App() {
         <GestureHandlerRootView style={{ flex: 1 }}>
             <SafeAreaProvider>
                 <StatusBar
-                    barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+                    barStyle="dark-content"
                     backgroundColor={Colors.cream}
                 />
                 <OfflineBanner />
-                <RootNavigator />
+                <ErrorBoundary>
+                    <RootNavigator />
+                </ErrorBoundary>
                 {/* <Toast /> */}
             </SafeAreaProvider>
         </GestureHandlerRootView>

@@ -1,22 +1,22 @@
-// Socket.io event names — must match backend io.emit() calls
+// Socket.io event names — matched to backend io.to(...).emit(...) calls
 export const SocketEvents = {
     // Connection
     JOIN_RESTAURANT: 'join_restaurant',
 
     // Orders
-    NEW_ORDER: 'new_order',
-    ORDER_UPDATED: 'order_updated',
+    ORDER_UPDATE: 'order_update',
+    BILL_REQUESTED: 'bill_requested',
 
     // KOT / Kitchen
-    ITEM_STATUS_CHANGED: 'item_status_changed',
     KOT_CREATED: 'kot_created',
+    KOT_UPDATE: 'kot_update',
+    WAITER_NOTIFICATION: 'waiter_notification',
 
-    // Tables
-    TABLE_STATUS_CHANGED: 'table_status_changed',
+    // Tables & Menu
+    TABLE_UPDATE: 'table_update',
+    MENU_UPDATE: 'menu_update',
 
-    // Inventory
-    INVENTORY_ALERT: 'inventory_alert',
-
-    // Notifications
-    NOTIFICATION: 'notification',
+    // Delivery
+    DELIVERY_ORDER_PLACED: 'delivery_order_placed',
+    DELIVERY_ORDER_CANCELLED: 'delivery_order_cancelled',
 } as const;

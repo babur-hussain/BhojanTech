@@ -1,13 +1,118 @@
-import { API_BASE_URL } from '../constants/api';
+import { API_BASE_URL, Endpoints } from '../constants/api';
 
 let _token: string | null = null;
+let _refreshToken: string | null = null;
+let _refreshPromise: Promise<string | null> | null = null;
+let _getBranchId: (() => string | null) | null = null;
+
+type RefreshHandler = (
+    accessToken: string,
+    refreshToken: string,
+    user?: any,
+) => void;
+type ExpiredHandler = () => void;
+
+let _onTokensRefreshed: RefreshHandler | null = null;
+let _onAuthExpired: ExpiredHandler | null = null;
 
 export function setAuthToken(token: string | null) {
     _token = token;
 }
 
+export function setRefreshToken(refreshToken: string | null) {
+    _refreshToken = refreshToken;
+}
+
 export function getAuthToken(): string | null {
     return _token;
+}
+
+export function setBranchIdGetter(getter: () => string | null) {
+    _getBranchId = getter;
+}
+
+export function registerAuthHandlers(handlers: {
+    onTokensRefreshed: RefreshHandler;
+    onAuthExpired: ExpiredHandler;
+}) {
+    _onTokensRefreshed = handlers.onTokensRefreshed;
+    _onAuthExpired = handlers.onAuthExpired;
+}
+
+export class ApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+    }
+}
+
+/**
+ * Recursively maps MongoDB `_id` to `id` whenever `id` is missing so
+ * React Native components and Zustand stores always receive `.id`.
+ */
+export function normalizeDocIds<T>(value: T): T {
+    if (Array.isArray(value)) {
+        return value.map((item) => normalizeDocIds(item)) as unknown as T;
+    }
+    if (value && typeof value === 'object') {
+        const obj = value as Record<string, any>;
+        const out: Record<string, any> = {};
+        for (const key of Object.keys(obj)) {
+            out[key] = normalizeDocIds(obj[key]);
+        }
+        if (out._id !== undefined && out.id === undefined) {
+            out.id = String(out._id);
+        }
+        return out as T;
+    }
+    return value;
+}
+
+function buildUrl(endpoint: string, method: string): string {
+    const branchId = _getBranchId?.();
+    let url = `${API_BASE_URL}${endpoint}`;
+    if (branchId && method === 'GET') {
+        const sep = url.includes('?') ? '&' : '?';
+        url = `${url}${sep}_b=${encodeURIComponent(branchId)}`;
+    }
+    return url;
+}
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+    if (!_refreshToken) return null;
+    if (_refreshPromise) return _refreshPromise;
+
+    _refreshPromise = (async () => {
+        try {
+            const res = await fetch(`${API_BASE_URL}${Endpoints.AUTH_REFRESH}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refreshToken: _refreshToken }),
+            });
+            if (!res.ok) {
+                if (res.status === 401 || res.status === 403) {
+                    _onAuthExpired?.();
+                }
+                return null;
+            }
+            const data = normalizeDocIds(await res.json());
+            if (!data?.accessToken) return null;
+            _token = data.accessToken;
+            if (data.refreshToken) {
+                _refreshToken = data.refreshToken;
+            }
+            _onTokensRefreshed?.(data.accessToken, data.refreshToken || _refreshToken || '', data.user);
+            return data.accessToken as string;
+        } catch {
+            return null;
+        } finally {
+            _refreshPromise = null;
+        }
+    })();
+
+    return _refreshPromise;
 }
 
 interface RequestOptions {
@@ -19,27 +124,52 @@ interface RequestOptions {
 export async function api<T = any>(endpoint: string, options: RequestOptions = {}): Promise<T> {
     const { method = 'GET', body, headers = {} } = options;
 
-    const reqHeaders: Record<string, string> = {
-        'Content-Type': 'application/json',
-        ...headers,
+    const buildHeaders = (tokenOverride?: string | null) => {
+        const reqHeaders: Record<string, string> = {
+            'Content-Type': 'application/json',
+            ...headers,
+        };
+        const activeToken = tokenOverride ?? _token;
+        if (activeToken) {
+            reqHeaders['Authorization'] = `Bearer ${activeToken}`;
+        }
+        const branchId = _getBranchId?.();
+        if (branchId && !reqHeaders['x-branch-id']) {
+            reqHeaders['x-branch-id'] = branchId;
+        }
+        return reqHeaders;
     };
 
-    if (_token) {
-        reqHeaders['Authorization'] = `Bearer ${_token}`;
-    }
+    const url = buildUrl(endpoint, method);
 
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-        method,
-        headers: reqHeaders,
-        body: body ? JSON.stringify(body) : undefined,
-    });
+    const doFetch = (tokenOverride?: string | null) =>
+        fetch(url, {
+            method,
+            headers: buildHeaders(tokenOverride),
+            body: body ? JSON.stringify(body) : undefined,
+        });
+
+    let res = await doFetch();
+
+    const isAuthRoute =
+        endpoint === Endpoints.AUTH_LOGIN ||
+        endpoint === Endpoints.AUTH_REFRESH ||
+        endpoint === Endpoints.AUTH_LOGOUT;
+
+    if (res.status === 401 && !isAuthRoute && _refreshToken) {
+        const nextToken = await tryRefreshAccessToken();
+        if (nextToken) {
+            res = await doFetch(nextToken);
+        }
+    }
 
     if (!res.ok) {
         const errorBody = await res.json().catch(() => ({}));
-        throw new Error(errorBody.error || `API Error ${res.status}`);
+        throw new ApiError(errorBody.error || `API Error ${res.status}`, res.status);
     }
 
-    return res.json();
+    const json = await res.json();
+    return normalizeDocIds(json) as T;
 }
 
 // Stream helper for AI chat (SSE)
@@ -54,6 +184,10 @@ export async function streamApi(
     if (_token) {
         reqHeaders['Authorization'] = `Bearer ${_token}`;
     }
+    const branchId = _getBranchId?.();
+    if (branchId) {
+        reqHeaders['x-branch-id'] = branchId;
+    }
 
     const res = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
@@ -61,16 +195,24 @@ export async function streamApi(
         body: JSON.stringify(body),
     });
 
+    if (!res.ok) {
+        const errorBody = await res.json().catch(() => ({}));
+        throw new ApiError(errorBody.error || `AI Error ${res.status}`, res.status);
+    }
+
     const text = await res.text();
-    const lines = text.split('\n\n');
+    const lines = text.split('\n');
     for (const line of lines) {
         if (line.startsWith('data: ')) {
-            const dataStr = line.replace('data: ', '').trim();
-            if (dataStr === '[DONE]') break;
+            const dataStr = line.slice(6).trim();
+            if (!dataStr || dataStr === '[DONE]') continue;
             try {
                 const parsed = JSON.parse(dataStr);
+                if (parsed.type === 'done') break;
                 if (parsed.text) onChunk(parsed.text);
-                if (parsed.error) onChunk(`\nError: ${parsed.error}`);
+                if (parsed.type === 'error' || parsed.error) {
+                    onChunk(`\nError: ${parsed.message || parsed.error}`);
+                }
             } catch { }
         }
     }

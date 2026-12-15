@@ -2,10 +2,13 @@
 // Keep in sync with the monorepo shared types.
 
 export enum UserRole {
+    SUPER_OWNER = 'SUPER_OWNER',
     OWNER = 'OWNER',
+    BRANCH_MANAGER = 'BRANCH_MANAGER',
     MANAGER = 'MANAGER',
     WAITER = 'WAITER',
     KITCHEN_STAFF = 'KITCHEN_STAFF',
+    ACCOUNTANT = 'ACCOUNTANT',
 }
 
 export interface User {
@@ -110,7 +113,7 @@ export interface KOTItem {
     variantName?: string;
     quantity: number;
     notes?: string;
-    status: 'PENDING' | 'PREPARING' | 'READY';
+    status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
 }
 
 export interface KOT {
@@ -120,7 +123,7 @@ export interface KOT {
     tableNumber: string;
     waiterName: string;
     items: KOTItem[];
-    status: 'PENDING' | 'PREPARING' | 'READY';
+    status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
     createdAt: Date;
 }
 
@@ -189,9 +192,12 @@ export interface StaffMember {
     userId: string;
     name: string;
     phone: string;
+    email?: string;
+    designation?: string;
     role: UserRole;
     photoUrl?: string;
     isOnDuty: boolean;
+    currentShift?: string;
     isActive: boolean;
     fcmToken?: string;
 }

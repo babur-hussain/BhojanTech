@@ -1,13 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Dimensions } from 'react-native';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+    View,
+    Text,
+    ScrollView,
+    StyleSheet,
+    TouchableOpacity,
+    RefreshControl,
+    ActivityIndicator,
+} from 'react-native';
+import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
 import { api } from '../../services/api';
 import { Endpoints } from '../../constants/api';
 import { inrFormat, shortInr } from '../../utils/formatters';
-import { SafeAreaView } from 'react-native-safe-area-context';
-// In production: import { LineChart, BarChart } from 'react-native-chart-kit';
-
-const screenWidth = Dimensions.get('window').width;
+import { useBranchStore } from '../../store/branchStore';
 
 interface TrendPoint {
     date: string;
@@ -15,97 +20,305 @@ interface TrendPoint {
     orders: number;
 }
 
-export default function ReportsScreen() {
-    const [trend, setTrend] = useState<TrendPoint[]>([]);
+interface CategoryItem {
+    _id: string;
+    total: number;
+}
 
-    useEffect(() => {
-        api<TrendPoint[]>(Endpoints.ANALYTICS_REVENUE_TREND)
-            .then(setTrend)
-            .catch(() => {
-                // Fallback mock for dev
-                setTrend([
-                    { date: 'Apr 15', revenue: 72000, orders: 38 },
-                    { date: 'Apr 16', revenue: 88000, orders: 51 },
-                    { date: 'Apr 17', revenue: 65000, orders: 34 },
-                    { date: 'Apr 18', revenue: 94000, orders: 56 },
-                    { date: 'Apr 19', revenue: 78000, orders: 42 },
-                    { date: 'Apr 20', revenue: 75000, orders: 40 },
-                    { date: 'Apr 21', revenue: 84500, orders: 47 },
-                ]);
-            });
+interface GSTReport {
+    month: string;
+    totalInvoices: number;
+    totalRevenue: number;
+    totalGST: number;
+    totalCGST: number;
+    totalSGST: number;
+    slabBreakup: Array<{ slab: number; taxable: number; cgst: number; sgst: number; count: number }>;
+}
+
+type ReportTab = 'OVERVIEW' | 'GST';
+
+export default function ReportsScreen() {
+    const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
+    const [tab, setTab] = useState<ReportTab>('OVERVIEW');
+    const [trend, setTrend] = useState<TrendPoint[]>([]);
+    const [categories, setCategories] = useState<CategoryItem[]>([]);
+    const [gst, setGst] = useState<GSTReport | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const fetchReports = useCallback(async () => {
+        try {
+            setError(null);
+            const [trendRes, catRes, gstRes] = await Promise.all([
+                api<TrendPoint[]>(Endpoints.ANALYTICS_REVENUE_TREND),
+                api<CategoryItem[]>(Endpoints.ANALYTICS_CATEGORY),
+                api<GSTReport>(Endpoints.ANALYTICS_GST_REPORT),
+            ]);
+            setTrend(Array.isArray(trendRes) ? trendRes : []);
+            setCategories(Array.isArray(catRes) ? catRes : []);
+            setGst(gstRes || null);
+        } catch (err: any) {
+            setError(err?.message || 'Could not load reports');
+        } finally {
+            setLoading(false);
+        }
     }, []);
 
-    const totalRevenue = trend.reduce((sum, t) => sum + t.revenue, 0);
-    const totalOrders = trend.reduce((sum, t) => sum + t.orders, 0);
+    useEffect(() => {
+        fetchReports();
+    }, [selectedBranchId, fetchReports]);
+
+    const onRefresh = async () => {
+        setRefreshing(true);
+        await fetchReports();
+        setRefreshing(false);
+    };
+
+    const totalRevenue = trend.reduce((sum, t) => sum + (Number(t?.revenue) || 0), 0);
+    const totalOrders = trend.reduce((sum, t) => sum + (Number(t?.orders) || 0), 0);
     const avgRevenue = trend.length > 0 ? totalRevenue / trend.length : 0;
+    const maxRevenue = Math.max(...trend.map((t) => Number(t?.revenue) || 0), 1);
+    const totalCatRevenue = categories.reduce((sum, c) => sum + (Number(c?.total) || 0), 0) || 1;
+
+    const formatDateLabel = (iso: string) => {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return iso;
+        return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    };
 
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
-            <ScrollView contentContainerStyle={styles.scroll}>
-                <Text style={styles.title}>Reports & Analytics</Text>
-
-                {/* Summary Cards */}
-                <View style={styles.summaryRow}>
-                    <View style={styles.summaryCard}>
-                        <Text style={styles.summaryLabel}>7-Day Revenue</Text>
-                        <Text style={styles.summaryValue}>{inrFormat(totalRevenue)}</Text>
-                    </View>
-                    <View style={styles.summaryCard}>
-                        <Text style={styles.summaryLabel}>Total Orders</Text>
-                        <Text style={styles.summaryValue}>{totalOrders}</Text>
-                    </View>
-                    <View style={styles.summaryCard}>
-                        <Text style={styles.summaryLabel}>Avg/Day</Text>
-                        <Text style={styles.summaryValue}>{shortInr(avgRevenue)}</Text>
-                    </View>
-                </View>
-
-                {/* Chart placeholder — use react-native-chart-kit or Victory in production */}
-                <View style={styles.chartBox}>
-                    <Text style={styles.chartTitle}>7-Day Revenue Trend</Text>
-                    <View style={styles.chartPlaceholder}>
-                        {trend.map((t, idx) => (
-                            <View key={idx} style={styles.bar}>
-                                <View style={[styles.barFill, { height: `${(t.revenue / 100000) * 100}%` }]} />
-                                <Text style={styles.barLabel}>{t.date.split(' ')[1]}</Text>
-                            </View>
-                        ))}
-                    </View>
-                </View>
-
-                {/* Revenue table */}
-                <View style={styles.tableBox}>
-                    <Text style={styles.chartTitle}>Daily Breakdown</Text>
-                    {trend.map((t, i) => (
-                        <View key={i} style={styles.tableRow}>
-                            <Text style={styles.tableDate}>{t.date}</Text>
-                            <Text style={styles.tableOrders}>{t.orders} orders</Text>
-                            <Text style={styles.tableRevenue}>{inrFormat(t.revenue)}</Text>
-                        </View>
+        <View style={styles.container}>
+            <View style={styles.header}>
+                {/* Apple-style Segmented Control */}
+                <View style={styles.segment}>
+                    {(['OVERVIEW', 'GST'] as ReportTab[]).map((t) => (
+                        <TouchableOpacity
+                            key={t}
+                            style={[styles.segmentBtn, tab === t && styles.segmentBtnActive]}
+                            onPress={() => setTab(t)}
+                        >
+                            <Text style={[styles.segmentText, tab === t && styles.segmentTextActive]}>
+                                {t === 'OVERVIEW' ? 'Sales Overview' : 'GSTR-1 Tax'}
+                            </Text>
+                        </TouchableOpacity>
                     ))}
                 </View>
+            </View>
+
+            <ScrollView
+                contentContainerStyle={styles.scroll}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={onRefresh}
+                        tintColor={Colors.saffron}
+                        colors={[Colors.saffron]}
+                    />
+                }
+            >
+                {loading && trend.length === 0 ? (
+                    <View style={styles.loadingBox}>
+                        <ActivityIndicator size="large" color={Colors.saffron} />
+                    </View>
+                ) : error && trend.length === 0 ? (
+                    <View style={styles.errorCard}>
+                        <Text style={styles.errorTitle}>Failed to load reports</Text>
+                        <Text style={styles.errorDesc}>{error}</Text>
+                        <TouchableOpacity style={styles.retryBtn} onPress={fetchReports}>
+                            <Text style={styles.retryText}>Retry</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : tab === 'OVERVIEW' ? (
+                    <>
+                        {/* Summary Row */}
+                        <View style={styles.summaryRow}>
+                            <View style={styles.summaryCard}>
+                                <Text style={styles.summaryLabel}>7-Day Revenue</Text>
+                                <Text style={styles.summaryValue}>{shortInr(totalRevenue)}</Text>
+                            </View>
+                            <View style={styles.summaryCard}>
+                                <Text style={styles.summaryLabel}>Orders</Text>
+                                <Text style={styles.summaryValue}>{totalOrders}</Text>
+                            </View>
+                            <View style={styles.summaryCard}>
+                                <Text style={styles.summaryLabel}>Avg / Day</Text>
+                                <Text style={styles.summaryValue}>{shortInr(avgRevenue)}</Text>
+                            </View>
+                        </View>
+
+                        {/* 7-Day Trend Chart */}
+                        <View style={styles.card}>
+                            <Text style={styles.cardTitle}>7-Day Revenue Trend</Text>
+                            <View style={styles.chartRow}>
+                                {trend.map((t, idx) => {
+                                    const rev = Number(t?.revenue) || 0;
+                                    const rawPct = Math.round((rev / maxRevenue) * 100);
+                                    const pct = Number.isFinite(rawPct) ? Math.max(6, Math.min(100, rawPct)) : 6;
+                                    return (
+                                        <View key={t.date || String(idx)} style={styles.barCol}>
+                                            <View style={styles.barTrack}>
+                                                <View style={[styles.barFill, { height: `${pct}%` }]} />
+                                            </View>
+                                            <Text style={styles.barLabel}>
+                                                {formatDateLabel(t.date || '').split(' ')[0]}
+                                            </Text>
+                                        </View>
+                                    );
+                                })}
+                            </View>
+                        </View>
+
+                        {/* Category Breakdown */}
+                        <View style={styles.card}>
+                            <Text style={styles.cardTitle}>Today's Revenue by Category</Text>
+                            {categories.length === 0 ? (
+                                <Text style={styles.emptyText}>No category sales recorded today.</Text>
+                            ) : (
+                                categories.map((c, idx) => {
+                                    const catTotal = Number(c?.total) || 0;
+                                    const rawShare = Math.round((catTotal / totalCatRevenue) * 100);
+                                    const share = Number.isFinite(rawShare) ? Math.max(0, Math.min(100, rawShare)) : 0;
+                                    return (
+                                        <View key={`${c._id}-${idx}`} style={styles.catRow}>
+                                            <View style={styles.catTop}>
+                                                <Text style={styles.catName}>{c._id || 'Other'}</Text>
+                                                <Text style={styles.catVal}>
+                                                    {inrFormat(catTotal)} ({share}%)
+                                                </Text>
+                                            </View>
+                                            <View style={styles.progressTrack}>
+                                                <View style={[styles.progressFill, { width: `${share}%` }]} />
+                                            </View>
+                                        </View>
+                                    );
+                                })
+                            )}
+                        </View>
+
+                        {/* Daily Breakdown */}
+                        <View style={styles.card}>
+                            <Text style={styles.cardTitle}>Daily Breakdown</Text>
+                            {trend.map((t, i) => (
+                                <View
+                                    key={t.date}
+                                    style={[styles.tableRow, i === trend.length - 1 && styles.lastRow]}
+                                >
+                                    <Text style={styles.tableDate}>{formatDateLabel(t.date)}</Text>
+                                    <Text style={styles.tableOrders}>{t.orders} orders</Text>
+                                    <Text style={styles.tableRevenue}>{inrFormat(t.revenue)}</Text>
+                                </View>
+                            ))}
+                        </View>
+                    </>
+                ) : (
+                    <>
+                        {/* GST Summary */}
+                        <View style={styles.summaryRow}>
+                            <View style={styles.summaryCard}>
+                                <Text style={styles.summaryLabel}>Month Invoices</Text>
+                                <Text style={styles.summaryValue}>{gst?.totalInvoices ?? 0}</Text>
+                            </View>
+                            <View style={styles.summaryCard}>
+                                <Text style={styles.summaryLabel}>Total GST</Text>
+                                <Text style={styles.summaryValue}>{inrFormat(gst?.totalGST || 0)}</Text>
+                            </View>
+                            <View style={styles.summaryCard}>
+                                <Text style={styles.summaryLabel}>Taxable Sales</Text>
+                                <Text style={styles.summaryValue}>{shortInr(gst?.totalRevenue || 0)}</Text>
+                            </View>
+                        </View>
+
+                        <View style={styles.card}>
+                            <Text style={styles.cardTitle}>Tax Breakdown ({gst?.month || 'Current Month'})</Text>
+                            <View style={styles.tableRow}>
+                                <Text style={styles.tableDate}>CGST Collected</Text>
+                                <Text style={styles.tableRevenue}>{inrFormat(gst?.totalCGST || 0)}</Text>
+                            </View>
+                            <View style={[styles.tableRow, styles.lastRow]}>
+                                <Text style={styles.tableDate}>SGST Collected</Text>
+                                <Text style={styles.tableRevenue}>{inrFormat(gst?.totalSGST || 0)}</Text>
+                            </View>
+                        </View>
+
+                        <View style={styles.card}>
+                            <Text style={styles.cardTitle}>GST Slabs</Text>
+                            {!gst?.slabBreakup?.length ? (
+                                <Text style={styles.emptyText}>No GST slabs recorded this month.</Text>
+                            ) : (
+                                gst.slabBreakup.map((s, idx) => (
+                                    <View
+                                        key={s.slab}
+                                        style={[styles.tableRow, idx === gst.slabBreakup.length - 1 && styles.lastRow]}
+                                    >
+                                        <Text style={styles.tableDate}>{s.slab}% GST</Text>
+                                        <Text style={styles.tableOrders}>Taxable {inrFormat(s.taxable)}</Text>
+                                        <Text style={styles.tableRevenue}>{inrFormat(s.cgst + s.sgst)}</Text>
+                                    </View>
+                                ))
+                            )}
+                        </View>
+                    </>
+                )}
             </ScrollView>
-        </SafeAreaView>
+        </View>
     );
 }
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: Colors.cream },
-    scroll: { padding: Spacing.lg },
-    title: { fontSize: FontSize.xl, fontWeight: '900', color: Colors.maroon, marginBottom: Spacing.lg },
-    summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.lg },
-    summaryCard: { flex: 1, backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.md, marginHorizontal: 4, alignItems: 'center', elevation: 1, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
-    summaryLabel: { fontSize: FontSize.xs, color: Colors.gray500, fontWeight: '600' },
-    summaryValue: { fontSize: FontSize.md, fontWeight: '900', color: Colors.gray900, marginTop: 4 },
-    chartBox: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, marginBottom: Spacing.lg, elevation: 1, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
-    chartTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.gray800, marginBottom: Spacing.md },
-    chartPlaceholder: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-end', height: 120 },
-    bar: { alignItems: 'center', flex: 1 },
-    barFill: { width: 20, backgroundColor: Colors.saffron, borderRadius: 4, minHeight: 4 },
-    barLabel: { fontSize: 9, color: Colors.gray400, marginTop: 4 },
-    tableBox: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, elevation: 1, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
-    tableRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.gray100 },
-    tableDate: { fontSize: FontSize.sm, color: Colors.gray600, flex: 1 },
-    tableOrders: { fontSize: FontSize.sm, color: Colors.gray500, flex: 1, textAlign: 'center' },
-    tableRevenue: { fontSize: FontSize.sm, color: Colors.maroon, fontWeight: '700', flex: 1, textAlign: 'right' },
+    header: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, paddingBottom: Spacing.sm },
+    eyebrow: { fontSize: 10, fontWeight: '700', color: Colors.saffronDark, letterSpacing: 1 },
+    title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.textPrimary, letterSpacing: -0.6, marginBottom: Spacing.md },
+    segment: { flexDirection: 'row', backgroundColor: Colors.gray200, borderRadius: Radius.lg, padding: 3 },
+    segmentBtn: { flex: 1, paddingVertical: 8, borderRadius: Radius.md, alignItems: 'center' },
+    segmentBtnActive: { backgroundColor: Colors.white, ...Shadows.sm },
+    segmentText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textSecondary },
+    segmentTextActive: { color: Colors.textPrimary, fontWeight: '700' },
+    scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+    loadingBox: { paddingVertical: 80, alignItems: 'center' },
+    errorCard: { backgroundColor: Colors.white, borderRadius: Radius.xl, padding: Spacing.xxl, alignItems: 'center', ...Shadows.card },
+    errorTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary },
+    errorDesc: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 4 },
+    retryBtn: { marginTop: Spacing.lg, backgroundColor: Colors.saffron, borderRadius: Radius.full, paddingHorizontal: Spacing.xl, paddingVertical: Spacing.sm },
+    retryText: { color: Colors.white, fontWeight: '700' },
+    summaryRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+    summaryCard: {
+        flex: 1,
+        backgroundColor: Colors.white,
+        borderRadius: Radius.xl,
+        padding: Spacing.md,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        ...Shadows.card,
+    },
+    summaryLabel: { fontSize: 11, color: Colors.textSecondary, fontWeight: '600' },
+    summaryValue: { fontSize: FontSize.md, fontWeight: '800', color: Colors.textPrimary, marginTop: 4, fontVariant: ['tabular-nums'] },
+    card: {
+        backgroundColor: Colors.white,
+        borderRadius: Radius.xl,
+        padding: Spacing.lg,
+        marginBottom: Spacing.md,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        ...Shadows.card,
+    },
+    cardTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary, marginBottom: Spacing.md },
+    chartRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-end', height: 120 },
+    barCol: { alignItems: 'center', flex: 1, height: '100%', justifyContent: 'flex-end' },
+    barTrack: { width: 18, height: 92, backgroundColor: Colors.cream, borderRadius: 8, justifyContent: 'flex-end', overflow: 'hidden' },
+    barFill: { width: '100%', backgroundColor: Colors.saffron, borderRadius: 8 },
+    barLabel: { fontSize: 10, color: Colors.textSecondary, marginTop: 6, fontWeight: '600' },
+    catRow: { marginBottom: Spacing.md },
+    catTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+    catName: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
+    catVal: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.maroon, fontVariant: ['tabular-nums'] },
+    progressTrack: { height: 6, backgroundColor: Colors.cream, borderRadius: 3, overflow: 'hidden' },
+    progressFill: { height: '100%', backgroundColor: Colors.saffron, borderRadius: 3 },
+    tableRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: Spacing.md, borderBottomWidth: 1, borderBottomColor: Colors.borderLight },
+    lastRow: { borderBottomWidth: 0, paddingBottom: 2 },
+    tableDate: { fontSize: FontSize.sm, color: Colors.textPrimary, fontWeight: '600', flex: 1 },
+    tableOrders: { fontSize: FontSize.xs, color: Colors.textSecondary, flex: 1, textAlign: 'center' },
+    tableRevenue: { fontSize: FontSize.sm, color: Colors.maroon, fontWeight: '800', flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
+    emptyText: { fontSize: FontSize.sm, color: Colors.textMuted, textAlign: 'center', paddingVertical: Spacing.md },
 });

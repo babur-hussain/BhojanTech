@@ -12,16 +12,30 @@ import {
     Platform,
 } from 'react-native';
 import { FirebaseAuthTypes } from '@react-native-firebase/auth';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
+import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
 import { isValidIndianPhone, isValidOTP, isValidEmail } from '../../utils/validators';
 import { useAuth } from '../../hooks/useAuth';
 
 type Step = 'PHONE' | 'OTP' | 'EMAIL' | 'EMAIL_SIGNUP';
+type AuthAction = 'otp' | 'email' | 'google' | null;
 
 /**
- * Maps Firebase Auth error codes to user-friendly messages.
+ * Maps Firebase Auth & Google Sign-In error codes to user-friendly messages.
  */
 function friendlyError(err: any): string {
+    if (isErrorWithCode(err)) {
+        switch (err.code) {
+            case statusCodes.PLAY_SERVICES_NOT_AVAILABLE:
+                return 'Google Play Services is not available or outdated on this device.';
+            case statusCodes.IN_PROGRESS:
+                return 'Sign-In is already in progress.';
+            case '10':
+            case 'DEVELOPER_ERROR':
+                return 'Google Sign-In configuration error (SHA-1 fingerprint or Web Client ID mismatch in Firebase).';
+        }
+    }
+
     const code = err?.code || '';
     switch (code) {
         case 'auth/invalid-phone-number':
@@ -32,6 +46,13 @@ function friendlyError(err: any): string {
             return 'The OTP you entered is incorrect. Please try again.';
         case 'auth/session-expired':
             return 'OTP has expired. Please request a new one.';
+        case 'auth/app-not-authorized':
+        case 'auth/missing-client-identifier':
+            return 'This app is not authorized for Firebase Phone Auth. Ensure SHA-1/SHA-256 fingerprints are added in Firebase Console.';
+        case 'auth/invalid-email':
+            return 'Please enter a valid email address.';
+        case 'auth/user-disabled':
+            return 'This account has been disabled. Contact support.';
         case 'auth/user-not-found':
             return 'No account found with this email. Try signing up.';
         case 'auth/wrong-password':
@@ -39,12 +60,14 @@ function friendlyError(err: any): string {
             return 'Incorrect email or password.';
         case 'auth/email-already-in-use':
             return 'This email is already registered. Try logging in instead.';
+        case 'auth/account-exists-with-different-credential':
+            return 'An account already exists with this email using a different sign-in method.';
         case 'auth/weak-password':
             return 'Password is too weak. Use at least 6 characters.';
         case 'auth/network-request-failed':
             return 'Network error. Please check your internet connection.';
         case 'auth/operation-not-allowed':
-            return 'This sign-in method is not enabled. Contact support.';
+            return 'This sign-in method is not enabled in Firebase Console.';
         default:
             return err?.message || 'Something went wrong. Please try again.';
     }
@@ -57,6 +80,8 @@ export default function LoginScreen() {
     const [email, setEmail] = React.useState('');
     const [password, setPassword] = React.useState('');
     const [confirmResult, setConfirmResult] = React.useState<FirebaseAuthTypes.ConfirmationResult | null>(null);
+    const [resendCooldown, setResendCooldown] = React.useState(0);
+    const [activeAction, setActiveAction] = React.useState<AuthAction>(null);
 
     const {
         isLoading,
@@ -64,8 +89,15 @@ export default function LoginScreen() {
         verifyOTP,
         loginWithEmail,
         signUpWithEmail,
+        resetPassword,
         loginWithGoogle,
     } = useAuth();
+
+    React.useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [resendCooldown]);
 
     // ─── Phone OTP ──────────────────────────────────────────────────────────
     const handleSendOTP = async () => {
@@ -73,17 +105,23 @@ export default function LoginScreen() {
             Alert.alert('Invalid Number', 'Please enter a valid 10-digit Indian mobile number.');
             return;
         }
+        setActiveAction('otp');
         try {
             const confirmation = await sendOTP(phone);
             setConfirmResult(confirmation);
+            setOtp('');
+            setResendCooldown(30);
             setStep('OTP');
         } catch (err: any) {
             Alert.alert('Error', friendlyError(err));
+        } finally {
+            setActiveAction(null);
         }
     };
 
-    const handleVerifyOTP = async () => {
-        if (!isValidOTP(otp)) {
+    const handleVerifyOTP = async (otpCode?: string) => {
+        const code = (otpCode ?? otp).trim();
+        if (!isValidOTP(code)) {
             Alert.alert('Invalid OTP', 'Please enter the 6-digit OTP.');
             return;
         }
@@ -92,11 +130,14 @@ export default function LoginScreen() {
             setStep('PHONE');
             return;
         }
+        setActiveAction('otp');
         try {
-            await verifyOTP(confirmResult, otp);
+            await verifyOTP(confirmResult, code);
             // On success, auth store updates and RootNavigator switches automatically
         } catch (err: any) {
             Alert.alert('Verification Failed', friendlyError(err));
+        } finally {
+            setActiveAction(null);
         }
     };
 
@@ -110,10 +151,13 @@ export default function LoginScreen() {
             Alert.alert('Weak Password', 'Password must be at least 6 characters.');
             return;
         }
+        setActiveAction('email');
         try {
             await loginWithEmail(email, password);
         } catch (err: any) {
             Alert.alert('Login Failed', friendlyError(err));
+        } finally {
+            setActiveAction(null);
         }
     };
 
@@ -126,21 +170,48 @@ export default function LoginScreen() {
             Alert.alert('Weak Password', 'Password must be at least 6 characters.');
             return;
         }
+        setActiveAction('email');
         try {
             await signUpWithEmail(email, password);
         } catch (err: any) {
             Alert.alert('Sign Up Failed', friendlyError(err));
+        } finally {
+            setActiveAction(null);
+        }
+    };
+
+    const handleForgotPassword = async () => {
+        if (!isValidEmail(email)) {
+            Alert.alert('Enter Email', 'Please enter your email address above to receive a password reset link.');
+            return;
+        }
+        setActiveAction('email');
+        try {
+            await resetPassword(email);
+            Alert.alert('Reset Link Sent', `Check ${email.trim()} for instructions to reset your password.`);
+        } catch (err: any) {
+            Alert.alert('Reset Failed', friendlyError(err));
+        } finally {
+            setActiveAction(null);
         }
     };
 
     // ─── Google ─────────────────────────────────────────────────────────────
     const handleGoogleLogin = async () => {
+        setActiveAction('google');
         try {
             await loginWithGoogle();
         } catch (err: any) {
-            // User cancelled is not an error
+            if (
+                isErrorWithCode(err) &&
+                err.code === statusCodes.SIGN_IN_CANCELLED
+            ) {
+                return;
+            }
             if (err?.code === 'SIGN_IN_CANCELLED' || err?.code === '12501') return;
             Alert.alert('Google Sign-In Failed', friendlyError(err));
+        } finally {
+            setActiveAction(null);
         }
     };
 
@@ -186,7 +257,7 @@ export default function LoginScreen() {
                                 onPress={handleSendOTP}
                                 disabled={isLoading}
                             >
-                                {isLoading ? (
+                                {isLoading && activeAction === 'otp' ? (
                                     <ActivityIndicator color={Colors.white} />
                                 ) : (
                                     <Text style={styles.buttonText}>Send OTP</Text>
@@ -213,8 +284,14 @@ export default function LoginScreen() {
                                 onPress={handleGoogleLogin}
                                 disabled={isLoading}
                             >
-                                <Text style={styles.outlineButtonIcon}>G</Text>
-                                <Text style={styles.googleButtonText}>Continue with Google</Text>
+                                {isLoading && activeAction === 'google' ? (
+                                    <ActivityIndicator color={Colors.white} />
+                                ) : (
+                                    <>
+                                        <Text style={styles.googleButtonIcon}>G</Text>
+                                        <Text style={styles.googleButtonText}>Continue with Google</Text>
+                                    </>
+                                )}
                             </TouchableOpacity>
                         </>
                     )}
@@ -231,20 +308,36 @@ export default function LoginScreen() {
                                 keyboardType="number-pad"
                                 maxLength={6}
                                 value={otp}
-                                onChangeText={setOtp}
+                                onChangeText={(text) => {
+                                    const cleaned = text.replace(/\D/g, '');
+                                    setOtp(cleaned);
+                                    if (cleaned.length === 6 && !isLoading) {
+                                        handleVerifyOTP(cleaned);
+                                    }
+                                }}
                                 autoFocus
                                 editable={!isLoading}
                             />
                             <TouchableOpacity
                                 style={[styles.button, isLoading && styles.buttonDisabled]}
-                                onPress={handleVerifyOTP}
+                                onPress={() => handleVerifyOTP()}
                                 disabled={isLoading}
                             >
-                                {isLoading ? (
+                                {isLoading && activeAction === 'otp' ? (
                                     <ActivityIndicator color={Colors.white} />
                                 ) : (
                                     <Text style={styles.buttonText}>Verify & Login</Text>
                                 )}
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={handleSendOTP}
+                                disabled={isLoading || resendCooldown > 0}
+                            >
+                                <Text style={[styles.switchAuth, resendCooldown > 0 && styles.disabledLink]}>
+                                    {resendCooldown > 0
+                                        ? `Resend OTP in ${resendCooldown}s`
+                                        : 'Resend OTP'}
+                                </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                                 onPress={() => { setStep('PHONE'); setOtp(''); setConfirmResult(null); }}
@@ -281,11 +374,17 @@ export default function LoginScreen() {
                                 editable={!isLoading}
                             />
                             <TouchableOpacity
+                                onPress={handleForgotPassword}
+                                disabled={isLoading}
+                            >
+                                <Text style={styles.forgotLink}>Forgot Password?</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
                                 style={[styles.button, { marginTop: Spacing.lg }, isLoading && styles.buttonDisabled]}
                                 onPress={handleEmailLogin}
                                 disabled={isLoading}
                             >
-                                {isLoading ? (
+                                {isLoading && activeAction === 'email' ? (
                                     <ActivityIndicator color={Colors.white} />
                                 ) : (
                                     <Text style={styles.buttonText}>Login</Text>
@@ -337,7 +436,7 @@ export default function LoginScreen() {
                                 onPress={handleEmailSignup}
                                 disabled={isLoading}
                             >
-                                {isLoading ? (
+                                {isLoading && activeAction === 'email' ? (
                                     <ActivityIndicator color={Colors.white} />
                                 ) : (
                                     <Text style={styles.buttonText}>Create Account</Text>
@@ -372,52 +471,58 @@ const styles = StyleSheet.create({
         paddingHorizontal: Spacing.xxl,
         paddingVertical: Spacing.xxxl,
     },
-    header: { alignItems: 'center', marginBottom: Spacing.xxxl },
-    title: { fontSize: 56 },
-    appName: { fontSize: FontSize.xxl, fontWeight: '900', color: Colors.maroon, marginTop: Spacing.sm },
-    subtitle: { fontSize: FontSize.sm, color: Colors.gray500, marginTop: Spacing.xs },
+    header: { alignItems: 'center', marginBottom: Spacing.xxl },
+    title: { fontSize: 52 },
+    appName: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.maroon, marginTop: Spacing.xs, letterSpacing: -0.6 },
+    subtitle: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: Spacing.xxs, fontWeight: '500' },
     card: {
         backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
+        borderRadius: Radius.xxl,
         padding: Spacing.xxl,
-        elevation: 4,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        ...Shadows.card,
     },
-    label: { fontSize: FontSize.md, fontWeight: '700', color: Colors.gray800, marginBottom: Spacing.sm },
+    label: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textSecondary, marginBottom: Spacing.sm, textTransform: 'uppercase', letterSpacing: 0.4 },
     phoneRow: { flexDirection: 'row', marginBottom: Spacing.lg },
     prefix: {
-        backgroundColor: Colors.gray100,
-        borderRadius: Radius.md,
+        backgroundColor: Colors.cream,
+        borderRadius: Radius.lg,
         justifyContent: 'center',
         paddingHorizontal: Spacing.lg,
         marginRight: Spacing.sm,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
     },
-    prefixText: { fontSize: FontSize.md, fontWeight: '600', color: Colors.gray700 },
+    prefixText: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary },
     phoneInput: {
         flex: 1,
-        backgroundColor: Colors.gray50,
-        borderRadius: Radius.md,
+        backgroundColor: Colors.cream,
+        borderRadius: Radius.lg,
         paddingHorizontal: Spacing.lg,
         paddingVertical: Spacing.md,
         fontSize: FontSize.lg,
-        color: Colors.gray900,
-        letterSpacing: 2,
+        color: Colors.textPrimary,
+        letterSpacing: 1.5,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        fontVariant: ['tabular-nums'],
     },
     otpInput: {
-        backgroundColor: Colors.gray50,
-        borderRadius: Radius.md,
+        backgroundColor: Colors.cream,
+        borderRadius: Radius.lg,
         paddingHorizontal: Spacing.lg,
         paddingVertical: Spacing.lg,
         fontSize: FontSize.xxl,
-        color: Colors.gray900,
+        color: Colors.textPrimary,
         letterSpacing: 8,
         textAlign: 'center',
         marginBottom: Spacing.lg,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        fontVariant: ['tabular-nums'],
     },
-    sentTo: { fontSize: FontSize.sm, color: Colors.gray400, marginBottom: Spacing.lg },
+    sentTo: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.lg },
     button: {
         backgroundColor: Colors.saffron,
         borderRadius: Radius.lg,
@@ -425,46 +530,53 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         minHeight: 50,
+        ...Shadows.sm,
     },
     buttonDisabled: { opacity: 0.6 },
     buttonText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '700' },
-    changeNumber: { color: Colors.saffron, textAlign: 'center', marginTop: Spacing.lg, fontWeight: '600' },
+    changeNumber: { color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.md, fontWeight: '600', fontSize: FontSize.sm },
     switchAuth: { color: Colors.maroon, textAlign: 'center', marginTop: Spacing.lg, fontWeight: '600' },
+    forgotLink: { color: Colors.saffronDark, textAlign: 'right', marginTop: Spacing.sm, fontSize: FontSize.sm, fontWeight: '600' },
+    disabledLink: { color: Colors.gray400 },
     dividerContainer: { flexDirection: 'row', alignItems: 'center', marginVertical: Spacing.xl },
-    dividerLine: { flex: 1, height: 1, backgroundColor: Colors.gray200 },
-    dividerText: { marginHorizontal: Spacing.md, color: Colors.gray400, fontWeight: '600' },
+    dividerLine: { flex: 1, height: 1, backgroundColor: Colors.borderLight },
+    dividerText: { marginHorizontal: Spacing.md, color: Colors.textMuted, fontWeight: '600', fontSize: FontSize.xs },
     outlineButton: {
         flexDirection: 'row',
         borderWidth: 1,
-        borderColor: Colors.gray300,
+        borderColor: Colors.borderMedium,
         borderRadius: Radius.lg,
-        paddingVertical: Spacing.lg,
+        paddingVertical: Spacing.md,
+        minHeight: 50,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: Colors.white,
+        backgroundColor: Colors.surfaceSubtle,
         marginBottom: Spacing.md,
     },
     outlineButtonIcon: { fontSize: FontSize.lg, marginRight: Spacing.sm },
-    outlineButtonText: { color: Colors.gray800, fontSize: FontSize.md, fontWeight: '600' },
+    outlineButtonText: { color: Colors.textPrimary, fontSize: FontSize.md, fontWeight: '600' },
     googleButton: {
         flexDirection: 'row',
         borderWidth: 1,
-        borderColor: '#4285F4',
+        borderColor: Colors.textPrimary,
         borderRadius: Radius.lg,
-        paddingVertical: Spacing.lg,
+        paddingVertical: Spacing.md,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#4285F4',
+        backgroundColor: Colors.textPrimary,
+        minHeight: 50,
+        ...Shadows.sm,
     },
+    googleButtonIcon: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.white, marginRight: Spacing.sm },
     googleButtonText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '600' },
     input: {
-        backgroundColor: Colors.gray50,
-        borderRadius: Radius.md,
+        backgroundColor: Colors.cream,
+        borderRadius: Radius.lg,
         paddingHorizontal: Spacing.lg,
         paddingVertical: Spacing.md,
         fontSize: FontSize.md,
-        color: Colors.gray900,
+        color: Colors.textPrimary,
         borderWidth: 1,
-        borderColor: Colors.gray200,
+        borderColor: Colors.borderLight,
     },
 });

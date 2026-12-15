@@ -1,0 +1,15 @@
+# Xcode / iOS
+ios/Pods/
+ios/build/
+ios/.xcode.env.local
+**/xcuserdata/
+*.xcuserstate
+ios/RestaurantApp.xcodeproj/project.xcworkspace/
+
+# Android / Gradle
+android/.gradle/
+android/app/build/
+android/build/
+
+# IDE caches
+.idea/caches/

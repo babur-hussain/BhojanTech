@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
+import { Colors, Spacing, FontSize, Radius, Shadows } from '../constants/theme';
 
 interface KPICardProps {
     title: string;
@@ -12,18 +12,32 @@ interface KPICardProps {
 }
 
 function KPICard({ title, value, subtitle, icon, accentColor = Colors.saffron, trend }: KPICardProps) {
+    const isPositive = trend !== undefined && trend >= 0;
     return (
-        <View style={[styles.card, { borderTopColor: accentColor }]}>
+        <View style={styles.card}>
             <View style={styles.header}>
-                <Text style={styles.title}>{title}</Text>
-                <Text style={styles.icon}>{icon}</Text>
+                <Text style={styles.title} numberOfLines={1}>{title}</Text>
+                <View style={[styles.iconBadge, { backgroundColor: accentColor + '16' }]}>
+                    <Text style={styles.icon}>{icon}</Text>
+                </View>
             </View>
-            <Text style={styles.value}>{value}</Text>
-            {subtitle && (
-                <Text style={[styles.subtitle, trend !== undefined && { color: trend >= 0 ? Colors.success : Colors.error }]}>
-                    {subtitle}
-                </Text>
-            )}
+            <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
+                {value}
+            </Text>
+            {subtitle ? (
+                <View style={styles.subRow}>
+                    {trend !== undefined && (
+                        <View style={[styles.trendPill, { backgroundColor: isPositive ? Colors.success + '16' : Colors.error + '16' }]}>
+                            <Text style={[styles.trendText, { color: isPositive ? Colors.success : Colors.error }]}>
+                                {isPositive ? '↑' : '↓'} {Math.abs(trend)}%
+                            </Text>
+                        </View>
+                    )}
+                    <Text style={styles.subtitle} numberOfLines={1}>
+                        {trend !== undefined ? 'vs yesterday' : subtitle}
+                    </Text>
+                </View>
+            ) : null}
         </View>
     );
 }
@@ -31,10 +45,62 @@ function KPICard({ title, value, subtitle, icon, accentColor = Colors.saffron, t
 export default React.memo(KPICard);
 
 const styles = StyleSheet.create({
-    card: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, borderTopWidth: 4, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
-    title: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.gray500, textTransform: 'uppercase', letterSpacing: 0.5 },
-    icon: { fontSize: 20 },
-    value: { fontSize: FontSize.xl, fontWeight: '900', color: Colors.gray900 },
-    subtitle: { fontSize: FontSize.xs, fontWeight: '500', color: Colors.gray400, marginTop: Spacing.xxs },
+    card: {
+        backgroundColor: Colors.white,
+        borderRadius: Radius.xl,
+        padding: Spacing.lg,
+        borderWidth: 1,
+        borderColor: Colors.borderLight,
+        ...Shadows.card,
+    },
+    header: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: Spacing.sm,
+    },
+    title: {
+        fontSize: FontSize.xs,
+        fontWeight: '600',
+        color: Colors.textSecondary,
+        flex: 1,
+        marginRight: Spacing.xs,
+    },
+    iconBadge: {
+        width: 30,
+        height: 30,
+        borderRadius: Radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    icon: { fontSize: 15 },
+    value: {
+        fontSize: FontSize.xl,
+        fontWeight: '800',
+        color: Colors.textPrimary,
+        fontVariant: ['tabular-nums'],
+        letterSpacing: -0.5,
+    },
+    subRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: Spacing.xs,
+        gap: 6,
+    },
+    trendPill: {
+        borderRadius: Radius.full,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+    },
+    trendText: {
+        fontSize: 10,
+        fontWeight: '700',
+        fontVariant: ['tabular-nums'],
+    },
+    subtitle: {
+        fontSize: FontSize.xs,
+        fontWeight: '500',
+        color: Colors.textMuted,
+        flex: 1,
+    },
 });
