@@ -6,8 +6,10 @@ import {
 import {
   ArrowLeft, Printer, MessageSquare, CheckCircle,
   CreditCard, Smartphone, Banknote, Split,
-  Tag, AlertTriangle, UserPlus, Search, Gift, Loader2, ShoppingCart, Plus, Minus, X, Camera, ScanLine, Wallet
+  Tag, AlertTriangle, UserPlus, Search, Loader2, ShoppingCart, Plus, Minus, X, Camera, ScanLine, Wallet
 } from 'lucide-react';
+import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
+import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
@@ -63,15 +65,25 @@ export default function BillingScreen() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerDob, setCustomerDob] = useState('');
-  const [customer, setCustomer] = useState<any>(null);
-  const [customerLoading, setCustLoading] = useState(false);
-  const [redeemPoints, setRedeemPoints] = useState('');
-  const [referralCode, setReferralCode] = useState('');
-  const [maxRedeemablePoints, setMaxRedeemablePoints] = useState<number | null>(null);
-  const [loyaltyEarnPreview, setLoyaltyEarnPreview] = useState<{ totalPoints: number } | null>(null);
-  const [expiringSoon, setExpiringSoon] = useState<{ points: number; soonestExpiry: string | null } | null>(null);
-  const [pointValue, setPointValue] = useState(0);
-  const [tierDiscountPct, setTierDiscountPct] = useState(0);
+  const {
+    customer,
+    setCustomer,
+    custLoading: customerLoading,
+    isLoyaltyEnabled,
+    pointValue,
+    tierDiscountPct,
+    maxRedeemablePoints,
+    earnPreview: loyaltyEarnPreview,
+    expiringSoon,
+    redeemPoints,
+    setRedeemPoints,
+    referralCode,
+    setReferralCode,
+    loyaltyError,
+    lookupCustomer,
+    handleLoyaltyApiError,
+    computePointsDiscount,
+  } = useLoyaltyBilling();
 
   // Live search suggestions
   const [suggestions, setSuggestions] = useState<any[]>([]);
@@ -163,39 +175,13 @@ export default function BillingScreen() {
 
   // Customer CRM lookup (exact phone → full CRM details)
   const handleCustomerSearch = async (phone: string) => {
-    if (phone.length < 10) {
-      setCustomer(null);
-      setMaxRedeemablePoints(null);
-      setLoyaltyEarnPreview(null);
-      setExpiringSoon(null);
-      return;
-    }
-    try {
-      setCustLoading(true);
-      const subtotalHint = (preview?.subtotalINR || 0) + additionalCart.reduce((s, c) => s + c.priceINR * c.quantity, 0);
-      const res = await api.get(`/billing/customer/${phone}${subtotalHint > 0 ? `?subtotalINR=${subtotalHint}` : ''}`);
-      if (res.data.found) {
-        setCustomer(res.data.customer);
-        setCustomerName(res.data.customer.name);
-        if (res.data.customer.dob) {
-          setCustomerDob(formatDateToDisplay(res.data.customer.dob));
-        }
-        setPointValue(res.data.pointsPerRupeeRedemption || 1);
-        setTierDiscountPct(res.data.tierDiscountPercent || 0);
-        setMaxRedeemablePoints(
-          typeof res.data.maxRedeemablePoints === 'number' ? res.data.maxRedeemablePoints : null
-        );
-        setLoyaltyEarnPreview(res.data.earnPreview || null);
-        setExpiringSoon(res.data.expiringSoon || null);
-      } else {
-        setCustomer(null);
-        setMaxRedeemablePoints(null);
+    const subtotalHint = (preview?.subtotalINR || 0) + additionalCart.reduce((s, c) => s + c.priceINR * c.quantity, 0);
+    const found = await lookupCustomer(phone, subtotalHint);
+    if (found) {
+      setCustomerName(found.name);
+      if (found.dob) {
+        setCustomerDob(formatDateToDisplay(found.dob));
       }
-    } catch {
-      setCustomer(null);
-      setMaxRedeemablePoints(null);
-    } finally {
-      setCustLoading(false);
     }
   };
 
@@ -354,7 +340,7 @@ export default function BillingScreen() {
   const combinedSubtotal = (preview?.subtotalINR || 0) + additionalSubtotal;
   
   // Discount computation — now includes additional subtotal
-  const pointsDiscount = customer && redeemPoints ? Math.min(Number(redeemPoints) / (pointValue || 1), preview ? (preview.subtotalINR + additionalSubtotal) : 0) : 0;
+  const pointsDiscount = computePointsDiscount(preview ? (preview.subtotalINR + additionalSubtotal) : 0);
   const discountFlat = (() => {
     if (!preview) return 0;
     let dc = 0;
@@ -535,9 +521,9 @@ export default function BillingScreen() {
       toast.success('Payment settled and invoice generated!');
       navigate(`/invoice/${invoiceId}`, { replace: true });
     } catch (e: any) {
-      const maxPts = e?.response?.data?.maxAllowedPoints;
-      const errMsg = e?.response?.data?.error || e?.message || 'Payment failed';
-      toast.error(maxPts !== undefined ? `${errMsg} (Max allowed: ${maxPts} pts)` : errMsg);
+      const loyaltyMsg = handleLoyaltyApiError(e);
+      const errMsg = loyaltyMsg || e?.response?.data?.error || e?.message || 'Payment failed';
+      toast.error(errMsg);
     } finally {
       setPaying(false);
     }
@@ -702,98 +688,28 @@ export default function BillingScreen() {
                 </div>
               )}
 
-              {/* CRM Result Card */}
-              {customer && (
-                <div className="rounded-xl border border-maroon border-opacity-20 overflow-hidden">
-                  {/* Customer Identity Banner */}
-                  <div className="bg-gradient-to-r from-maroon to-red-800 px-4 py-3 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-white bg-opacity-20 flex items-center justify-center text-white font-black text-sm">
-                        {customer.name?.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="text-white font-bold text-sm">{customer.name}</p>
-                        <p className="text-white text-opacity-70 text-xs">+91 {customer.phone} · {customer.totalVisits || 0} visits</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`text-xs font-black px-2.5 py-1 rounded-full ${
-                        customer.tier === 'GOLD' ? 'bg-yellow-400 text-yellow-900' :
-                        customer.tier === 'SILVER' ? 'bg-gray-300 text-gray-800' :
-                        customer.tier === 'PLATINUM' ? 'bg-purple-300 text-purple-900' :
-                        'bg-white bg-opacity-20 text-white'
-                      }`}>{customer.tier}</span>
-                      <button
-                        onClick={() => { setCustomer(null); setCustomerPhone(''); setCustomerName(''); setRedeemPoints(''); }}
-                        className="text-white text-opacity-60 hover:text-opacity-100 transition-opacity ml-1 text-xs"
-                      >✕</button>
-                    </div>
-                  </div>
-
-                  {/* Loyalty Points Redeem Row */}
-                  <div className="bg-red-50 px-4 py-3 flex items-center gap-3">
-                    <Gift size={16} className="text-maroon shrink-0" />
-                    <div className="flex-1">
-                      <p className="text-xs text-gray-500">Loyalty Balance</p>
-                      <p className="font-black text-maroon">{customer.loyaltyPoints?.toLocaleString() || 0} pts
-                        <span className="font-normal text-gray-400 ml-1 text-xs">= ₹{((customer.loyaltyPoints || 0) / (pointValue || 1)).toFixed(2)}</span>
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number" placeholder="Redeem" value={redeemPoints}
-                        onChange={e => setRedeemPoints(e.target.value)}
-                        max={maxRedeemablePoints ?? customer.loyaltyPoints}
-                        className="w-20 text-sm border border-maroon border-opacity-30 rounded-lg px-2 py-1.5 bg-white text-center font-semibold"
-                      />
-                      <button
-                        onClick={() => {
-                          const maxAllowed = maxRedeemablePoints !== null
-                            ? Math.min(customer.loyaltyPoints || 0, maxRedeemablePoints)
-                            : (customer.loyaltyPoints || 0);
-                          setRedeemPoints(String(maxAllowed));
-                        }}
-                        className="text-xs font-black bg-maroon text-white px-2.5 py-1.5 rounded-lg hover:bg-opacity-90 transition"
-                      >MAX</button>
-                    </div>
-                  </div>
-                  {(loyaltyEarnPreview || (expiringSoon && expiringSoon.points > 0)) && (
-                    <div className="bg-amber-50 px-4 py-2 border-t border-amber-100 flex items-center justify-between text-xs">
-                      {loyaltyEarnPreview && (
-                        <span className="font-semibold text-amber-900">
-                          Customer will earn <b>{loyaltyEarnPreview.totalPoints}</b> pts on this bill
-                        </span>
-                      )}
-                      {expiringSoon && expiringSoon.points > 0 && (
-                        <span className="text-amber-700 font-medium">
-                          {expiringSoon.points} pts expiring soon
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* No CRM Match hint — show optional Referral Code input for brand-new customers */}
-              {!customer && customerPhone.length === 10 && !customerLoading && preview?.order?.status !== 'BILLED' && (
-                <div className="bg-gray-50 rounded-lg px-3 py-2.5 space-y-2 border border-gray-100">
-                  <div className="flex items-center gap-2 text-xs text-gray-500">
-                    <span className="w-2 h-2 rounded-full bg-gray-300 shrink-0"></span>
-                    New customer — profile will be created on payment
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs font-semibold text-gray-600 shrink-0">Referral Code (Optional)</label>
-                    <input
-                      type="text"
-                      maxLength={24}
-                      placeholder="e.g. AB12CD34"
-                      value={referralCode}
-                      onChange={e => setReferralCode(e.target.value.toUpperCase())}
-                      className="flex-1 px-2.5 py-1.5 border border-gray-200 rounded-md text-xs font-mono uppercase bg-white focus:ring-2 focus:ring-maroon focus:border-transparent"
-                    />
-                  </div>
-                </div>
-              )}
+              <LoyaltyPanel
+                customer={customer}
+                customerPhone={customerPhone}
+                custLoading={customerLoading}
+                isLoyaltyEnabled={isLoyaltyEnabled}
+                isBilled={preview?.order?.status === 'BILLED'}
+                pointValue={pointValue}
+                maxRedeemablePoints={maxRedeemablePoints}
+                earnPreview={loyaltyEarnPreview}
+                expiringSoon={expiringSoon}
+                redeemPoints={redeemPoints}
+                onRedeemPointsChange={setRedeemPoints}
+                referralCode={referralCode}
+                onReferralCodeChange={setReferralCode}
+                loyaltyError={loyaltyError}
+                onClearCustomer={() => {
+                  setCustomer(null);
+                  setCustomerPhone('');
+                  setCustomerName('');
+                  setRedeemPoints('');
+                }}
+              />
             </div>
           </div>
 

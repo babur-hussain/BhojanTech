@@ -18,6 +18,29 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState<'orders' | 'loyalty'>('orders');
+  const [loyaltyDetails, setLoyaltyDetails] = useState<any>(null);
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [adjPoints, setAdjPoints] = useState('');
+  const [adjReason, setAdjReason] = useState('');
+  const [adjError, setAdjError] = useState('');
+  const [adjSubmitting, setAdjSubmitting] = useState(false);
+
+  const loadCustomer = async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const [custRes, loyRes] = await Promise.all([
+        api.get(`/customers/${customerId}`),
+        api.get(`/loyalty/${customerId}/transactions`).catch(() => ({ data: null })),
+      ]);
+      setData(custRes.data);
+      setLoyaltyDetails(loyRes.data);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to load details');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -25,9 +48,13 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
       try {
         setLoading(true);
         setError('');
-        const res = await api.get(`/customers/${customerId}`);
+        const [custRes, loyRes] = await Promise.all([
+          api.get(`/customers/${customerId}`),
+          api.get(`/loyalty/${customerId}/transactions`).catch(() => ({ data: null })),
+        ]);
         if (isMounted) {
-          setData(res.data);
+          setData(custRes.data);
+          setLoyaltyDetails(loyRes.data);
         }
       } catch (err: any) {
         if (isMounted) setError(err.response?.data?.error || 'Failed to load details');
@@ -38,6 +65,36 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
     fetchDetail();
     return () => { isMounted = false; };
   }, [customerId]);
+
+  const handleAdjustSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdjError('');
+    const pts = Math.trunc(Number(adjPoints));
+    if (!Number.isFinite(pts) || pts === 0) {
+      setAdjError('Enter a non-zero integer point adjustment (+/-)');
+      return;
+    }
+    if (adjReason.trim().length < 5) {
+      setAdjError('Reason must be at least 5 characters');
+      return;
+    }
+    setAdjSubmitting(true);
+    try {
+      await api.post(`/loyalty/${customerId}/adjust`, {
+        points: pts,
+        reason: adjReason.trim(),
+        idempotencyKey: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      });
+      setShowAdjust(false);
+      setAdjPoints('');
+      setAdjReason('');
+      await loadCustomer();
+    } catch (err: any) {
+      setAdjError(err?.response?.data?.error || 'Adjustment failed');
+    } finally {
+      setAdjSubmitting(false);
+    }
+  };
 
   // Handle escape key
   useEffect(() => {
@@ -222,6 +279,58 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
 
               {activeTab === 'loyalty' && (
                 <div className="space-y-4">
+                  {/* Balance, Tier Validity & Manual Adjustment */}
+                  <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs text-gray-500">Available / Held Balance</div>
+                      <div className="text-lg font-black text-maroon">
+                        {Math.max(0, (data.customer?.loyaltyPoints || 0) - (loyaltyDetails?.heldPoints || 0)).toLocaleString()} pts
+                        {(loyaltyDetails?.heldPoints || 0) > 0 && (
+                          <span className="text-xs font-semibold text-amber-600 ml-2">
+                            ({loyaltyDetails.heldPoints} held)
+                          </span>
+                        )}
+                      </div>
+                      {loyaltyDetails?.tierValidUntil && (
+                        <div className="text-xs text-gray-500 mt-0.5">
+                          Tier ({loyaltyDetails.tier}) valid until{' '}
+                          <b>{new Date(loyaltyDetails.tierValidUntil).toLocaleDateString()}</b>
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => { setAdjError(''); setShowAdjust(true); }}
+                      className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold hover:bg-maroon/90"
+                    >
+                      Adjust Points
+                    </button>
+                  </div>
+
+                  {/* Active Point Lots */}
+                  {loyaltyDetails?.lots && loyaltyDetails.lots.length > 0 && (
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2">
+                      <div className="text-xs font-bold uppercase text-gray-500">Active Point Lots (FIFO)</div>
+                      <div className="space-y-1.5">
+                        {loyaltyDetails.lots.map((lot: any) => (
+                          <div key={lot._id} className="flex justify-between items-center text-xs bg-gray-50 px-3 py-2 rounded-lg">
+                            <div>
+                              <span className="font-bold text-gray-800">{lot.source}</span>
+                              <span className="text-gray-400 ml-2">
+                                Earned {new Date(lot.earnedAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                            <div className="text-right">
+                              <span className="font-bold text-green-700">{lot.pointsRemaining} / {lot.pointsOriginal} pts</span>
+                              <span className="block text-[11px] text-gray-500">
+                                {lot.expiresAt ? `Exp: ${new Date(lot.expiresAt).toLocaleDateString()}` : 'Never expires'}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {data.transactions?.length === 0 ? (
                     <div className="text-center text-gray-500 py-8 bg-white rounded-xl border border-dashed border-gray-300">
                       No points history yet.
@@ -259,6 +368,56 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
           </>
         ) : null}
       </div>
+
+      {showAdjust && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleAdjustSubmit} className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-gray-900">Adjust Loyalty Points</h3>
+              <button type="button" onClick={() => setShowAdjust(false)} className="text-gray-400 hover:text-gray-700">
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Points (+/- integer)</label>
+              <input
+                type="number"
+                placeholder="e.g. 100 or -50"
+                value={adjPoints}
+                onChange={(e) => setAdjPoints(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Reason (min 5 chars) *</label>
+              <textarea
+                rows={3}
+                placeholder="Reason for manual adjustment..."
+                value={adjReason}
+                onChange={(e) => setAdjReason(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            {adjError && <p className="text-xs font-semibold text-red-600">{adjError}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdjust(false)}
+                className="px-4 py-2 border rounded-lg text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={adjSubmitting}
+                className="px-4 py-2 bg-maroon text-white rounded-lg text-sm font-bold disabled:opacity-50"
+              >
+                {adjSubmitting ? 'Applying...' : 'Apply Adjustment'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

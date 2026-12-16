@@ -18,6 +18,8 @@ import {
   Split,
   ChefHat,
 } from 'lucide-react';
+import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
+import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -207,7 +209,25 @@ export default function DirectPOS() {
 
   const [paying, setPaying] = useState(false);
   const inFlightRef = useRef(false);
-  const [customer, setCustomer] = useState<any>(null);
+  const {
+    customer,
+    setCustomer,
+    custLoading,
+    isLoyaltyEnabled,
+    pointValue,
+    maxRedeemablePoints,
+    earnPreview,
+    expiringSoon,
+    redeemPoints,
+    setRedeemPoints,
+    referralCode,
+    setReferralCode,
+    loyaltyError,
+    lookupCustomer,
+    resetLoyalty,
+    handleLoyaltyApiError,
+    computePointsDiscount,
+  } = useLoyaltyBilling();
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [, setSuggLoading] = useState(false);
   const [showSugg, setShowSugg] = useState(false);
@@ -435,8 +455,9 @@ export default function DirectPOS() {
     return s + (effective - taxable);
   }, 0);
   const afterDiscount = +(subtotal - discountFlat).toFixed(2);
-  const payableTotal = Math.max(0, Math.round(afterDiscount));
-  const roundOff = +(payableTotal - afterDiscount).toFixed(2);
+  const pointsDiscount = computePointsDiscount(afterDiscount);
+  const payableTotal = Math.max(0, Math.round(afterDiscount - pointsDiscount));
+  const roundOff = +(payableTotal - (afterDiscount - pointsDiscount)).toFixed(2);
   const totalItems = cart.reduce((s, c) => s + c.quantity, 0);
 
   const splitsTotal = splits.reduce((s, sp) => s + (Number(sp.amountINR) || 0), 0);
@@ -496,6 +517,8 @@ export default function DirectPOS() {
           customerPhone: customerPhone || '9999999999',
           customerName: customerName.trim() || 'Walk-in Customer',
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
+          ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
+          ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
           sendWhatsApp,
           items: menuCartItems.map((c) => ({
             menuItemId: c.id,
@@ -548,6 +571,8 @@ export default function DirectPOS() {
           customerPhone: customerPhone || '9999999999',
           customerName: customerName.trim() || 'Walk-in Customer',
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
+          ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
+          ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
           sendWhatsApp,
           sendToKitchen,
           idempotencyKey: activeTab.idempotencyKey,
@@ -565,19 +590,21 @@ export default function DirectPOS() {
           setTabs(filtered);
           setActiveTabId(filtered[filtered.length - 1].id);
         }
-        setCustomer(null);
+        resetLoyalty();
       }
     } catch (e: any) {
       console.error('POS error:', e?.response?.data || e);
+      const loyaltyMsg = handleLoyaltyApiError(e);
       const errorData = e?.response?.data;
       const errMsg =
-        typeof errorData?.error === 'string'
+        loyaltyMsg ||
+        (typeof errorData?.error === 'string'
           ? errorData.error
           : errorData?.message
             ? errorData.message
             : errorData?.error
               ? JSON.stringify(errorData.error)
-              : 'Failed to create invoice. Please try again.';
+              : 'Failed to create invoice. Please try again.');
       toast.error(errMsg);
     } finally {
       inFlightRef.current = false;
@@ -725,8 +752,15 @@ export default function DirectPOS() {
               placeholder="Customer Phone"
               value={customerPhone}
               onChange={(e) => {
-                updateActiveTab({ customerPhone: e.target.value.replace(/\D/g, '') });
-                setCustomer(null);
+                const digits = e.target.value.replace(/\D/g, '');
+                updateActiveTab({ customerPhone: digits });
+                if (digits.length === 10) {
+                  lookupCustomer(digits, subtotal).then((found) => {
+                    if (found?.name) updateActiveTab({ customerName: found.name });
+                  });
+                } else {
+                  setCustomer(null);
+                }
               }}
               className={`flex-1 bg-white border rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm tabular-nums ${
                 customer ? 'border-emerald-400 bg-emerald-50/50' : 'border-black/[0.08]'
@@ -769,7 +803,8 @@ export default function DirectPOS() {
                     type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      setCustomer(s);
+                      if (s.phone) lookupCustomer(s.phone, subtotal);
+                      else setCustomer(s);
                       let dobStr = '';
                       if (s.dob) {
                         const d = new Date(s.dob);
@@ -795,6 +830,26 @@ export default function DirectPOS() {
               </div>
             )}
           </div>
+
+          <LoyaltyPanel
+            customer={customer}
+            customerPhone={customerPhone}
+            custLoading={custLoading}
+            isLoyaltyEnabled={isLoyaltyEnabled}
+            pointValue={pointValue}
+            maxRedeemablePoints={maxRedeemablePoints}
+            earnPreview={earnPreview}
+            expiringSoon={expiringSoon}
+            redeemPoints={redeemPoints}
+            onRedeemPointsChange={setRedeemPoints}
+            referralCode={referralCode}
+            onReferralCodeChange={setReferralCode}
+            loyaltyError={loyaltyError}
+            onClearCustomer={() => {
+              resetLoyalty();
+              updateActiveTab({ customerPhone: '', customerName: '' });
+            }}
+          />
 
           {/* Search + Layout Toggle + Scanner */}
           <div className="flex flex-wrap gap-2 items-center">

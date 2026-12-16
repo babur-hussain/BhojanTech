@@ -23,6 +23,7 @@ import {
   Calendar,
   MonitorPlay,
   CreditCard,
+  Award,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -177,6 +178,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.CUSTOMER_ANALYTICS_VIEW],
         keywords: 'vip lapsed retention segments',
+      },
+      {
+        name: 'Loyalty Engine',
+        to: '/loyalty',
+        icon: Award,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE],
+        keywords: 'loyalty points rules tiers rewards simulator',
       },
     ],
   },

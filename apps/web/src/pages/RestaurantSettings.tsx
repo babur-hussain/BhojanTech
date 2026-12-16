@@ -51,6 +51,9 @@ interface LoyaltyForm {
   refereeBonusPoints: number;
   birthdayMultiplier: number;
   expiryMonths: number;
+  tierMode: 'LIFETIME' | 'ROLLING';
+  tierWindowMonths: number;
+  tierGraceDays: number;
 }
 
 const INITIAL_LOYALTY: LoyaltyForm = {
@@ -63,7 +66,10 @@ const INITIAL_LOYALTY: LoyaltyForm = {
   referralBonusPoints: 200,
   refereeBonusPoints: 0,
   birthdayMultiplier: 3,
-  expiryMonths: 12
+  expiryMonths: 12,
+  tierMode: 'LIFETIME',
+  tierWindowMonths: 12,
+  tierGraceDays: 30
 };
 
 export default function RestaurantSettings() {
@@ -139,7 +145,10 @@ export default function RestaurantSettings() {
             referralBonusPoints: lData.referralBonusPoints ?? 200,
             refereeBonusPoints: lData.refereeBonusPoints ?? 0,
             birthdayMultiplier: lData.birthdayMultiplier ?? 3,
-            expiryMonths: lData.expiryMonths ?? 12
+            expiryMonths: lData.expiryMonths ?? 12,
+            tierMode: lData.tierMode ?? 'LIFETIME',
+            tierWindowMonths: lData.tierWindowMonths ?? 12,
+            tierGraceDays: lData.tierGraceDays ?? 30
           });
         }
       } catch {
@@ -765,6 +774,51 @@ export default function RestaurantSettings() {
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:bg-maroon after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
                 </label>
+              </div>
+
+              {/* Rolling Tiers & Link to Loyalty Engine */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                <div className="px-6 py-4 border-b bg-gray-50 flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-bold text-gray-800 text-lg">Tier Calculation Mode</h2>
+                    <p className="text-xs text-gray-500">Choose lifetime spend or rolling window with grace period.</p>
+                  </div>
+                  <a
+                    href="/loyalty"
+                    className="px-3.5 py-2 bg-maroon text-white rounded-xl text-xs font-bold hover:bg-maroon/90 shrink-0"
+                  >
+                    Open Loyalty Engine →
+                  </a>
+                </div>
+                <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tier Mode</label>
+                    <select
+                      value={loyaltyForm.tierMode}
+                      onChange={e => setLoyaltyForm(f => ({ ...f, tierMode: e.target.value as 'LIFETIME' | 'ROLLING' }))}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
+                    >
+                      <option value="LIFETIME">LIFETIME</option>
+                      <option value="ROLLING">ROLLING</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Window (Months)</label>
+                    <input
+                      type="number" min="1" max="60" value={loyaltyForm.tierWindowMonths}
+                      onChange={e => setLoyaltyForm(f => ({ ...f, tierWindowMonths: +e.target.value }))}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Grace Period (Days)</label>
+                    <input
+                      type="number" min="0" max="180" value={loyaltyForm.tierGraceDays}
+                      onChange={e => setLoyaltyForm(f => ({ ...f, tierGraceDays: +e.target.value }))}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Earning Rules */}
