@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { Endpoints } from '../../constants/api';
 import { onSocketEvent } from '../../services/socket';
 import { SocketEvents } from '../../constants/socketEvents';
+import { useBranchStore } from '../../store/branchStore';
 import { KOT, KOTItem } from '../../types';
 import KOTCard from '../../components/KOTCard';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
@@ -12,13 +13,18 @@ import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 type KdsFilter = 'ALL' | 'PENDING' | 'PREPARING' | 'READY';
 
 export default function KDSScreen() {
+    const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
     const [kots, setKots] = useState<KOT[]>([]);
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState<KdsFilter>('ALL');
 
     const fetchKots = useCallback(async () => {
         try {
-            const data = await api<KOT[]>(Endpoints.KOT_ACTIVE);
+            const branchQuery =
+                selectedBranchId && selectedBranchId !== 'all'
+                    ? `?branchId=${selectedBranchId}`
+                    : '';
+            const data = await api<KOT[]>(`${Endpoints.KOT_ACTIVE}${branchQuery}`);
             const sorted = (Array.isArray(data) ? data : []).sort(
                 (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
             );
@@ -28,12 +34,21 @@ export default function KDSScreen() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [selectedBranchId]);
 
     useEffect(() => {
         fetchKots();
 
-        const unsubCreated = onSocketEvent(SocketEvents.KOT_CREATED, (data: KOT) => {
+        const unsubCreated = onSocketEvent(SocketEvents.KOT_CREATED, (data: KOT & { branchId?: string }) => {
+            const kotBranchId = data?.branchId?.toString();
+            if (
+                selectedBranchId &&
+                selectedBranchId !== 'all' &&
+                kotBranchId &&
+                kotBranchId !== selectedBranchId
+            ) {
+                return;
+            }
             const normalized = { ...data, id: data.id || (data as any)._id };
             setKots((prev) =>
                 [...prev.filter((k) => k.id !== normalized.id), normalized].sort(
@@ -44,15 +59,28 @@ export default function KDSScreen() {
             ReactNativeHapticFeedback.trigger('notificationWarning');
         });
 
-        const unsubUpdated = onSocketEvent(SocketEvents.KOT_UPDATE, () => {
+        const unsubUpdated = onSocketEvent(SocketEvents.KOT_UPDATE, (payload: any) => {
+            if (payload?.type === 'KOT_COMPLETED') {
+                const completedId = payload?.kot?._id || payload?.kot?.id || payload?.kotId;
+                if (completedId) {
+                    setKots((prev) => prev.filter((k) => k.id !== completedId && (k as any)._id !== completedId));
+                }
+            }
             fetchKots();
+        });
+
+        const unsubOrderUpdate = onSocketEvent(SocketEvents.ORDER_UPDATE, (payload: any) => {
+            if (payload?.autoClosed || payload?.type === 'ORDER_CANCELLED') {
+                fetchKots();
+            }
         });
 
         return () => {
             unsubCreated();
             unsubUpdated();
+            unsubOrderUpdate();
         };
-    }, [fetchKots]);
+    }, [fetchKots, selectedBranchId]);
 
     const handleItemPress = async (kotId: string, item: KOTItem) => {
         const nextStatus =

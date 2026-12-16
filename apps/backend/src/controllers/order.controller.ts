@@ -271,7 +271,7 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
 export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
   try {
     const { items, customerName, customerPhone, sendToKitchen } = req.body;
-    const shouldSendToKitchen = sendToKitchen !== false;
+    const shouldSendToKitchen = sendToKitchen !== false && sendToKitchen !== 'false';
     const restaurantId = req.user!.restaurantId;
     const branchId = getCreateBranchId(req); // undefined is OK for OWNER role
 

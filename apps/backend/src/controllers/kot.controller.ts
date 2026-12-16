@@ -19,28 +19,40 @@ export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
     query.status = { $in: ['PENDING', 'PREPARING', 'READY'] };
     let kots = await KOT.find(query).sort('createdAt').lean();
 
-    // Filter out any orphaned KOTs whose parent order was cancelled
+    // Filter out orphaned KOTs (missing/cancelled order, or completed direct bills with no kitchen-sent items)
     const orderIds = Array.from(new Set(kots.map((k: any) => k.orderId?.toString()).filter(Boolean)));
     if (orderIds.length > 0) {
-      const cancelledOrders = await Order.find({
+      const parentOrders = await Order.find({
         _id: { $in: orderIds },
         restaurantId: req.user!.restaurantId,
-        status: 'CANCELLED',
       })
-        .select('_id')
+        .select('_id status items.sentToKitchen')
         .lean();
-      if (cancelledOrders.length > 0) {
-        const cancelledSet = new Set(cancelledOrders.map((o: any) => o._id.toString()));
-        const staleKotIds = kots
-          .filter((k: any) => cancelledSet.has(k.orderId?.toString()))
-          .map((k: any) => k._id);
-        if (staleKotIds.length > 0) {
-          await KOT.updateMany(
-            { _id: { $in: staleKotIds } },
-            { $set: { status: 'COMPLETED', 'items.$[].status': 'COMPLETED' } }
-          );
-          kots = kots.filter((k: any) => !cancelledSet.has(k.orderId?.toString()));
-        }
+      const orderMap = new Map(parentOrders.map((o: any) => [o._id.toString(), o]));
+      const staleKotIds = kots
+        .filter((k: any) => {
+          const ordId = k.orderId?.toString();
+          if (!ordId) return false;
+          const parent = orderMap.get(ordId);
+          if (!parent) return true;
+          if (parent.status === 'CANCELLED') return true;
+          if (
+            parent.status === 'COMPLETED' &&
+            Array.isArray(parent.items) &&
+            parent.items.every((i: any) => !i.sentToKitchen)
+          ) {
+            return true;
+          }
+          return false;
+        })
+        .map((k: any) => k._id);
+      if (staleKotIds.length > 0) {
+        const staleSet = new Set(staleKotIds.map((id: any) => id.toString()));
+        await KOT.updateMany(
+          { _id: { $in: staleKotIds } },
+          { $set: { status: 'COMPLETED', 'items.$[].status': 'COMPLETED' } }
+        );
+        kots = kots.filter((k: any) => !staleSet.has(k._id.toString()));
       }
     }
 

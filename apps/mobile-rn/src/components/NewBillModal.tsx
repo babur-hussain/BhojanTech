@@ -317,14 +317,23 @@ export default function NewBillModal({
     const [sendToKitchen, setSendToKitchen] = useState<boolean>(() =>
         Boolean(user?.posSendToKitchen),
     );
+    const sendToKitchenRef = useRef(sendToKitchen);
+    const userTouchedKitchenPrefRef = useRef(false);
+
+    useEffect(() => {
+        sendToKitchenRef.current = sendToKitchen;
+    }, [sendToKitchen]);
 
     useEffect(() => {
         let active = true;
+        userTouchedKitchenPrefRef.current = false;
         (async () => {
             try {
                 const stored = await AsyncStorage.getItem(kitchenPrefKey);
-                if (active && stored !== null) {
-                    setSendToKitchen(stored === 'true');
+                if (active && stored !== null && !userTouchedKitchenPrefRef.current) {
+                    const next = stored === 'true';
+                    sendToKitchenRef.current = next;
+                    setSendToKitchen(next);
                 }
             } catch { /* ignore */ }
             if (visible) {
@@ -332,7 +341,12 @@ export default function NewBillModal({
                     const prefs = await api<{ posSendToKitchen?: boolean }>(
                         Endpoints.AUTH_PREFERENCES,
                     );
-                    if (active && typeof prefs?.posSendToKitchen === 'boolean') {
+                    if (
+                        active &&
+                        !userTouchedKitchenPrefRef.current &&
+                        typeof prefs?.posSendToKitchen === 'boolean'
+                    ) {
+                        sendToKitchenRef.current = prefs.posSendToKitchen;
                         setSendToKitchen(prefs.posSendToKitchen);
                         await AsyncStorage.setItem(
                             kitchenPrefKey,
@@ -353,6 +367,8 @@ export default function NewBillModal({
     const handleToggleSendToKitchen = useCallback(
         async (next: boolean) => {
             haptic('selection');
+            userTouchedKitchenPrefRef.current = true;
+            sendToKitchenRef.current = next;
             setSendToKitchen(next);
             try {
                 await AsyncStorage.setItem(kitchenPrefKey, String(next));
@@ -1024,7 +1040,7 @@ export default function NewBillModal({
                         customerName: finalName,
                         customerDob: dobCheck.iso,
                         sendWhatsApp: activeTab.sendWhatsApp,
-                        sendToKitchen,
+                        sendToKitchen: Boolean(sendToKitchenRef.current),
                         applyTierDiscount: activeTab.applyTierDiscount,
                         ...(parsedRedeemPts >= activeTab.minRedeemPoints && parsedRedeemPts > 0
                             ? { redeemPoints: parsedRedeemPts }

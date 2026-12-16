@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -9,15 +9,18 @@ import {
     RefreshControl,
     ScrollView,
     StyleSheet,
+    Switch,
     Text,
     TextInput,
     TouchableOpacity,
     View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
+import { useAuthStore } from '../../store/authStore';
 import { useBranchStore } from '../../store/branchStore';
 import { useMenuStore } from '../../store/menuStore';
 import { MenuItem } from '../../types';
@@ -49,8 +52,75 @@ type CatalogTab = 'MENU' | 'RETAIL';
 type PaymentMode = 'CASH' | 'UPI' | 'CARD';
 
 export default function DirectPOSScreen() {
+    const user = useAuthStore((s) => s.user);
     const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
     const { categories, items: menuItems, fetchMenu, isLoading: menuLoading } = useMenuStore();
+
+    const kitchenPrefKey = `@bhojantech/pos_send_to_kitchen_${user?.id || 'default'}`;
+    const [sendToKitchen, setSendToKitchen] = useState<boolean>(() =>
+        Boolean(user?.posSendToKitchen),
+    );
+    const sendToKitchenRef = useRef(sendToKitchen);
+    const userTouchedKitchenRef = useRef(false);
+    const idempotencyKeyRef = useRef<string>(
+        `dpos_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+    );
+
+    useEffect(() => {
+        sendToKitchenRef.current = sendToKitchen;
+    }, [sendToKitchen]);
+
+    useEffect(() => {
+        let active = true;
+        (async () => {
+            try {
+                const stored = await AsyncStorage.getItem(kitchenPrefKey);
+                if (active && stored !== null && !userTouchedKitchenRef.current) {
+                    const next = stored === 'true';
+                    sendToKitchenRef.current = next;
+                    setSendToKitchen(next);
+                }
+            } catch { /* ignore */ }
+            try {
+                const prefs = await api<{ posSendToKitchen?: boolean }>(
+                    Endpoints.AUTH_PREFERENCES,
+                );
+                if (
+                    active &&
+                    !userTouchedKitchenRef.current &&
+                    typeof prefs?.posSendToKitchen === 'boolean'
+                ) {
+                    sendToKitchenRef.current = prefs.posSendToKitchen;
+                    setSendToKitchen(prefs.posSendToKitchen);
+                    await AsyncStorage.setItem(kitchenPrefKey, String(prefs.posSendToKitchen));
+                    useAuthStore
+                        .getState()
+                        .updateUserPreferences({ posSendToKitchen: prefs.posSendToKitchen });
+                }
+            } catch { /* offline */ }
+        })();
+        return () => {
+            active = false;
+        };
+    }, [kitchenPrefKey]);
+
+    const handleToggleSendToKitchen = useCallback(
+        async (next: boolean) => {
+            ReactNativeHapticFeedback.trigger('selection');
+            userTouchedKitchenRef.current = true;
+            sendToKitchenRef.current = next;
+            setSendToKitchen(next);
+            try {
+                await AsyncStorage.setItem(kitchenPrefKey, String(next));
+            } catch { /* ignore */ }
+            useAuthStore.getState().updateUserPreferences({ posSendToKitchen: next });
+            api(Endpoints.AUTH_PREFERENCES, {
+                method: 'PUT',
+                body: { posSendToKitchen: next },
+            }).catch(() => { /* offline */ });
+        },
+        [kitchenPrefKey],
+    );
 
     const [catalogTab, setCatalogTab] = useState<CatalogTab>('MENU');
     const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
@@ -210,36 +280,58 @@ export default function DirectPOSScreen() {
                 .filter((c) => c.kind === 'RETAIL')
                 .map((c) => ({
                     _id: c.itemId,
+                    name: c.name,
                     quantity: c.quantity,
+                    priceAtOrderTime: c.priceINR,
                 }));
 
-            const orderRes = await api<{ _id?: string; id?: string; totalAmountINR?: number }>(
-                Endpoints.ORDER_TAKEAWAY,
-                {
+            const branchParam =
+                selectedBranchId && selectedBranchId !== 'all' ? selectedBranchId : undefined;
+
+            if (settleNow) {
+                const directItems = [
+                    ...menuPayload,
+                    ...retailPayload.map((r) => ({
+                        retailItemId: r._id,
+                        isRetailItem: true,
+                        name: r.name,
+                        quantity: r.quantity,
+                        priceAtOrderTime: r.priceAtOrderTime,
+                    })),
+                ];
+                await api(Endpoints.BILLING_DIRECT, {
+                    method: 'POST',
+                    body: {
+                        orderType: 'TAKEAWAY',
+                        items: directItems,
+                        paymentMode,
+                        amountPaidINR: cartTotal,
+                        customerName: customerName.trim(),
+                        customerPhone: customerPhone.trim(),
+                        sendToKitchen: Boolean(sendToKitchenRef.current),
+                        idempotencyKey: idempotencyKeyRef.current,
+                        ...(branchParam ? { branchId: branchParam } : {}),
+                    },
+                });
+            } else {
+                await api(Endpoints.ORDER_TAKEAWAY, {
                     method: 'POST',
                     body: {
                         items: menuPayload,
-                        retailItems: retailPayload,
+                        retailItems: retailPayload.map((r) => ({
+                            _id: r._id,
+                            quantity: r.quantity,
+                        })),
+                        sendToKitchen: true,
+                        idempotencyKey: idempotencyKeyRef.current,
                         customerName: customerName.trim() || undefined,
                         customerPhone: customerPhone.trim() || undefined,
-                    },
-                },
-            );
-
-            const orderId = orderRes?._id || orderRes?.id;
-            if (settleNow && orderId) {
-                const amount = Number(orderRes.totalAmountINR) || cartTotal;
-                await api(Endpoints.BILLING_PAY, {
-                    method: 'POST',
-                    body: {
-                        orderId,
-                        paymentMode,
-                        amountPaidINR: amount,
-                        customerName: customerName.trim() || undefined,
-                        customerPhone: customerPhone.trim() || undefined,
+                        ...(branchParam ? { branchId: branchParam } : {}),
                     },
                 });
             }
+
+            idempotencyKeyRef.current = `dpos_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
             ReactNativeHapticFeedback.trigger('notificationSuccess');
             setCart({});
@@ -603,6 +695,24 @@ export default function DirectPOSScreen() {
                             </View>
                         </ScrollView>
 
+                        <View style={styles.kdsRow}>
+                            <View style={{ flex: 1, paddingRight: Spacing.sm }}>
+                                <Text style={styles.kdsLabel}>
+                                    Send to Kitchen (KDS) · {sendToKitchen ? 'ON' : 'OFF'}
+                                </Text>
+                                <Text style={styles.kdsSub}>
+                                    {sendToKitchen
+                                        ? 'Settled bills will also push KOT to kitchen display'
+                                        : 'Settled bills skip kitchen display'}
+                                </Text>
+                            </View>
+                            <Switch
+                                value={sendToKitchen}
+                                onValueChange={handleToggleSendToKitchen}
+                                trackColor={{ false: Colors.gray300, true: Colors.saffron }}
+                            />
+                        </View>
+
                         <View style={styles.totalBar}>
                             <Text style={styles.totalLabel}>Total Payable</Text>
                             <Text style={styles.totalValue}>{inrFormat(cartTotal)}</Text>
@@ -840,6 +950,17 @@ const styles = StyleSheet.create({
     payChipActive: { backgroundColor: Colors.maroon },
     payChipText: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textSecondary },
     payChipTextActive: { color: Colors.white },
+    kdsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingTop: Spacing.md,
+        marginTop: Spacing.sm,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: Colors.borderLight,
+    },
+    kdsLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textPrimary },
+    kdsSub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
     totalBar: {
         flexDirection: 'row',
         justifyContent: 'space-between',

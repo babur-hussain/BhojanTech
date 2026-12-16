@@ -822,13 +822,14 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
 
     return await withIdempotency(req, res, 'direct_bill', async () => {
       const branchId = getCreateBranchId(req)?.toString();
+      const shouldSendToKitchen = sendToKitchen === true || sendToKitchen === 'true';
 
       // 1. Server-side price & GST resolution for all menu/retail items
       const formattedItems = await resolveCatalogItems(
         restaurantId!,
         branchId,
         items,
-        { allowCustomItems: true, defaultSentToKitchen: Boolean(sendToKitchen) }
+        { allowCustomItems: true, defaultSentToKitchen: shouldSendToKitchen }
       );
       const totalAmountINR = +formattedItems
         .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
@@ -1038,7 +1039,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         : `restaurant_${restaurantId}`;
 
       // Only push a KOT to Kitchen Display if explicitly enabled by POS toggle
-      if (sendToKitchen) {
+      if (shouldSendToKitchen) {
         const menuItems = formattedItems.filter((item: any) => !item.isRetailItem && !!item.menuItemId);
         if (menuItems.length > 0) {
           const menuItemIds = menuItems
