@@ -20,15 +20,19 @@ import { getISTDateISO, getISTDayRange } from '../utils/istDate';
 import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
 import {
-  upsertCustomer,
-  earnPoints,
-  redeemPoints,
   compensateRedemptionDebit,
   validateRedemptionRequest,
   getOrInitSettings,
   resolveTier,
   applyTierDiscount,
 } from '../services/loyaltyService';
+import {
+  commit as commitLoyalty,
+  consumeLotsFIFO,
+  evaluate as evaluateLoyalty,
+  recomputeForInvoice,
+} from '../services/loyaltyEngine';
+import { startLoyaltyEventWorker } from '../services/loyaltyEngine/events';
 import { Feedback } from '../models/Feedback';
 import { RetailItem } from '../models/RetailItem';
 import { sendInvoiceWA } from '../services/whatsappService';
@@ -141,6 +145,32 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
     const rounded = Math.round(grandTotalRaw);
     const roundOff = +(rounded - grandTotalRaw).toFixed(2);
 
+    const previewPhone = (typeof req.query.phone === 'string' && req.query.phone.trim()) || order.customerPhone;
+    const engineLines = order.items.map((i: any) => {
+      const mi = menuItems.find((m) => m._id.toString() === i.menuItemId?.toString());
+      return {
+        menuItemId: i.menuItemId?.toString(),
+        categoryId: mi?.categoryId?.toString(),
+        name: i.name,
+        quantity: i.quantity,
+        lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+      };
+    });
+
+    const evalRes = await evaluateLoyalty({
+      restaurantId: req.user!.restaurantId as string,
+      branchId: order.branchId?.toString(),
+      customer: previewPhone ? { phone: previewPhone } : undefined,
+      channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+      orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
+      lines: engineLines,
+      subtotalINR: subtotal,
+      discountsINR: 0,
+      taxINR: totalGST,
+      grandTotalINR: rounded,
+      at: new Date(),
+    });
+
     return res.json({
       order,
       lineItems,
@@ -149,6 +179,10 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       totalGSTINR: totalGST,
       grandTotalINR: rounded,
       roundOff,
+      earnPreview: evalRes.earnPreview,
+      maxRedeemablePoints: evalRes.maxRedeemablePoints,
+      expiringSoon: evalRes.expiringSoon,
+      loyaltyRulesApplied: evalRes.earnPreview.breakdown,
     });
   } catch (err) {
     return res.status(500).json({ error: 'Server error' });
@@ -210,6 +244,20 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       .sort({ createdAt: -1 })
       .select('items createdAt');
 
+    const subtotalHint = Number(req.query.subtotalINR || 0);
+    const evalRes = await evaluateLoyalty({
+      restaurantId,
+      customer: { id: customer._id.toString(), phone: customer.phone },
+      channel: 'POS',
+      orderType: 'DINE_IN',
+      lines: [],
+      subtotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : 0,
+      discountsINR: 0,
+      taxINR: 0,
+      grandTotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : 0,
+      at: new Date(),
+    });
+
     return res.json({
       found: true,
       customer: {
@@ -231,6 +279,10 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       minimumRedemptionPoints: settings.minimumRedemptionPoints,
       maxRedemptionPercent: settings.maxRedemptionPercent ?? 100,
       redemptionValuePerPoint: +(1 / settings.pointsPerRupeeRedemption).toFixed(4),
+      maxRedeemablePoints: evalRes.maxRedeemablePoints,
+      earnPreview: evalRes.earnPreview,
+      expiringSoon: evalRes.expiringSoon,
+      loyaltyRulesApplied: evalRes.earnPreview.breakdown,
       lastOrdered: lastOrder?.items.map((i) => i.name).join(', ') || '',
     });
   } catch (err) {
@@ -450,6 +502,9 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       if (!isLoyaltyEnabled) {
         return res.status(400).json({ error: 'Loyalty program is currently disabled' });
       }
+      if (loyaltySettings.tierDiscountStacksWithPoints === false && tierDiscountINR > 0) {
+        return res.status(400).json({ error: 'Tier discount cannot be combined with points redemption' });
+      }
       if (!loyaltyCustomer) {
         return res.status(400).json({ error: 'Customer not found for loyalty redemption' });
       }
@@ -493,16 +548,18 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       const sessionOpt = session ? { session } : {};
       let standaloneDebited = false;
 
-      // Debit loyalty redemption inside the transaction (or before writes with compensation on standalone Mongo)
+      // Debit loyalty redemption inside the transaction via FIFO lots (or before writes with compensation on standalone Mongo)
       if (pointsToRedeem && loyaltyRedemptionDiscount > 0 && loyaltyCustomer) {
-        const redeemRes = await redeemPoints(
-          loyaltyCustomer._id.toString(),
-          restaurantId as string,
-          Number(pointsToRedeem),
-          (order._id as any).toString(),
-          loyaltySettings,
-          { billAfterOtherDiscountsINR, session }
-        );
+        const redeemRes = await consumeLotsFIFO({
+          customerId: loyaltyCustomer._id.toString(),
+          restaurantId: restaurantId as string,
+          pointsToRedeem: Number(pointsToRedeem),
+          pointsPerRupeeRedemption: loyaltySettings.pointsPerRupeeRedemption,
+          expiryMonths: loyaltySettings.expiryMonths,
+          orderId: (order._id as any).toString(),
+          idempotencyKey: `redeem:${(order._id as any).toString()}`,
+          session,
+        });
         if ('error' in redeemRes) {
           throw new AppError(redeemRes.error, 400, 'REDEMPTION_FAILED');
         }
@@ -641,55 +698,74 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       }
     });
 
-    // ─ Loyalty: upsert customer, earn points (after commit, non-fatal & idempotent) ─────
+    // ─ Loyalty: commit via LoyaltyEngine (after commit, non-fatal & idempotent) ─────
     let loyaltyInfo: any = null;
     if (customerPhone && grandTotal > 0) {
       try {
-        const { customer, isFirstVisit, isBirthdayMonth } = await upsertCustomer(
-          restaurantId as string,
-          customerPhone,
-          customerName || order.customerName || 'Guest',
-          grandTotal,
-          (order._id as any).toString(),
-          order.items
-            .filter((i) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
-            .map((i) => ({ name: i.name, menuItemId: i.menuItemId!.toString(), quantity: i.quantity })),
-          referralCode,
-          customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined)
-        );
+        const engineLines = order.items
+          .filter((i) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
+          .map((i: any) => {
+            const mi = menuItemDocs.find((m) => m._id.toString() === i.menuItemId?.toString());
+            return {
+              menuItemId: i.menuItemId!.toString(),
+              categoryId: mi?.categoryId?.toString(),
+              name: i.name,
+              quantity: i.quantity,
+              lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+            };
+          });
 
-        const { pointsEarned, newBalance } = await earnPoints(
-          customer,
-          grandTotal,
-          (order._id as any).toString(),
-          loyaltySettings,
-          isFirstVisit,
-          isBirthdayMonth
-        );
+        const snap = await commitLoyalty({
+          restaurantId: restaurantId as string,
+          branchId: effectiveBranchId,
+          customer: { phone: customerPhone },
+          customerName: customerName || order.customerName || 'Guest',
+          customerDob: customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined),
+          referredByCode: referralCode,
+          orderId: (order._id as any).toString(),
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          orderType: (orderType as any) || 'DINE_IN',
+          lines: engineLines,
+          subtotalINR: allSubtotal,
+          discountsINR: flatDiscount,
+          taxINR: totalGST,
+          grandTotalINR: grandTotal,
+          requestedRedeemPoints: Number(pointsToRedeem || 0),
+          at: new Date(),
+          applyTierDiscount: shouldApplyTierDiscount,
+          skipRedemption: true,
+        });
+
+        snap.pointsRedeemed = pointsToRedeem ? Number(pointsToRedeem) : 0;
+        snap.redemptionDiscountINR = loyaltyRedemptionDiscount;
+        snap.tierDiscountINR = tierDiscountINR;
+        await Invoice.updateOne({ _id: invoice._id }, { $set: { loyaltySnapshot: snap } });
 
         loyaltyInfo = {
-          customerId: customer._id,
-          customerName: customer.name,
-          tier: customer.tier,
-          pointsEarned,
-          pointsRedeemed: pointsToRedeem || 0,
-          newBalance: loyaltySettings.isEnabled !== false ? newBalance : (redeemedNewBalance ?? customer.loyaltyPoints),
+          customerId: snap.customerId,
+          customerName: snap.customerName,
+          tier: snap.tier,
+          pointsEarned: snap.pointsEarned,
+          pointsRedeemed: snap.pointsRedeemed,
+          newBalance: loyaltySettings.isEnabled !== false ? snap.newBalance : (redeemedNewBalance ?? snap.newBalance),
           tierDiscountINR,
           loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
         };
 
         // Schedule feedback SMS (30-min delay via async setTimeout — in production use Bull queue)
-        if (customer.smsOptIn && loyaltySettings.msg91AuthKey) {
-          const feedbackRecord = await Feedback.create({
-            customerId: customer._id,
-            restaurantId,
-            branchId: req.user!.branchId,
-            orderId: order._id,
-            invoiceId: invoice._id,
-            phone: customerPhone,
-            feedbackSentAt: new Date(Date.now() + 30 * 60 * 1000),
-          });
-          // Note: actual SMS sending is handled by the feedback cron job
+        if (snap.customerId && loyaltySettings.msg91AuthKey) {
+          const custDoc = await Customer.findById(snap.customerId).select('smsOptIn').lean();
+          if (custDoc?.smsOptIn) {
+            await Feedback.create({
+              customerId: snap.customerId,
+              restaurantId,
+              branchId: req.user!.branchId,
+              orderId: order._id,
+              invoiceId: invoice._id,
+              phone: customerPhone,
+              feedbackSentAt: new Date(Date.now() + 30 * 60 * 1000),
+            });
+          }
         }
       } catch (loyaltyErr) {
         console.error('[Loyalty] Error processing loyalty:', loyaltyErr);
@@ -907,6 +983,9 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         if (!isLoyaltyEnabled) {
           return { statusCode: 400, body: { error: 'Loyalty program is currently disabled' } };
         }
+        if (loyaltySettings.tierDiscountStacksWithPoints === false && tierDiscountINR > 0) {
+          return { statusCode: 400, body: { error: 'Tier discount cannot be combined with points redemption' } };
+        }
         if (!loyaltyCustomer) {
           return { statusCode: 400, body: { error: 'Customer not found for loyalty redemption' } };
         }
@@ -955,14 +1034,16 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         let standaloneDebited = false;
 
         if (pointsToRedeem && loyaltyRedemptionDiscount > 0 && loyaltyCustomer) {
-          const redeemRes = await redeemPoints(
-            loyaltyCustomer._id.toString(),
-            restaurantId as string,
-            Number(pointsToRedeem),
-            preOrderId.toString(),
-            loyaltySettings,
-            { billAfterOtherDiscountsINR, session }
-          );
+          const redeemRes = await consumeLotsFIFO({
+            customerId: loyaltyCustomer._id.toString(),
+            restaurantId: restaurantId as string,
+            pointsToRedeem: Number(pointsToRedeem),
+            pointsPerRupeeRedemption: loyaltySettings.pointsPerRupeeRedemption,
+            expiryMonths: loyaltySettings.expiryMonths,
+            orderId: preOrderId.toString(),
+            idempotencyKey: `redeem:${preOrderId.toString()}`,
+            session,
+          });
           if ('error' in redeemRes) {
             throw new AppError(redeemRes.error, 400, 'REDEMPTION_FAILED');
           }
@@ -1082,39 +1163,61 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         }
       });
 
-      // 5. Update Loyalty (after commit, non-fatal & idempotent)
+      // 5. Commit Loyalty via LoyaltyEngine (after commit, non-fatal & idempotent)
       let loyaltyInfo: any = null;
       if (customerPhone && grandTotal > 0) {
         try {
-          const { customer, isFirstVisit, isBirthdayMonth } = await upsertCustomer(
-            restaurantId as string,
-            customerPhone,
-            customerName || order.customerName || 'Guest',
-            grandTotal,
-            (order._id as any).toString(),
-            order.items
-              .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
-              .map((i) => ({ name: i.name, menuItemId: i.menuItemId!.toString(), quantity: i.quantity })),
-            referralCode,
-            customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined)
-          );
+          const directMenuIds = order.items
+            .map((i: any) => i.menuItemId)
+            .filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
+          const directMenuDocs = directMenuIds.length > 0
+            ? await MenuItem.find({ _id: { $in: directMenuIds } }).select('categoryId').lean()
+            : [];
+          const catByMenuId = new Map(directMenuDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
 
-          const { pointsEarned, newBalance } = await earnPoints(
-            customer,
-            grandTotal,
-            (order._id as any).toString(),
-            loyaltySettings,
-            isFirstVisit,
-            isBirthdayMonth
-          );
+          const engineLines = order.items
+            .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
+            .map((i: any) => ({
+              menuItemId: i.menuItemId!.toString(),
+              categoryId: catByMenuId.get(i.menuItemId!.toString()),
+              name: i.name,
+              quantity: i.quantity,
+              lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+            }));
+
+          const snap = await commitLoyalty({
+            restaurantId: restaurantId as string,
+            branchId: branchId || undefined,
+            customer: { phone: customerPhone },
+            customerName: customerName || order.customerName || 'Guest',
+            customerDob: customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined),
+            referredByCode: referralCode,
+            orderId: (order._id as any).toString(),
+            channel: isOnline ? 'ONLINE' : 'POS',
+            orderType: (orderType as any) || 'TAKEAWAY',
+            lines: engineLines,
+            subtotalINR: subtotal,
+            discountsINR: flatDiscount,
+            taxINR: totalGST,
+            grandTotalINR: grandTotal,
+            requestedRedeemPoints: Number(pointsToRedeem || 0),
+            at: new Date(),
+            applyTierDiscount: shouldApplyTierDiscount,
+            skipRedemption: true,
+          });
+
+          snap.pointsRedeemed = pointsToRedeem ? Number(pointsToRedeem) : 0;
+          snap.redemptionDiscountINR = loyaltyRedemptionDiscount;
+          snap.tierDiscountINR = tierDiscountINR;
+          await Invoice.updateOne({ _id: invoice._id }, { $set: { loyaltySnapshot: snap } });
 
           loyaltyInfo = {
-            customerId: customer._id,
-            customerName: customer.name,
-            tier: customer.tier,
-            pointsEarned,
-            pointsRedeemed: pointsToRedeem || 0,
-            newBalance: loyaltySettings.isEnabled !== false ? newBalance : (redeemedNewBalance ?? customer.loyaltyPoints),
+            customerId: snap.customerId,
+            customerName: snap.customerName,
+            tier: snap.tier,
+            pointsEarned: snap.pointsEarned,
+            pointsRedeemed: snap.pointsRedeemed,
+            newBalance: loyaltySettings.isEnabled !== false ? snap.newBalance : (redeemedNewBalance ?? snap.newBalance),
             tierDiscountINR,
             loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
           };
@@ -1312,6 +1415,14 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     const roundOff = +(rounded - raw).toFixed(2);
     const grandTotal = rounded;
 
+    const priorRedeemDiscount = invoice.loyaltySnapshot?.redemptionDiscountINR || 0;
+    if (priorRedeemDiscount > 0 && grandTotal < priorRedeemDiscount) {
+      return res.status(400).json({
+        error: `Edited invoice total (₹${grandTotal}) cannot be less than loyalty redemption discount already applied (₹${priorRedeemDiscount})`,
+      });
+    }
+
+    const oldGrandTotalINR = invoice.grandTotalINR;
     const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
 
     // Update order totals
@@ -1346,6 +1457,38 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     }
 
     await invoice.save();
+
+    if (invoice.customerPhone) {
+      const editMenuIds = order.items
+        .map((i: any) => i.menuItemId)
+        .filter((mid: any) => mid && mongoose.Types.ObjectId.isValid(mid));
+      const editMenuDocs = editMenuIds.length > 0
+        ? await MenuItem.find({ _id: { $in: editMenuIds } }).select('categoryId').lean()
+        : [];
+      const catMap = new Map(editMenuDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
+
+      await recomputeForInvoice(invoice._id.toString(), req.user!.restaurantId as string, {
+        oldGrandTotalINR,
+        newSubtotalINR: subtotal,
+        newDiscountsINR: flatDiscount,
+        newTaxINR: totalGST,
+        newGrandTotalINR: grandTotal,
+        lines: order.items
+          .filter((i: any) => i.menuItemId)
+          .map((i: any) => ({
+            menuItemId: i.menuItemId.toString(),
+            categoryId: catMap.get(i.menuItemId.toString()),
+            name: i.name,
+            quantity: i.quantity,
+            lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+          })),
+        revision: (Number(invoice.__v) || 0) + 1,
+      }).catch((err) => {
+        if (err instanceof AppError) throw err;
+        console.error('[Loyalty] recomputeForInvoice error:', err);
+      });
+    }
+
     await clearAnalyticsCache(req.user!.restaurantId);
 
     return res.json({ message: 'Invoice updated successfully', invoice });

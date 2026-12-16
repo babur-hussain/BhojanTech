@@ -8,6 +8,12 @@ import {
     redeemCustomerPoints,
     getPointsLiability,
     reverseOrderLoyalty,
+    listLoyaltyRules,
+    createLoyaltyRule,
+    updateLoyaltyRule,
+    deleteLoyaltyRule,
+    simulateLoyalty,
+    getExpiringLoyaltyPoints,
 } from '../controllers/loyalty.controller';
 
 const router: Router = Router();
@@ -19,5 +25,12 @@ router.get('/liability', requirePermission([Permission.REPORTS_VIEW, Permission.
 router.get('/:customerId/transactions', requirePermission(Permission.CUSTOMER_VIEW), getCustomerTransactions);
 router.post('/:customerId/redeem', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS, Permission.SETTINGS_MANAGE]), redeemCustomerPoints);
 router.post('/reverse/:orderId', requirePermission(Permission.SETTINGS_MANAGE), reverseOrderLoyalty);
+
+router.get('/rules', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), listLoyaltyRules);
+router.post('/rules', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), createLoyaltyRule);
+router.put('/rules/:id', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), updateLoyaltyRule);
+router.delete('/rules/:id', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), deleteLoyaltyRule);
+router.post('/simulate', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), simulateLoyalty);
+router.get('/expiring', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE, Permission.CUSTOMER_VIEW]), getExpiringLoyaltyPoints);
 
 export default router;

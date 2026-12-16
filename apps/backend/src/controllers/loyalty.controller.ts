@@ -11,11 +11,27 @@ import {
     getOrInitSettings,
     reverseLoyaltyForOrder,
 } from '../services/loyaltyService';
-import { loyaltySettingsBodySchema } from '../validations/schemas';
+import { LoyaltyRule } from '../models/LoyaltyRule';
+import {
+    evaluate,
+    getExpiringPointsReport,
+    invalidateRulesCache,
+} from '../services/loyaltyEngine';
+import {
+    loyaltyRuleBodySchema,
+    loyaltySettingsBodySchema,
+    loyaltySimulateBodySchema,
+} from '../validations/schemas';
 
 const LOYALTY_SETTINGS_WHITELIST = [
     'isEnabled',
     'pointsPerRupee',
+    'earnOn',
+    'earnExcludesTax',
+    'earnExcludesRedeemedAmount',
+    'excludedCategoryIds',
+    'maxMultiplier',
+    'tierDiscountStacksWithPoints',
     'pointsPerRupeeRedemption',
     'minimumRedemptionPoints',
     'maxRedemptionPercent',
@@ -217,6 +233,127 @@ export const getPointsLiability = async (req: AuthRequest, res: Response) => {
 
         return res.json({ totalPoints, totalLiabilityINR, customerCount: agg[0]?.customerCount || 0 });
     } catch (err) {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+// ─── Loyalty Rules CRUD + Simulate + Expiring ─────────────────────────────────
+
+export const listLoyaltyRules = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId as string;
+        const rules = await LoyaltyRule.find({ restaurantId }).sort({ priority: 1, createdAt: -1 }).lean();
+        return res.json({ rules });
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const createLoyaltyRule = async (req: AuthRequest, res: Response) => {
+    try {
+        const parsed = loyaltyRuleBodySchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid loyalty rule',
+                details: parsed.error.issues,
+            });
+        }
+        const restaurantId = req.user!.restaurantId as string;
+        const rule = await LoyaltyRule.create({
+            restaurantId,
+            ...parsed.data,
+        });
+        await invalidateRulesCache(restaurantId);
+        return res.status(201).json({ rule });
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const updateLoyaltyRule = async (req: AuthRequest, res: Response) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'Invalid rule id' });
+        }
+        const parsed = loyaltyRuleBodySchema.partial().safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid loyalty rule update',
+                details: parsed.error.issues,
+            });
+        }
+        const restaurantId = req.user!.restaurantId as string;
+        const rule = await LoyaltyRule.findOneAndUpdate(
+            { _id: id, restaurantId },
+            { $set: parsed.data },
+            { new: true }
+        );
+        if (!rule) return res.status(404).json({ error: 'Rule not found' });
+        await invalidateRulesCache(restaurantId);
+        return res.json({ rule });
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const deleteLoyaltyRule = async (req: AuthRequest, res: Response) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'Invalid rule id' });
+        }
+        const restaurantId = req.user!.restaurantId as string;
+        const deleted = await LoyaltyRule.findOneAndDelete({ _id: id, restaurantId });
+        if (!deleted) return res.status(404).json({ error: 'Rule not found' });
+        await invalidateRulesCache(restaurantId);
+        return res.json({ success: true });
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const simulateLoyalty = async (req: AuthRequest, res: Response) => {
+    try {
+        const parsed = loyaltySimulateBodySchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid simulation payload',
+                details: parsed.error.issues,
+            });
+        }
+        const restaurantId = req.user!.restaurantId as string;
+        const d = parsed.data;
+        const result = await evaluate({
+            restaurantId,
+            branchId: d.branchId,
+            customer: d.customerId || d.phone ? { id: d.customerId, phone: d.phone } : undefined,
+            channel: d.channel,
+            orderType: d.orderType,
+            lines: d.lines,
+            subtotalINR: d.subtotalINR,
+            discountsINR: d.discountsINR,
+            taxINR: d.taxINR,
+            grandTotalINR: d.grandTotalINR,
+            requestedRedeemPoints: d.requestedRedeemPoints,
+            at: d.at || new Date(),
+            isFirstVisit: d.isFirstVisit,
+            isBirthdayMonth: d.isBirthdayMonth,
+        });
+        return res.json(result);
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const getExpiringLoyaltyPoints = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId as string;
+        const daysRaw = Number(req.query.days ?? 30);
+        const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(365, Math.floor(daysRaw)) : 30;
+        const report = await getExpiringPointsReport(restaurantId, days);
+        return res.json(report);
+    } catch {
         return res.status(500).json({ error: 'Server error' });
     }
 };

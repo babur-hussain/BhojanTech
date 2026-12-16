@@ -13,7 +13,7 @@ import { sendOrderConfirmationWA } from '../services/whatsappService';
 import { io } from '../index';
 import { verifyHmacSignature } from '../utils/security';
 import { clearAnalyticsCache } from './analytics.controller';
-import { upsertCustomer, earnPoints } from '../services/loyaltyService';
+import { commit as commitLoyalty } from '../services/loyaltyEngine';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -244,28 +244,38 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             // Credit spend, visit & idempotent loyalty points upon Razorpay payment confirmation
             if (order.customerPhone && Number(order.totalAmountINR) > 0) {
                 try {
-                    const { customer, isFirstVisit, isBirthdayMonth, settings } = await upsertCustomer(
-                        order.restaurantId.toString(),
-                        order.customerPhone,
-                        order.customerName || 'Guest',
-                        Number(order.totalAmountINR),
-                        order._id.toString(),
-                        (order.items || [])
+                    const menuIds = (order.items || [])
+                        .map((i: any) => i.menuItemId)
+                        .filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
+                    const menuDocs = menuIds.length > 0
+                        ? await MenuItem.find({ _id: { $in: menuIds } }).select('categoryId').lean()
+                        : [];
+                    const catMap = new Map(menuDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
+
+                    await commitLoyalty({
+                        restaurantId: order.restaurantId.toString(),
+                        branchId: order.branchId?.toString(),
+                        customer: { phone: order.customerPhone },
+                        customerName: order.customerName || 'Guest',
+                        orderId: order._id.toString(),
+                        channel: 'ONLINE',
+                        orderType: order.tableId ? 'DINE_IN' : 'DELIVERY',
+                        lines: (order.items || [])
                             .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
                             .map((i: any) => ({
-                                name: i.name,
                                 menuItemId: i.menuItemId.toString(),
+                                categoryId: catMap.get(i.menuItemId.toString()),
+                                name: i.name,
                                 quantity: i.quantity,
-                            }))
-                    );
-                    await earnPoints(
-                        customer,
-                        Number(order.totalAmountINR),
-                        order._id.toString(),
-                        settings,
-                        isFirstVisit,
-                        isBirthdayMonth
-                    );
+                                lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+                            })),
+                        subtotalINR: Number(order.totalAmountINR),
+                        discountsINR: 0,
+                        taxINR: 0,
+                        grandTotalINR: Number(order.totalAmountINR),
+                        at: new Date(),
+                        skipRedemption: true,
+                    });
                 } catch (loyaltyErr) {
                     console.error('[Loyalty] Online payment loyalty update failed:', loyaltyErr);
                 }
