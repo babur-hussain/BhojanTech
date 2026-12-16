@@ -40,8 +40,14 @@ function formatDuration(totalMins: number): string {
   return remH > 0 ? `${d}d ${remH}h` : `${d}d`;
 }
 
+function safeDate(val: any): Date {
+  const d = val ? new Date(val) : new Date();
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
 function getTicketSlaInfo(createdAt: Date, items: any[], now: Date) {
-  const mins = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60000));
+  const createdMs = safeDate(createdAt).getTime();
+  const mins = Math.max(0, Math.floor((now.getTime() - createdMs) / 60000));
   const prepTargets = (items || [])
     .map((i) => Number(i.preparationTime))
     .filter((n) => Number.isFinite(n) && n > 0);
@@ -120,9 +126,10 @@ export default function KDS() {
     api
       .get(`/kots/active${branchQuery}`)
       .then((res) => {
-        const liveKots = (res.data || []).map((k: any) => ({
+        const liveKots = (Array.isArray(res.data) ? res.data : []).map((k: any) => ({
           ...k,
-          createdAt: new Date(k.createdAt),
+          items: Array.isArray(k.items) ? k.items : [],
+          createdAt: safeDate(k.createdAt),
         }));
         setKots(liveKots);
       })
@@ -145,11 +152,16 @@ export default function KDS() {
 
   useEffect(() => {
     const unsub1 = subscribe('kot_created', (kot: any) => {
+      if (!kot) return;
       const currentBranchId = useBranchStore.getState().selectedBranchId;
       const kotBranchId = kot.branchId?.toString();
-      if (currentBranchId && currentBranchId !== 'all' && kotBranchId !== currentBranchId) return;
+      if (currentBranchId && currentBranchId !== 'all' && kotBranchId && kotBranchId !== currentBranchId) return;
 
-      const parsed = { ...kot, createdAt: new Date(kot.createdAt) };
+      const parsed = {
+        ...kot,
+        items: Array.isArray(kot.items) ? kot.items : [],
+        createdAt: safeDate(kot.createdAt),
+      };
       setKots((prev) => {
         if (prev.some((existing) => (existing._id || existing.id) === (parsed._id || parsed.id))) {
           return prev;
@@ -201,7 +213,11 @@ export default function KDS() {
       if (type === 'KOT_COMPLETED') {
         setKots((prev) => prev.filter((k) => (k._id || k.id) !== id));
       } else if (kot) {
-        const parsed = { ...kot, createdAt: new Date(kot.createdAt) };
+        const parsed = {
+          ...kot,
+          items: Array.isArray(kot.items) ? kot.items : [],
+          createdAt: safeDate(kot.createdAt),
+        };
         setKots((prev) => {
           const exists = prev.some((k) => (k._id || k.id) === id);
           if (!exists) return [parsed, ...prev];
@@ -320,7 +336,7 @@ export default function KDS() {
       const colTickets = kots.filter(
         (k) =>
           k.status === col &&
-          (stationFilter === 'ALL' || k.items.some((i: any) => i.station === stationFilter))
+          (stationFilter === 'ALL' || (k.items || []).some((i: any) => i.station === stationFilter))
       );
       result.push(...colTickets);
     }
@@ -554,7 +570,7 @@ export default function KDS() {
           const colKots = kots.filter(
             (k) =>
               k.status === col &&
-              (stationFilter === 'ALL' || k.items.some((i: any) => i.station === stationFilter))
+              (stationFilter === 'ALL' || (k.items || []).some((i: any) => i.station === stationFilter))
           );
 
           return (

@@ -154,13 +154,37 @@ function notifyConnectionChange(connected: boolean) {
 
 // ── Pure status check ───────────────────────────────────────────────────────
 
+const LS_QZ_DETECTED = 'qz_tray_detected';
+
+/** Returns true if a QZ printer is configured or QZ Tray has previously connected in this browser. */
+export function shouldAutoConnectQZ(): boolean {
+  try {
+    return Boolean(
+      localStorage.getItem('qz_kitchen_printer') ||
+      localStorage.getItem('qz_receipt_printer') ||
+      localStorage.getItem(LS_QZ_DETECTED) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Check if QZ Tray is connected, and attempt to connect if it is not.
- * Since ensureConnected is idempotent and handles fast-paths safely,
- * this is safe to call from health checks or initial mounts.
+ * Pure status check by default: checks active socket or probes once only if QZ Tray
+ * is configured/previously detected (or when `allowConnect = true` from explicit user action).
  */
-export async function isQZConnected(): Promise<boolean> {
-  return await ensureConnected();
+export async function isQZConnected(allowConnect = false): Promise<boolean> {
+  if (qz?.websocket?.isActive?.()) {
+    registerCallbacksOnce(qz);
+    return true;
+  }
+  if (!allowConnect && !shouldAutoConnectQZ()) {
+    return false;
+  }
+  return await ensureConnected({
+    retries: allowConnect ? 2 : 0,
+    passive: !allowConnect,
+  });
 }
 
 // ── Close & error callbacks (registered once per connection) ────────────────
@@ -244,25 +268,27 @@ function scheduleReconnect(attempt = 0) {
  *  - No WebSocket support → fatal, return false
  *  - Unsupported version → fatal, return false
  */
-async function connectInternal(): Promise<boolean> {
+async function connectInternal(retries = 1, passive = false): Promise<boolean> {
   try {
     const q = await getQZ();
     if (!q) return false;
 
     // If already fully active, just ensure callbacks are registered
     if (q.websocket.isActive()) {
+      try { localStorage.setItem(LS_QZ_DETECTED, '1'); } catch { /* ignore */ }
       registerCallbacksOnce(q);
       notifyConnectionChange(true);
       return true;
     }
 
     await q.websocket.connect({
-      retries: 5,
-      delay:   1,        // 1 second between retries
+      retries,
+      delay:   0.5,
       keepAlive: 60,     // ping every 60s — prevents browser from killing idle WS
     });
 
     console.log('[QZ Tray] WebSocket connected ✅');
+    try { localStorage.setItem(LS_QZ_DETECTED, '1'); } catch { /* ignore */ }
     registerCallbacksOnce(q);
     notifyConnectionChange(true);
     return true;
@@ -320,25 +346,22 @@ async function connectInternal(): Promise<boolean> {
     }
 
     // ── Fatal errors — don't retry ──────────────────────────────────────────
-    console.error('[QZ Tray] Connection failed:', err);
+    if (passive) {
+      console.debug('[QZ Tray] Not running locally (passive probe skipped).');
+    } else {
+      console.warn('[QZ Tray] Connection failed:', err);
+    }
     notifyConnectionChange(false);
     return false;
   }
 }
 
-/**
- * Ensure QZ Tray is connected. The SINGLE entry point for all connection needs.
- *
- * All callers (print functions, auto-reconnect, manual check) go through here.
- * Uses a promise mutex so only one connect attempt runs at a time — all others
- * piggyback on the in-flight promise.
- *
- * If already connected → returns true immediately.
- * If disconnected → connects with retries.
- * If another connect is in-flight → piggybacks on the existing promise.
- */
-async function ensureConnected(): Promise<boolean> {
+async function ensureConnected(opts?: { retries?: number; passive?: boolean }): Promise<boolean> {
   try {
+    // Fast path without dynamically loading qz-tray chunk if passive and not configured
+    if (opts?.passive && !qz && !shouldAutoConnectQZ()) {
+      return false;
+    }
     const q = await getQZ();
     if (!q) return false;
 
@@ -357,13 +380,15 @@ async function ensureConnected(): Promise<boolean> {
     }
 
     // Start a new guarded connect
-    qzConnectionPromise = connectInternal().finally(() => {
+    qzConnectionPromise = connectInternal(opts?.retries ?? 1, Boolean(opts?.passive)).finally(() => {
       qzConnectionPromise = null;
     });
 
     return await qzConnectionPromise;
   } catch (err) {
-    console.error('[QZ Tray] ensureConnected failed:', err);
+    if (!opts?.passive) {
+      console.warn('[QZ Tray] ensureConnected failed:', err);
+    }
     return false;
   }
 }

@@ -144,7 +144,7 @@ export default function RestaurantSettings() {
   const testQZConnection = async () => {
     setQzTesting(true);
     try {
-      const ok = await checkStatus();
+      const ok = await checkStatus(true);
       setQzStatus(ok ? 'connected' : 'disconnected');
       if (ok) {
         await printTestReceipt(form.printerName || null);

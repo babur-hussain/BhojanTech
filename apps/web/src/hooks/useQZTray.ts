@@ -16,10 +16,10 @@
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { isQZConnected, listPrinters, onConnectionChange } from '../utils/thermalPrint';
+import { isQZConnected, listPrinters, onConnectionChange, shouldAutoConnectQZ } from '../utils/thermalPrint';
 
 const LS_KEY_KITCHEN = 'qz_kitchen_printer';
-const HEALTH_CHECK_INTERVAL_MS = 30_000; // 30 seconds
+const HEALTH_CHECK_INTERVAL_MS = 60_000; // 60 seconds (only when QZ is configured/detected)
 
 export function useQZTray() {
   const [qzConnected, setQzConnected] = useState<boolean>(false);
@@ -35,10 +35,10 @@ export function useQZTray() {
   const mountedRef = useRef(true);
 
   /** Probe QZ Tray and update connected state */
-  const checkStatus = useCallback(async () => {
+  const checkStatus = useCallback(async (manual = false) => {
     setChecking(true);
     try {
-      const ok = await isQZConnected();
+      const ok = await isQZConnected(manual);
       if (mountedRef.current) setQzConnected(ok);
       return ok;
     } finally {
@@ -68,8 +68,8 @@ export function useQZTray() {
   useEffect(() => {
     mountedRef.current = true;
 
-    // 1. Initial probe on mount
-    checkStatus();
+    // 1. Initial passive probe on mount (skips localhost WS spam unless QZ is configured/detected)
+    checkStatus(false);
 
     // 2. Subscribe to push-based connection change events from thermalPrint.ts
     //    This fires instantly when QZ Tray drops or reconnects.
@@ -79,12 +79,10 @@ export function useQZTray() {
       }
     });
 
-    // 3. Periodic health-check as a safety net.
-    //    Catches edge cases the close listener might miss (e.g. browser tab
-    //    was throttled, QZ Tray process was killed without a clean close frame).
+    // 3. Periodic health-check only when QZ Tray is configured or was previously detected
     const healthInterval = setInterval(() => {
-      if (mountedRef.current) {
-        checkStatus();
+      if (mountedRef.current && shouldAutoConnectQZ()) {
+        checkStatus(false);
       }
     }, HEALTH_CHECK_INTERVAL_MS);
 

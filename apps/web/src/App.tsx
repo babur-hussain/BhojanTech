@@ -13,12 +13,12 @@ function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{ defaul
   return lazy(async () => {
     try {
       const mod = await factory();
-      sessionStorage.removeItem('resto_chunk_reload');
+      sessionStorage.removeItem('resto_chunk_reload_at');
       return mod;
     } catch (err) {
-      const alreadyReloaded = sessionStorage.getItem('resto_chunk_reload') === '1';
-      if (!alreadyReloaded) {
-        sessionStorage.setItem('resto_chunk_reload', '1');
+      const lastReload = Number(sessionStorage.getItem('resto_chunk_reload_at') || 0);
+      if (!lastReload || Date.now() - lastReload > 10_000) {
+        sessionStorage.setItem('resto_chunk_reload_at', String(Date.now()));
         window.location.reload();
       }
       throw err;
