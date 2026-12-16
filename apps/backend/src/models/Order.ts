@@ -35,6 +35,7 @@ export interface IOrder extends Document {
   deliveryPartner?: { name?: string; phone?: string };
   estimatedDeliveryTime?: Date;
   commissionEstimated?: number;
+  requestedCouponCode?: string;
 }
 
 const OrderSchema: Schema = new Schema(
@@ -75,6 +76,7 @@ const OrderSchema: Schema = new Schema(
     },
     estimatedDeliveryTime: { type: Date },
     commissionEstimated: { type: Number, default: 0 },
+    requestedCouponCode: { type: String },
   },
   { timestamps: true }
 );

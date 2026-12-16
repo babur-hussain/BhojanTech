@@ -62,6 +62,24 @@ export type LoyaltyDomainEvent =
           from: string;
           to: string;
           reason: string;
+      }
+    | {
+          type: 'COUPON_APPLIED';
+          restaurantId: string;
+          couponId: string;
+          code: string;
+          orderId: string;
+          customerId?: string;
+          discountINR: number;
+      }
+    | {
+          type: 'COUPON_REVERSED';
+          restaurantId: string;
+          couponId: string;
+          code: string;
+          orderId: string;
+          customerId?: string;
+          discountINR: number;
       };
 
 const LOYALTY_QUEUE_NAME = 'loyalty-events';

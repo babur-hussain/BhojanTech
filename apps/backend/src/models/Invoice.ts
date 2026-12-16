@@ -67,6 +67,19 @@ export interface IInvoice extends Document {
       points: number;
     }[];
   };
+  couponSnapshot?: {
+    couponId: string;
+    name: string;
+    code: string;
+    type: 'PERCENT' | 'FLAT' | 'BOGO';
+    discountINR: number;
+    allocations: {
+      menuItemId?: string;
+      categoryId?: string;
+      name?: string;
+      discountINR: number;
+    }[];
+  };
 }
 
 const InvoiceSchema: Schema = new Schema(
@@ -110,6 +123,21 @@ const InvoiceSchema: Schema = new Schema(
           name: { type: String },
           effect: { type: String },
           points: { type: Number },
+        },
+      ],
+    },
+    couponSnapshot: {
+      couponId: { type: String },
+      name: { type: String },
+      code: { type: String },
+      type: { type: String, enum: ['PERCENT', 'FLAT', 'BOGO'] },
+      discountINR: { type: Number },
+      allocations: [
+        {
+          menuItemId: { type: String },
+          categoryId: { type: String },
+          name: { type: String },
+          discountINR: { type: Number },
         },
       ],
     },

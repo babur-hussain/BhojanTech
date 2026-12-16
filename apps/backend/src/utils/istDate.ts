@@ -64,3 +64,34 @@ export function getISTMonthRange(ym: string): { start: Date; end: Date } {
     end: new Date(`${y}-${mm}-${dd}T23:59:59.999+05:30`),
   };
 }
+
+/** 0 (Sun) - 6 (Sat) day of week in IST. */
+export function getISTDayOfWeek(date: Date = new Date()): number {
+  return new Date(date.getTime() + IST_OFFSET_MS).getUTCDay();
+}
+
+function parseHHmm(s?: string): number | null {
+  if (!s) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+/** Checks whether `date` (in IST HH:mm) falls inside `[timeFrom, timeTo]`; supports midnight-crossing windows. */
+export function isWithinISTTimeWindow(date: Date, timeFrom?: string, timeTo?: string): boolean {
+  const from = parseHHmm(timeFrom);
+  const to = parseHHmm(timeTo);
+  if (from === null && to === null) return true;
+  const parts = getISTDateParts(date);
+  const cur = parts.hours * 60 + parts.minutes;
+  if (from !== null && to !== null) {
+    if (from <= to) return cur >= from && cur <= to;
+    // Midnight crossing window e.g. 22:00 -> 02:00
+    return cur >= from || cur <= to;
+  }
+  if (from !== null) return cur >= from;
+  return cur <= to!;
+}

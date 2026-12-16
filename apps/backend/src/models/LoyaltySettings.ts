@@ -37,6 +37,7 @@ export interface ILoyaltySettings extends Document {
     tierGraceDays: number;           // default 30 (0-180)
     tierQualifiesOn: TierQualifiesOn; // default 'GRAND_TOTAL'
     maxManualAdjustmentPoints: number; // default 5000
+    reuseCodeAfterCancel?: boolean;  // default false for UNIQUE coupon codes
     // Redemption
     pointsPerRupeeRedemption: number; // default 10 (100 pts = ₹10)
     minimumRedemptionPoints: number; // default 500
@@ -80,6 +81,7 @@ const LoyaltySettingsSchema: Schema = new Schema(
         tierGraceDays: { type: Number, default: 30, min: 0, max: 180 },
         tierQualifiesOn: { type: String, enum: ['GRAND_TOTAL', 'EARN_BASE'], default: 'GRAND_TOTAL' },
         maxManualAdjustmentPoints: { type: Number, default: 5000, min: 1 },
+        reuseCodeAfterCancel: { type: Boolean, default: false },
         pointsPerRupeeRedemption: { type: Number, default: 10 },  // 100 pts = 10 rupees → 10 pts/rupee redeem rate
         minimumRedemptionPoints: { type: Number, default: 500 },
         maxRedemptionPercent: { type: Number, default: 100, min: 0, max: 100 },
