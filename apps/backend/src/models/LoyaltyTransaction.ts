@@ -13,6 +13,7 @@ export interface ILoyaltyTransaction extends Document {
     description: string;
     expiresAt?: Date;        // for EARNED transactions — when they will expire
     idempotencyKey?: string;
+    consumed?: { lotId: mongoose.Types.ObjectId; points: number }[];
 }
 
 const LoyaltyTransactionSchema: Schema = new Schema(
@@ -27,6 +28,12 @@ const LoyaltyTransactionSchema: Schema = new Schema(
         description: { type: String, required: true },
         expiresAt: { type: Date },
         idempotencyKey: { type: String },
+        consumed: [
+            {
+                lotId: { type: Schema.Types.ObjectId, ref: 'LoyaltyLot', required: true },
+                points: { type: Number, required: true },
+            },
+        ],
     },
     { timestamps: true }
 );

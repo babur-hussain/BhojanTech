@@ -5,6 +5,7 @@ export interface ITierConfig {
     minSpend: number;
     maxSpend: number;       // -1 = unlimited
     discountPercent: number;
+    earnMultiplier?: number; // default 1
     perks: string[];
 }
 
@@ -15,11 +16,19 @@ export interface IFestivalOffer {
     to: Date;
 }
 
+export type EarnOnPolicy = 'GRAND_TOTAL' | 'SUBTOTAL_AFTER_DISCOUNT' | 'SUBTOTAL_BEFORE_DISCOUNT';
+
 export interface ILoyaltySettings extends Document {
     restaurantId: mongoose.Types.ObjectId;
     isEnabled: boolean;              // default true
     // Earning
     pointsPerRupee: number;          // default 0.1 (1 pt per ₹10)
+    earnOn: EarnOnPolicy;            // default 'GRAND_TOTAL'
+    earnExcludesTax: boolean;        // default false
+    earnExcludesRedeemedAmount: boolean; // default false
+    excludedCategoryIds: mongoose.Types.ObjectId[];
+    maxMultiplier: number;           // default 5
+    tierDiscountStacksWithPoints: boolean; // default true
     // Redemption
     pointsPerRupeeRedemption: number; // default 10 (100 pts = ₹10)
     minimumRedemptionPoints: number; // default 500
@@ -48,6 +57,16 @@ const LoyaltySettingsSchema: Schema = new Schema(
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, unique: true, index: true },
         isEnabled: { type: Boolean, default: true },
         pointsPerRupee: { type: Number, default: 0.1 },
+        earnOn: {
+            type: String,
+            enum: ['GRAND_TOTAL', 'SUBTOTAL_AFTER_DISCOUNT', 'SUBTOTAL_BEFORE_DISCOUNT'],
+            default: 'GRAND_TOTAL',
+        },
+        earnExcludesTax: { type: Boolean, default: false },
+        earnExcludesRedeemedAmount: { type: Boolean, default: false },
+        excludedCategoryIds: [{ type: Schema.Types.ObjectId, ref: 'MenuCategory' }],
+        maxMultiplier: { type: Number, default: 5, min: 1 },
+        tierDiscountStacksWithPoints: { type: Boolean, default: true },
         pointsPerRupeeRedemption: { type: Number, default: 10 },  // 100 pts = 10 rupees → 10 pts/rupee redeem rate
         minimumRedemptionPoints: { type: Number, default: 500 },
         maxRedemptionPercent: { type: Number, default: 100, min: 0, max: 100 },
@@ -71,6 +90,7 @@ const LoyaltySettingsSchema: Schema = new Schema(
                     minSpend: { type: Number },
                     maxSpend: { type: Number },
                     discountPercent: { type: Number },
+                    earnMultiplier: { type: Number, default: 1 },
                     perks: [{ type: String }],
                 },
             ],

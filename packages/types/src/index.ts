@@ -75,6 +75,7 @@ export const Permission = {
   REPORTS_VIEW: 'REPORTS_VIEW',
   EOD_REPORT_VIEW: 'EOD_REPORT_VIEW',
   SETTINGS_MANAGE: 'SETTINGS_MANAGE',
+  LOYALTY_MANAGE: 'LOYALTY_MANAGE',
   BRANCH_MANAGE: 'BRANCH_MANAGE',
 } as const;
 export type Permission = typeof Permission[keyof typeof Permission];

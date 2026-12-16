@@ -52,6 +52,21 @@ export interface IInvoice extends Document {
   customerPhone?: string;
   customerName?: string;
   dailySequence: number;
+  loyaltySnapshot?: {
+    engineVersion: string;
+    tier: string;
+    pointsEarned: number;
+    pointsRedeemed: number;
+    redemptionDiscountINR: number;
+    tierDiscountINR: number;
+    earnBaseINR: number;
+    rulesApplied: {
+      ruleId?: string;
+      name: string;
+      effect: string;
+      points: number;
+    }[];
+  };
 }
 
 const InvoiceSchema: Schema = new Schema(
@@ -81,6 +96,23 @@ const InvoiceSchema: Schema = new Schema(
     customerPhone: { type: String },
     customerName: { type: String },
     dailySequence: { type: Number, required: true },
+    loyaltySnapshot: {
+      engineVersion: { type: String },
+      tier: { type: String },
+      pointsEarned: { type: Number },
+      pointsRedeemed: { type: Number },
+      redemptionDiscountINR: { type: Number },
+      tierDiscountINR: { type: Number },
+      earnBaseINR: { type: Number },
+      rulesApplied: [
+        {
+          ruleId: { type: String },
+          name: { type: String },
+          effect: { type: String },
+          points: { type: Number },
+        },
+      ],
+    },
   },
   { timestamps: true }
 );

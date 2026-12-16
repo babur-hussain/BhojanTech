@@ -132,12 +132,19 @@ const tierConfigSchema = z.object({
   minSpend: z.number().min(0, 'Tier minSpend must be >= 0'),
   maxSpend: z.number().refine((v) => v === -1 || v >= 0, 'Tier maxSpend must be -1 or >= 0'),
   discountPercent: z.number().min(0, 'Tier discountPercent must be 0-100').max(100, 'Tier discountPercent must be 0-100'),
+  earnMultiplier: z.number().min(0, 'Tier earnMultiplier must be >= 0').optional(),
   perks: z.array(z.string()).default([]),
 });
 
 export const loyaltySettingsBodySchema = z.object({
   isEnabled: z.boolean().optional(),
   pointsPerRupee: z.number().positive('pointsPerRupee must be > 0').optional(),
+  earnOn: z.enum(['GRAND_TOTAL', 'SUBTOTAL_AFTER_DISCOUNT', 'SUBTOTAL_BEFORE_DISCOUNT']).optional(),
+  earnExcludesTax: z.boolean().optional(),
+  earnExcludesRedeemedAmount: z.boolean().optional(),
+  excludedCategoryIds: z.array(z.string()).optional(),
+  maxMultiplier: z.number().min(1, 'maxMultiplier must be >= 1').optional(),
+  tierDiscountStacksWithPoints: z.boolean().optional(),
   pointsPerRupeeRedemption: z.number().positive('pointsPerRupeeRedemption must be > 0').optional(),
   minimumRedemptionPoints: z.number().min(0, 'minimumRedemptionPoints must be >= 0').optional(),
   maxRedemptionPercent: z.number().min(0, 'maxRedemptionPercent must be 0-100').max(100, 'maxRedemptionPercent must be 0-100').optional(),
@@ -198,6 +205,67 @@ export const loyaltySettingsBodySchema = z.object({
   msg91TemplateOtp: z.string().optional(),
   msg91TemplateCampaign: z.string().optional(),
   msg91TemplatePoints: z.string().optional(),
+});
+
+const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const loyaltyRuleBodySchema = z.object({
+  name: z.string().trim().min(1, 'Rule name is required').max(120),
+  isActive: z.boolean().optional().default(true),
+  priority: z.number().int().min(0).optional().default(100),
+  branchIds: z.array(z.string()).optional().default([]),
+  effect: z.object({
+    type: z.enum(['MULTIPLIER', 'FLAT_BONUS', 'RATE_OVERRIDE']),
+    value: z.number().positive('Effect value must be > 0'),
+  }),
+  stacking: z.enum(['EXCLUSIVE', 'STACKABLE']).optional().default('STACKABLE'),
+  conditions: z
+    .object({
+      orderTypes: z.array(z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY'])).optional(),
+      channels: z.array(z.enum(['POS', 'ONLINE', 'QR'])).optional(),
+      categoryIds: z.array(z.string()).optional(),
+      menuItemIds: z.array(z.string()).optional(),
+      tiers: z.array(z.enum(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM'])).optional(),
+      segments: z.array(z.enum(['VIP', 'REGULAR', 'OCCASIONAL', 'LAPSED', 'NEW'])).optional(),
+      daysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+      timeFrom: z.string().regex(hhmmRegex, 'timeFrom must be HH:mm').optional(),
+      timeTo: z.string().regex(hhmmRegex, 'timeTo must be HH:mm').optional(),
+      minBillINR: z.number().min(0).optional(),
+      dateFrom: z.coerce.date().optional(),
+      dateTo: z.coerce.date().optional(),
+      firstVisitOnly: z.boolean().optional(),
+      birthdayMonthOnly: z.boolean().optional(),
+    })
+    .optional()
+    .default({}),
+  maxPointsPerOrder: z.number().int().min(0).optional(),
+});
+
+export const loyaltySimulateBodySchema = z.object({
+  branchId: z.string().optional(),
+  customerId: z.string().optional(),
+  phone: z.string().optional(),
+  channel: z.enum(['POS', 'ONLINE', 'QR']).optional().default('POS'),
+  orderType: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']).optional().default('DINE_IN'),
+  lines: z
+    .array(
+      z.object({
+        menuItemId: z.string().optional(),
+        categoryId: z.string().optional(),
+        quantity: z.number().int().min(1),
+        lineTotalINR: z.number().min(0),
+      })
+    )
+    .optional()
+    .default([]),
+  subtotalINR: z.number().min(0),
+  discountsINR: z.number().min(0).optional().default(0),
+  taxINR: z.number().min(0).optional().default(0),
+  grandTotalINR: z.number().min(0),
+  requestedRedeemPoints: z.number().int().min(0).optional().default(0),
+  at: z.coerce.date().optional(),
+  isFirstVisit: z.boolean().optional().default(false),
+  isBirthdayMonth: z.boolean().optional().default(false),
 });
 
 // ─── Expense / TDS Schemas ────────────────────────────────────────────────────
