@@ -19,16 +19,32 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     const token = authHeader.split(' ')[1];
 
     // Check if token is blacklisted in Redis
-    // FAIL-OPEN: if Redis is unreachable, proceed with JWT verification.
-    // The JWT is still cryptographically valid — better to allow a recently-revoked
-    // token for a few minutes than to lock out ALL users when Redis hiccups.
-    if (redis.status === 'ready') {
+    // Fail-CLOSED in production (503 + Retry-After) unless AUTH_BLACKLIST_FAIL_OPEN=true;
+    // keep fail-open in development/test so local dev without Redis keeps working.
+    const blacklistFailOpen =
+      process.env.NODE_ENV !== 'production' || process.env.AUTH_BLACKLIST_FAIL_OPEN === 'true';
+
+    if (redis.status !== 'ready') {
+      if (!blacklistFailOpen) {
+        console.error('[requireAuth] Redis unavailable in production — failing closed on token blacklist check');
+        res.setHeader('Retry-After', '30');
+        return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
+      }
+    } else {
       try {
         const isBlacklisted = await redis.get(`bl_${hashToken(token)}`);
         if (isBlacklisted) {
           return res.status(401).json({ error: 'Unauthorized: Token is invalidated' });
         }
       } catch (redisErr) {
+        if (!blacklistFailOpen) {
+          console.error(
+            '[requireAuth] Redis blacklist check error in production — failing closed:',
+            (redisErr as Error)?.message
+          );
+          res.setHeader('Retry-After', '30');
+          return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
+        }
         console.warn('[requireAuth] Redis blacklist check failed (proceeding with JWT verification):', (redisErr as Error)?.message);
       }
     }

@@ -10,6 +10,11 @@ nvm use
 
 `@sentry/profiling-node` relies on prebuilt native binaries targeting Node LTS ABIs.
 
+## Environment Variables
+
+- `REDIS_URL`: Redis connection URL (default `redis://localhost:6379`). Used for token blacklist checks, distributed cron locks, rate limit stores, and BullMQ queues.
+- `AUTH_BLACKLIST_FAIL_OPEN`: Set to `true` only if you intentionally want `requireAuth` and token refresh to fail OPEN (proceed without blacklist lookup) when Redis is unreachable in `NODE_ENV=production`. By default, `NODE_ENV=production` fails CLOSED with HTTP `503` + `Retry-After: 30`; `development` and `test` fail open so local runs without Redis work out of the box.
+
 ## Commands
 
 ```bash

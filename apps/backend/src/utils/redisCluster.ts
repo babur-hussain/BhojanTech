@@ -76,10 +76,14 @@ export async function withRedisLock(
 
 /**
  * Redis-backed Store for express-rate-limit so limits are shared across PM2 workers.
+ * Never silently disables limiting when Redis is unavailable: falls back to an
+ * in-memory per-worker fixed-window counter instead of returning 1 indefinitely.
  */
 export class RedisRateLimitStore implements Store {
   private windowMs = 60_000;
   public prefix: string;
+  private fallbackHits = new Map<string, { totalHits: number; resetAt: number }>();
+  private lastFallbackLogAt = 0;
 
   constructor(prefix = 'rl') {
     this.prefix = prefix;
@@ -89,8 +93,32 @@ export class RedisRateLimitStore implements Store {
     this.windowMs = options.windowMs;
   }
 
+  private incrementFallback(redisKey: string): IncrementResponse {
+    const now = Date.now();
+    if (now - this.lastFallbackLogAt > 60_000) {
+      this.lastFallbackLogAt = now;
+      console.warn(`[RedisRateLimitStore:${this.prefix}] Redis unavailable; using in-memory fallback limiter`);
+    }
+    if (this.fallbackHits.size > 10_000) {
+      this.fallbackHits.forEach((v, k) => {
+        if (v.resetAt <= now) this.fallbackHits.delete(k);
+      });
+    }
+    const existing = this.fallbackHits.get(redisKey);
+    if (!existing || existing.resetAt <= now) {
+      const entry = { totalHits: 1, resetAt: now + this.windowMs };
+      this.fallbackHits.set(redisKey, entry);
+      return { totalHits: 1, resetTime: new Date(entry.resetAt) };
+    }
+    existing.totalHits += 1;
+    return { totalHits: existing.totalHits, resetTime: new Date(existing.resetAt) };
+  }
+
   async increment(key: string): Promise<IncrementResponse> {
     const redisKey = `${this.prefix}:${key}`;
+    if (redis.status !== 'ready') {
+      return this.incrementFallback(redisKey);
+    }
     try {
       const totalHits = await redis.incr(redisKey);
       let ttlMs = await redis.pttl(redisKey);
@@ -103,22 +131,26 @@ export class RedisRateLimitStore implements Store {
         resetTime: new Date(Date.now() + ttlMs),
       };
     } catch {
-      return {
-        totalHits: 1,
-        resetTime: new Date(Date.now() + this.windowMs),
-      };
+      return this.incrementFallback(redisKey);
     }
   }
 
   async decrement(key: string): Promise<void> {
+    const redisKey = `${this.prefix}:${key}`;
+    const fb = this.fallbackHits.get(redisKey);
+    if (fb && fb.totalHits > 0) fb.totalHits -= 1;
+    if (redis.status !== 'ready') return;
     try {
-      await redis.decr(`${this.prefix}:${key}`);
+      await redis.decr(redisKey);
     } catch { /* ignore */ }
   }
 
   async resetKey(key: string): Promise<void> {
+    const redisKey = `${this.prefix}:${key}`;
+    this.fallbackHits.delete(redisKey);
+    if (redis.status !== 'ready') return;
     try {
-      await redis.del(`${this.prefix}:${key}`);
+      await redis.del(redisKey);
     } catch { /* ignore */ }
   }
 }

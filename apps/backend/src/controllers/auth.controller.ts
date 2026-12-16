@@ -260,15 +260,30 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Refresh token is required' });
     }
 
-    // Check if refresh token is blacklisted
-    // If Redis is down, fail-open (allow the refresh) rather than locking out users
-    try {
-      const isBlacklisted = await redis.get(`bl_${hashToken(refreshToken)}`);
-      if (isBlacklisted) {
-        return res.status(401).json({ error: 'Refresh token has been revoked' });
+    // Check if refresh token is blacklisted (fail CLOSED in production unless AUTH_BLACKLIST_FAIL_OPEN=true)
+    const blacklistFailOpen =
+      process.env.NODE_ENV !== 'production' || process.env.AUTH_BLACKLIST_FAIL_OPEN === 'true';
+
+    if (redis.status !== 'ready') {
+      if (!blacklistFailOpen) {
+        console.error('[refreshAccessToken] Redis unavailable in production — failing closed on blacklist check');
+        res.setHeader('Retry-After', '30');
+        return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
       }
-    } catch (redisErr) {
-      console.warn('[refreshAccessToken] Redis blacklist check failed (proceeding):', (redisErr as Error)?.message);
+    } else {
+      try {
+        const isBlacklisted = await redis.get(`bl_${hashToken(refreshToken)}`);
+        if (isBlacklisted) {
+          return res.status(401).json({ error: 'Refresh token has been revoked' });
+        }
+      } catch (redisErr) {
+        if (!blacklistFailOpen) {
+          console.error('[refreshAccessToken] Redis blacklist check failed in production — failing closed:', (redisErr as Error)?.message);
+          res.setHeader('Retry-After', '30');
+          return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
+        }
+        console.warn('[refreshAccessToken] Redis blacklist check failed (proceeding):', (redisErr as Error)?.message);
+      }
     }
 
     // Verify the refresh token — this IS an auth check, so 401 on failure is correct
