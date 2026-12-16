@@ -24,6 +24,7 @@ import {
   MonitorPlay,
   CreditCard,
   Award,
+  Ticket,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -186,6 +187,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE],
         keywords: 'loyalty points rules tiers rewards simulator',
+      },
+      {
+        name: 'Coupons',
+        to: '/coupons',
+        icon: Ticket,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE],
+        keywords: 'coupons promo codes bogo discounts offers',
       },
     ],
   },

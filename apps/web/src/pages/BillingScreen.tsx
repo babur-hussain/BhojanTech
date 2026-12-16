@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
+import { useCouponBilling } from '../components/coupons/useCouponBilling';
+import { CouponPanel } from '../components/coupons/CouponPanel';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
@@ -84,6 +86,21 @@ export default function BillingScreen() {
     handleLoyaltyApiError,
     computePointsDiscount,
   } = useLoyaltyBilling();
+  const {
+    couponCodeInput,
+    setCouponCodeInput,
+    appliedCoupon,
+    setAppliedCoupon,
+    removeAutoCoupon,
+    suggestions: couponSuggestions,
+    couponError,
+    validatingCoupon,
+    pipeline: couponPipeline,
+    setPipeline: setCouponPipeline,
+    fetchEligibleCoupons,
+    applyCouponCode,
+    clearAppliedCoupon,
+  } = useCouponBilling();
 
   // Live search suggestions
   const [suggestions, setSuggestions] = useState<any[]>([]);
@@ -120,6 +137,13 @@ export default function BillingScreen() {
         ]);
         setPreview(prevRes.data);
         setRestaurant(restRes.data);
+        if (prevRes.data.appliedCoupon) {
+          setAppliedCoupon(prevRes.data.appliedCoupon);
+          setCouponCodeInput(prevRes.data.appliedCoupon.code || '');
+        }
+        if (prevRes.data.pipeline) {
+          setCouponPipeline(prevRes.data.pipeline);
+        }
 
         if (prevRes.data.order) {
           if (prevRes.data.order.customerPhone) {
@@ -338,17 +362,30 @@ export default function BillingScreen() {
 
   const additionalSubtotal = additionalCart.reduce((s, c) => s + c.priceINR * c.quantity, 0);
   const combinedSubtotal = (preview?.subtotalINR || 0) + additionalSubtotal;
+
+  useEffect(() => {
+    if (!orderId || !preview) return;
+    fetchEligibleCoupons({
+      orderId,
+      customerPhone: customerPhone || undefined,
+      subtotalINR: combinedSubtotal,
+    });
+  }, [orderId, customerPhone, combinedSubtotal]);
   
-  // Discount computation — now includes additional subtotal
+  // Discount computation — now includes coupon + tier + points + manual discount cleanly
   const pointsDiscount = computePointsDiscount(preview ? (preview.subtotalINR + additionalSubtotal) : 0);
-  const discountFlat = (() => {
-    if (!preview) return 0;
-    let dc = 0;
-    if (discountVal) {
-      dc = discountType === 'FLAT' ? Math.min(+discountVal, combinedSubtotal) : +(combinedSubtotal * Math.min(+discountVal, 100) / 100).toFixed(2);
-    }
-    return dc + pointsDiscount;
+  const manualDiscountFlat = (() => {
+    if (!preview || !discountVal) return 0;
+    return discountType === 'FLAT'
+      ? Math.min(+discountVal, combinedSubtotal)
+      : +(combinedSubtotal * Math.min(+discountVal, 100) / 100).toFixed(2);
   })();
+  const couponDiscountFlat = couponPipeline?.couponDiscountINR ?? appliedCoupon?.discountINR ?? 0;
+  const tierDiscountFlat = couponPipeline?.tierDiscountINR ?? 0;
+  const discountFlat = Math.min(
+    combinedSubtotal,
+    +(couponDiscountFlat + tierDiscountFlat + pointsDiscount + manualDiscountFlat).toFixed(2)
+  );
 
   const combinedGstBreakup = useMemo(() => {
     if (!preview) return [];
@@ -381,7 +418,12 @@ export default function BillingScreen() {
 
   const combinedTotalGST = combinedGstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0);
 
-  const needsApproval = preview ? (discountType === 'PERCENT' ? +discountVal > 10 : (discountFlat - pointsDiscount) / combinedSubtotal > 0.10) : false;
+  // Manual discount >10% approval excludes coupon, tier, and loyalty points discounts
+  const needsApproval = preview
+    ? discountType === 'PERCENT'
+      ? +discountVal > 10
+      : combinedSubtotal > 0 && manualDiscountFlat / combinedSubtotal > 0.10
+    : false;
   const afterDiscount = preview ? +(preview.grandTotalINR + additionalSubtotal - discountFlat).toFixed(2) : 0;
   const finalTotal = Math.max(0, Math.round(afterDiscount));
   const roundOff = +(finalTotal - afterDiscount).toFixed(2);
@@ -496,8 +538,13 @@ export default function BillingScreen() {
           gstSlab: c.gstSlab
         })),
       };
-      if (discountFlat > pointsDiscount && discountVal) {
+      if (manualDiscountFlat > 0 && discountVal) {
         body.discount = { type: discountType, value: +discountVal, approvedBy: approver || undefined };
+      }
+      if (appliedCoupon?.code) {
+        body.couponCode = appliedCoupon.code;
+      } else if (removeAutoCoupon) {
+        body.removeAutoCoupon = true;
       }
       if (customerPhone) {
         body.customerPhone = customerPhone;
@@ -901,6 +948,28 @@ export default function BillingScreen() {
               </tfoot>
             </table>
           </div>
+
+          {/* Promo Coupon */}
+          <CouponPanel
+            couponCodeInput={couponCodeInput}
+            onCouponCodeInputChange={setCouponCodeInput}
+            appliedCoupon={appliedCoupon}
+            suggestions={couponSuggestions}
+            couponError={couponError}
+            validatingCoupon={validatingCoupon}
+            pipeline={couponPipeline}
+            onApply={(code) =>
+              applyCouponCode({
+                code,
+                orderId,
+                customerPhone: customerPhone || undefined,
+                manualDiscountINR: manualDiscountFlat,
+                redeemPoints: redeemPoints ? Number(redeemPoints) : 0,
+              })
+            }
+            onRemove={clearAppliedCoupon}
+            disabled={preview?.order?.status === 'BILLED'}
+          />
 
           {/* Discount */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">

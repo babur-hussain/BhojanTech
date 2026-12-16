@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
+import { useCouponBilling } from '../components/coupons/useCouponBilling';
+import { CouponPanel } from '../components/coupons/CouponPanel';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -228,6 +230,20 @@ export default function DirectPOS() {
     handleLoyaltyApiError,
     computePointsDiscount,
   } = useLoyaltyBilling();
+  const {
+    couponCodeInput,
+    setCouponCodeInput,
+    appliedCoupon,
+    removeAutoCoupon,
+    suggestions: couponSuggestions,
+    couponError,
+    validatingCoupon,
+    pipeline: couponPipeline,
+    fetchEligibleCoupons,
+    applyCouponCode,
+    clearAppliedCoupon,
+    resetCoupon,
+  } = useCouponBilling();
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [, setSuggLoading] = useState(false);
   const [showSugg, setShowSugg] = useState(false);
@@ -441,12 +457,18 @@ export default function DirectPOS() {
   // Totals matching BillingScreen + backend inclusive GST math
   const subtotal = cart.reduce((s, c) => s + c.price * c.quantity, 0);
   const parsedDiscountVal = Math.max(0, Number(discountVal) || 0);
-  const discountFlat =
+  const manualDiscountFlat =
     discountVal && parsedDiscountVal > 0
       ? discountType === 'FLAT'
         ? Math.min(parsedDiscountVal, subtotal)
         : +((subtotal * Math.min(parsedDiscountVal, 100)) / 100).toFixed(2)
       : 0;
+  const couponDiscountFlat = couponPipeline?.couponDiscountINR ?? appliedCoupon?.discountINR ?? 0;
+  const tierDiscountFlat = couponPipeline?.tierDiscountINR ?? 0;
+  const discountFlat = Math.min(
+    subtotal,
+    +(manualDiscountFlat + couponDiscountFlat + tierDiscountFlat).toFixed(2)
+  );
   const discountRatio = subtotal > 0 ? discountFlat / subtotal : 0;
   const inclusiveGst = cart.reduce((s, c) => {
     const effective = c.price * c.quantity * (1 - discountRatio);
@@ -454,6 +476,18 @@ export default function DirectPOS() {
     const taxable = rate > 0 ? effective / (1 + rate) : effective;
     return s + (effective - taxable);
   }, 0);
+  useEffect(() => {
+    if (cart.length === 0) return;
+    const t = setTimeout(() => {
+      fetchEligibleCoupons({
+        customerPhone: customerPhone || undefined,
+        subtotalINR: subtotal,
+        orderType: 'TAKEAWAY',
+      });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [cart.length, subtotal, customerPhone]);
+
   const afterDiscount = +(subtotal - discountFlat).toFixed(2);
   const pointsDiscount = computePointsDiscount(afterDiscount);
   const payableTotal = Math.max(0, Math.round(afterDiscount - pointsDiscount));
@@ -502,7 +536,7 @@ export default function DirectPOS() {
       const menuCartItems = cart.filter((c) => c.type === 'menu');
       const retailCartItems = cart.filter((c) => c.type === 'retail');
       const discountPayload =
-        discountFlat > 0 && parsedDiscountVal > 0
+        manualDiscountFlat > 0 && parsedDiscountVal > 0
           ? { type: discountType, value: parsedDiscountVal }
           : undefined;
       const paymentsPayload =
@@ -519,6 +553,7 @@ export default function DirectPOS() {
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
           ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
           ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
+          ...(appliedCoupon?.code ? { couponCode: appliedCoupon.code } : removeAutoCoupon ? { removeAutoCoupon: true } : {}),
           sendWhatsApp,
           items: menuCartItems.map((c) => ({
             menuItemId: c.id,
@@ -573,6 +608,7 @@ export default function DirectPOS() {
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
           ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
           ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
+          ...(appliedCoupon?.code ? { couponCode: appliedCoupon.code } : removeAutoCoupon ? { removeAutoCoupon: true } : {}),
           sendWhatsApp,
           sendToKitchen,
           idempotencyKey: activeTab.idempotencyKey,
@@ -591,6 +627,7 @@ export default function DirectPOS() {
           setActiveTabId(filtered[filtered.length - 1].id);
         }
         resetLoyalty();
+        resetCoupon();
       }
     } catch (e: any) {
       console.error('POS error:', e?.response?.data || e);
@@ -1480,6 +1517,33 @@ export default function DirectPOS() {
 
           {/* Checkout Panel */}
           <div className="border-t border-gray-100 bg-gray-50 p-3.5 space-y-2.5 shrink-0">
+            <CouponPanel
+              couponCodeInput={couponCodeInput}
+              onCouponCodeInputChange={setCouponCodeInput}
+              appliedCoupon={appliedCoupon}
+              suggestions={couponSuggestions}
+              couponError={couponError}
+              validatingCoupon={validatingCoupon}
+              pipeline={couponPipeline}
+              onApply={(code) =>
+                applyCouponCode({
+                  code,
+                  lines: cart.map((c) => ({
+                    ...(c.type === 'menu' && !c.id.startsWith('custom-') ? { menuItemId: c.id } : {}),
+                    name: c.name,
+                    quantity: c.quantity,
+                    lineTotalINR: +(c.price * c.quantity).toFixed(2),
+                  })),
+                  subtotalINR: subtotal,
+                  customerPhone: customerPhone || undefined,
+                  orderType: 'TAKEAWAY',
+                  manualDiscountINR: manualDiscountFlat,
+                  redeemPoints: redeemPoints ? Number(redeemPoints) : 0,
+                })
+              }
+              onRemove={clearAppliedCoupon}
+            />
+
             {/* Discount Toggle & Input */}
             <div>
               <button
