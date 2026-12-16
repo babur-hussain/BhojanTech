@@ -15,6 +15,7 @@ import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import { reverseLoyaltyForOrder } from '../services/loyaltyService';
 import { releaseHoldForOrder } from '../services/loyaltyEngine/holds';
+import { releaseOrReverseCoupon } from '../services/couponEngine';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -248,6 +249,11 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
       restaurantId: req.user!.restaurantId as string,
       orderId: order._id,
       newStatus: 'RELEASED',
+    }).catch(() => {});
+    await releaseOrReverseCoupon({
+      restaurantId: req.user!.restaurantId as string,
+      orderId: order._id,
+      reason: 'Order cancelled',
     }).catch(() => {});
     await clearAnalyticsCache(req.user!.restaurantId);
 

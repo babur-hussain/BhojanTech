@@ -192,11 +192,18 @@ export function startLoyaltyEventWorker(): Worker | null {
                     const { restaurantId, orderId } = job.data || {};
                     if (restaurantId && orderId) {
                         const { releaseHoldForOrder } = await import('./holds');
+                        const { releaseOrReverseCoupon } = await import('../couponEngine');
                         await releaseHoldForOrder({
                             restaurantId,
                             orderId,
                             newStatus: 'EXPIRED',
                         });
+                        await releaseOrReverseCoupon({
+                            restaurantId,
+                            orderId,
+                            reason: 'Hold/reservation expired',
+                            targetStatus: 'RELEASED',
+                        }).catch(() => {});
                     }
                     return;
                 }

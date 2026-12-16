@@ -21,10 +21,8 @@ import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
 import {
   compensateRedemptionDebit,
-  validateRedemptionRequest,
   getOrInitSettings,
   resolveTier,
-  applyTierDiscount,
 } from '../services/loyaltyService';
 import {
   commit as commitLoyalty,
@@ -32,6 +30,17 @@ import {
   evaluate as evaluateLoyalty,
   recomputeForInvoice,
 } from '../services/loyaltyEngine';
+import { Coupon } from '../models/Coupon';
+import { CouponCustomerUsage } from '../models/CouponCustomerUsage';
+import { CouponRedemption } from '../models/CouponRedemption';
+import {
+  findEligibleAndAutoApplyCoupons,
+  releaseOrReverseCoupon,
+  reserveOrCommitCoupon,
+  resolveAndEvaluateCoupon,
+} from '../services/couponEngine';
+import { evaluateCoupon } from '../services/couponEngine/rules';
+import { computeDiscountPipeline } from '../services/discountPipeline';
 import { startLoyaltyEventWorker } from '../services/loyaltyEngine/events';
 import { Feedback } from '../models/Feedback';
 import { RetailItem } from '../models/RetailItem';
@@ -171,6 +180,67 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       at: new Date(),
     });
 
+    const explicitCode = typeof req.query.couponCode === 'string' && req.query.couponCode.trim()
+      ? req.query.couponCode.trim().toUpperCase()
+      : (order.requestedCouponCode ? order.requestedCouponCode.trim().toUpperCase() : '');
+    const removeAuto = req.query.removeAutoCoupon === 'true';
+
+    let resolvedCoupon: any = null;
+    if (explicitCode) {
+      resolvedCoupon = await resolveAndEvaluateCoupon({
+        restaurantId: req.user!.restaurantId as string,
+        code: explicitCode,
+        orderContext: {
+          branchId: order.branchId?.toString(),
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
+          subtotalINR: subtotal,
+          lines: engineLines,
+        },
+        customerPhone: previewPhone || undefined,
+      });
+    } else if (!removeAuto) {
+      const elig = await findEligibleAndAutoApplyCoupons({
+        restaurantId: req.user!.restaurantId as string,
+        orderContext: {
+          branchId: order.branchId?.toString(),
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
+          subtotalINR: subtotal,
+          lines: engineLines,
+        },
+        customerPhone: previewPhone || undefined,
+      });
+      if (elig.autoApply) {
+        resolvedCoupon = {
+          coupon: elig.autoApply.coupon,
+          resolvedCode: elig.autoApply.coupon.code || elig.autoApply.coupon.name,
+          evaluation: elig.autoApply.evaluation,
+          autoApplied: true,
+        };
+      }
+    }
+
+    const previewSettings = await getOrInitSettings(req.user!.restaurantId as string);
+    const previewPipeline = computeDiscountPipeline({
+      subtotalINR: subtotal,
+      coupon: resolvedCoupon
+        ? {
+            couponId: resolvedCoupon.coupon?._id?.toString(),
+            code: resolvedCoupon.resolvedCode,
+            name: resolvedCoupon.coupon?.name,
+            type: resolvedCoupon.coupon?.type,
+            evaluation: resolvedCoupon.evaluation,
+            stacking: resolvedCoupon.coupon?.stacking,
+          }
+        : null,
+      tierDiscountPercent: evalRes.tier?.discountPercent || 0,
+      applyTierDiscount: false,
+      customerAvailableBalance: evalRes.availableBalance || 0,
+      loyaltySettings: previewSettings,
+      manualDiscountINR: 0,
+    });
+
     return res.json({
       order,
       lineItems,
@@ -179,8 +249,22 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       totalGSTINR: totalGST,
       grandTotalINR: rounded,
       roundOff,
+      requestedCouponCode: order.requestedCouponCode || null,
+      appliedCoupon: resolvedCoupon?.coupon && resolvedCoupon.evaluation?.eligible
+        ? {
+            couponId: resolvedCoupon.coupon._id.toString(),
+            name: resolvedCoupon.coupon.name,
+            code: resolvedCoupon.resolvedCode,
+            type: resolvedCoupon.coupon.type,
+            discountINR: previewPipeline.couponDiscountINR,
+            allocations: resolvedCoupon.evaluation.allocations,
+            autoApplied: Boolean(resolvedCoupon.autoApplied),
+          }
+        : null,
+      couponEvaluation: resolvedCoupon?.evaluation || null,
+      pipeline: previewPipeline,
       earnPreview: evalRes.earnPreview,
-      maxRedeemablePoints: evalRes.maxRedeemablePoints,
+      maxRedeemablePoints: previewPipeline.maxRedeemablePoints,
       expiringSoon: evalRes.expiringSoon,
       loyaltyRulesApplied: evalRes.earnPreview.breakdown,
     });
@@ -245,6 +329,7 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       .select('items createdAt');
 
     const subtotalHint = Number(req.query.subtotalINR || 0);
+    const couponDiscHint = Number(req.query.couponDiscountINR || 0);
     const evalRes = await evaluateLoyalty({
       restaurantId,
       customer: { id: customer._id.toString(), phone: customer.phone },
@@ -252,10 +337,17 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       orderType: 'DINE_IN',
       lines: [],
       subtotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : 0,
-      discountsINR: 0,
+      discountsINR: Number.isFinite(couponDiscHint) && couponDiscHint > 0 ? couponDiscHint : 0,
       taxINR: 0,
       grandTotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : 0,
       at: new Date(),
+    });
+
+    const lookupPipe = computeDiscountPipeline({
+      subtotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : 0,
+      loyaltySettings: settings,
+      customerAvailableBalance: evalRes.availableBalance ?? Math.max(0, (customer.loyaltyPoints || 0) - (customer.heldPoints || 0)),
+      manualDiscountINR: Number.isFinite(couponDiscHint) && couponDiscHint > 0 ? couponDiscHint : 0,
     });
 
     return res.json({
@@ -285,7 +377,7 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       minimumRedemptionPoints: settings.minimumRedemptionPoints,
       maxRedemptionPercent: settings.maxRedemptionPercent ?? 100,
       redemptionValuePerPoint: +(1 / settings.pointsPerRupeeRedemption).toFixed(4),
-      maxRedeemablePoints: evalRes.maxRedeemablePoints,
+      maxRedeemablePoints: subtotalHint > 0 ? lookupPipe.maxRedeemablePoints : evalRes.maxRedeemablePoints,
       earnPreview: evalRes.earnPreview,
       expiringSoon: evalRes.expiringSoon,
       loyaltyRulesApplied: evalRes.earnPreview.breakdown,
@@ -379,6 +471,8 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       sendToKitchen = false,
       referralCode,
       redeemPoints: pointsToRedeem,
+      couponCode,
+      removeAutoCoupon = false,
       applyTierDiscount: shouldApplyTierDiscount = false, // only apply tier discount when explicitly requested
       razorpayOrderId,
       razorpayPaymentId,
@@ -485,54 +579,126 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     const allLineItems = [...lineItems, ...retailLineItems, ...additionalMenuLineItems];
     const subtotal = +allLineItems.reduce((s: number, l: any) => s + l.lineTotal, 0).toFixed(2);
 
-    // ─ Loyalty settings & customer ─────────────────────────────────────────
+    // ─ Loyalty settings, customer & coupon pipeline ─────────────────────────
     const loyaltySettings = await getOrInitSettings(restaurantId as string);
     const isLoyaltyEnabled = loyaltySettings.isEnabled !== false;
     let loyaltyCustomer: any = null;
-    let tierDiscountINR = 0;
-    let loyaltyRedemptionDiscount = 0;
+    let tierPct = 0;
 
     if (customerPhone) {
       loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
       if (loyaltyCustomer && isLoyaltyEnabled && shouldApplyTierDiscount) {
         const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
-        tierDiscountINR = applyTierDiscount(subtotal, tierConfig, loyaltySettings);
+        tierPct = tierConfig?.discountPercent || 0;
       }
     }
 
-    // Discount (manual staff discount + optional tier/loyalty discounts)
-    const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
-    const billAfterOtherDiscountsINR = Math.max(0, +(subtotal - tierDiscountINR - manualDiscountINR).toFixed(2));
+    const menuCatMap = new Map(menuItemDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
+    const pipelineLines = [
+      ...order.items.map((i: any) => ({
+        menuItemId: i.menuItemId?.toString(),
+        categoryId: menuCatMap.get(i.menuItemId?.toString() || ''),
+        name: i.name,
+        quantity: i.quantity,
+        lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+      })),
+      ...retailLineItems.map((r: any) => ({
+        name: r.name,
+        quantity: r.quantity,
+        lineTotalINR: r.lineTotal,
+      })),
+    ];
 
-    if (pointsToRedeem && pointsToRedeem > 0) {
-      if (!isLoyaltyEnabled) {
-        return res.status(400).json({ error: 'Loyalty program is currently disabled' });
-      }
-      if (loyaltySettings.tierDiscountStacksWithPoints === false && tierDiscountINR > 0) {
-        return res.status(400).json({ error: 'Tier discount cannot be combined with points redemption' });
-      }
-      if (!loyaltyCustomer) {
-        return res.status(400).json({ error: 'Customer not found for loyalty redemption' });
-      }
-      const availableBalance = Math.max(0, (loyaltyCustomer.loyaltyPoints || 0) - (loyaltyCustomer.heldPoints || 0));
-      const validation = validateRedemptionRequest({
-        pointsToRedeem: Number(pointsToRedeem),
-        customerBalance: availableBalance,
-        billAfterOtherDiscountsINR,
-        settings: loyaltySettings,
+    const now = new Date();
+    const explicitCouponCode = typeof couponCode === 'string' && couponCode.trim()
+      ? couponCode.trim().toUpperCase()
+      : '';
+    let resolvedCoupon: any = null;
+    if (explicitCouponCode) {
+      resolvedCoupon = await resolveAndEvaluateCoupon({
+        restaurantId: restaurantId as string,
+        code: explicitCouponCode,
+        orderContext: {
+          branchId: order.branchId?.toString() || req.user!.branchId,
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          orderType: (orderType as any) || 'DINE_IN',
+          subtotalINR: subtotal,
+          lines: pipelineLines,
+        },
+        customerId: loyaltyCustomer?._id?.toString(),
+        customerPhone,
+        now,
       });
-      if ('error' in validation) {
+      if (!resolvedCoupon.evaluation.eligible) {
         return res.status(400).json({
-          error: validation.error,
-          ...(validation.maxAllowedPoints !== undefined
-            ? { maxAllowedPoints: validation.maxAllowedPoints }
-            : {}),
+          error: resolvedCoupon.evaluation.reasonMessage,
+          reasonCode: resolvedCoupon.evaluation.reasonCode,
         });
       }
-      loyaltyRedemptionDiscount = validation.discountINR;
+    } else if (!removeAutoCoupon) {
+      const elig = await findEligibleAndAutoApplyCoupons({
+        restaurantId: restaurantId as string,
+        orderContext: {
+          branchId: order.branchId?.toString() || req.user!.branchId,
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          orderType: (orderType as any) || 'DINE_IN',
+          subtotalINR: subtotal,
+          lines: pipelineLines,
+        },
+        customerId: loyaltyCustomer?._id?.toString(),
+        customerPhone,
+        now,
+      });
+      if (elig.autoApply) {
+        resolvedCoupon = {
+          coupon: elig.autoApply.coupon,
+          resolvedCode: elig.autoApply.coupon.code || elig.autoApply.coupon.name,
+          codeDoc: null,
+          customerId: loyaltyCustomer?._id?.toString(),
+          evaluation: elig.autoApply.evaluation,
+        };
+      }
     }
 
-    const flatDiscount = Math.min(subtotal, +(tierDiscountINR + loyaltyRedemptionDiscount + manualDiscountINR).toFixed(2));
+    const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
+    const availableBalance = loyaltyCustomer
+      ? Math.max(0, (loyaltyCustomer.loyaltyPoints || 0) - (loyaltyCustomer.heldPoints || 0))
+      : 0;
+
+    const pipeline = computeDiscountPipeline({
+      subtotalINR: subtotal,
+      coupon: resolvedCoupon
+        ? {
+            couponId: resolvedCoupon.coupon?._id?.toString(),
+            code: resolvedCoupon.resolvedCode,
+            name: resolvedCoupon.coupon?.name,
+            type: resolvedCoupon.coupon?.type,
+            evaluation: resolvedCoupon.evaluation,
+            stacking: resolvedCoupon.coupon?.stacking,
+          }
+        : null,
+      tierDiscountPercent: tierPct,
+      applyTierDiscount: shouldApplyTierDiscount,
+      requestedRedeemPoints: pointsToRedeem ? Number(pointsToRedeem) : 0,
+      customerAvailableBalance: availableBalance,
+      customerExists: Boolean(loyaltyCustomer),
+      loyaltySettings,
+      manualDiscountINR,
+    });
+
+    if (pointsToRedeem && Number(pointsToRedeem) > 0 && pipeline.redemptionError) {
+      return res.status(400).json({
+        error: pipeline.redemptionError,
+        ...(pipeline.redemptionMaxAllowedPoints !== undefined
+          ? { maxAllowedPoints: pipeline.redemptionMaxAllowedPoints }
+          : {}),
+      });
+    }
+
+    const couponDiscountINR = pipeline.couponDiscountINR;
+    const tierDiscountINR = pipeline.tierDiscountINR;
+    const loyaltyRedemptionDiscount = pipeline.pointsDiscountINR;
+    const flatDiscount = pipeline.totalDiscountINR;
 
     const allSubtotal = subtotal;
 
@@ -554,6 +720,24 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     const invoice = await runInTransaction(async (session) => {
       const sessionOpt = session ? { session } : {};
       let standaloneDebited = false;
+      let standaloneCouponCommitted = false;
+
+      if (pipeline.couponApplied && resolvedCoupon?.coupon) {
+        const couponCommit = await reserveOrCommitCoupon({
+          restaurantId: restaurantId as string,
+          coupon: resolvedCoupon.coupon,
+          codeId: resolvedCoupon.codeDoc?._id || null,
+          code: resolvedCoupon.resolvedCode,
+          customerId: resolvedCoupon.customerId || loyaltyCustomer?._id || null,
+          orderId: order._id as any,
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          discountINR: couponDiscountINR,
+          mode: 'COMMIT',
+          now,
+          session,
+        });
+        if (!session && !couponCommit.alreadyApplied) standaloneCouponCommitted = true;
+      }
 
       // Debit loyalty redemption inside the transaction via FIFO lots (or before writes with compensation on standalone Mongo)
       if (pointsToRedeem && loyaltyRedemptionDiscount > 0 && loyaltyCustomer) {
@@ -571,7 +755,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
           throw new AppError(redeemRes.error, 400, 'REDEMPTION_FAILED');
         }
         redeemedNewBalance = redeemRes.newBalance;
-        if (!session) standaloneDebited = true;
+        if (!session && !redeemRes.alreadyApplied) standaloneDebited = true;
       }
 
       try {
@@ -654,6 +838,18 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
                 customerPhone,
                 customerName,
                 dailySequence: seq,
+                ...(pipeline.couponApplied && resolvedCoupon?.coupon
+                  ? {
+                      couponSnapshot: {
+                        couponId: resolvedCoupon.coupon._id.toString(),
+                        name: resolvedCoupon.coupon.name,
+                        code: resolvedCoupon.resolvedCode,
+                        type: resolvedCoupon.coupon.type,
+                        discountINR: couponDiscountINR,
+                        allocations: resolvedCoupon.evaluation.allocations || [],
+                      },
+                    }
+                  : {}),
               }],
               session ? { session } : undefined
             );
@@ -700,6 +896,14 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
             points: Number(pointsToRedeem),
             orderId: (order._id as any).toString(),
           }).catch((compErr) => console.error('[Loyalty] Compensating credit failed:', compErr));
+        }
+        if (standaloneCouponCommitted) {
+          await releaseOrReverseCoupon({
+            restaurantId: restaurantId as string,
+            orderId: (order._id as any).toString(),
+            reason: 'Invoice creation failed (standalone compensation)',
+            targetStatus: 'RELEASED',
+          }).catch((compErr) => console.error('[Coupon] Compensating release failed:', compErr));
         }
         throw txErr;
       }
@@ -936,6 +1140,8 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       sendToKitchen = false,
       referralCode,
       redeemPoints: pointsToRedeem,
+      couponCode,
+      removeAutoCoupon = false,
       applyTierDiscount: shouldApplyTierDiscount = false, // only apply tier discount when explicitly requested
     } = req.body;
 
@@ -968,56 +1174,131 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       const lineItems = buildLineItems(formattedItems as any);
       const subtotal = +lineItems.reduce((s, l) => s + l.lineTotal, 0).toFixed(2);
 
-      // 3. Validate Loyalty & Discounts BEFORE creating Order/Invoice
+      // 3. Validate Loyalty, Coupon & Discounts BEFORE creating Order/Invoice
       const loyaltySettings = await getOrInitSettings(restaurantId as string);
       const isLoyaltyEnabled = loyaltySettings.isEnabled !== false;
       let loyaltyCustomer: any = null;
-      let tierDiscountINR = 0;
-      let loyaltyRedemptionDiscount = 0;
+      let tierPct = 0;
 
       if (customerPhone) {
         loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
         if (loyaltyCustomer && isLoyaltyEnabled && shouldApplyTierDiscount) {
           const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
-          tierDiscountINR = applyTierDiscount(subtotal, tierConfig, loyaltySettings);
+          tierPct = tierConfig?.discountPercent || 0;
+        }
+      }
+
+      const directCatMenuIds = formattedItems
+        .filter((fi) => fi.menuItemId && fi.menuItemId.toString() !== '000000000000000000000000')
+        .map((fi) => fi.menuItemId!);
+      const directCatDocs =
+        directCatMenuIds.length > 0
+          ? await MenuItem.find({ _id: { $in: directCatMenuIds } }).select('categoryId').lean()
+          : [];
+      const directCatMap = new Map(directCatDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
+      const pipelineLines = formattedItems.map((fi) => ({
+        menuItemId: fi.menuItemId?.toString(),
+        categoryId: fi.menuItemId ? directCatMap.get(fi.menuItemId.toString()) : undefined,
+        name: fi.name,
+        quantity: fi.quantity,
+        lineTotalINR: +(fi.priceAtOrderTime * fi.quantity).toFixed(2),
+      }));
+
+      const now = new Date();
+      const explicitCouponCode =
+        typeof couponCode === 'string' && couponCode.trim() ? couponCode.trim().toUpperCase() : '';
+      let resolvedCoupon: any = null;
+      if (explicitCouponCode) {
+        resolvedCoupon = await resolveAndEvaluateCoupon({
+          restaurantId: restaurantId as string,
+          code: explicitCouponCode,
+          orderContext: {
+            branchId,
+            channel: orderType === 'ONLINE' ? 'ONLINE' : 'POS',
+            orderType: (orderType as any) || 'TAKEAWAY',
+            subtotalINR: subtotal,
+            lines: pipelineLines,
+          },
+          customerId: loyaltyCustomer?._id?.toString(),
+          customerPhone,
+          now,
+        });
+        if (!resolvedCoupon.evaluation.eligible) {
+          return {
+            statusCode: 400,
+            body: {
+              error: resolvedCoupon.evaluation.reasonMessage,
+              reasonCode: resolvedCoupon.evaluation.reasonCode,
+            },
+          };
+        }
+      } else if (!removeAutoCoupon) {
+        const elig = await findEligibleAndAutoApplyCoupons({
+          restaurantId: restaurantId as string,
+          orderContext: {
+            branchId,
+            channel: orderType === 'ONLINE' ? 'ONLINE' : 'POS',
+            orderType: (orderType as any) || 'TAKEAWAY',
+            subtotalINR: subtotal,
+            lines: pipelineLines,
+          },
+          customerId: loyaltyCustomer?._id?.toString(),
+          customerPhone,
+          now,
+        });
+        if (elig.autoApply) {
+          resolvedCoupon = {
+            coupon: elig.autoApply.coupon,
+            resolvedCode: elig.autoApply.coupon.code || elig.autoApply.coupon.name,
+            codeDoc: null,
+            customerId: loyaltyCustomer?._id?.toString(),
+            evaluation: elig.autoApply.evaluation,
+          };
         }
       }
 
       const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
-      const billAfterOtherDiscountsINR = Math.max(0, +(subtotal - tierDiscountINR - manualDiscountINR).toFixed(2));
+      const availableBalance = loyaltyCustomer
+        ? Math.max(0, (loyaltyCustomer.loyaltyPoints || 0) - (loyaltyCustomer.heldPoints || 0))
+        : 0;
 
-      if (pointsToRedeem && pointsToRedeem > 0) {
-        if (!isLoyaltyEnabled) {
-          return { statusCode: 400, body: { error: 'Loyalty program is currently disabled' } };
-        }
-        if (loyaltySettings.tierDiscountStacksWithPoints === false && tierDiscountINR > 0) {
-          return { statusCode: 400, body: { error: 'Tier discount cannot be combined with points redemption' } };
-        }
-        if (!loyaltyCustomer) {
-          return { statusCode: 400, body: { error: 'Customer not found for loyalty redemption' } };
-        }
-        const availableBalance = Math.max(0, (loyaltyCustomer.loyaltyPoints || 0) - (loyaltyCustomer.heldPoints || 0));
-        const validation = validateRedemptionRequest({
-          pointsToRedeem: Number(pointsToRedeem),
-          customerBalance: availableBalance,
-          billAfterOtherDiscountsINR,
-          settings: loyaltySettings,
-        });
-        if ('error' in validation) {
-          return {
-            statusCode: 400,
-            body: {
-              error: validation.error,
-              ...(validation.maxAllowedPoints !== undefined
-                ? { maxAllowedPoints: validation.maxAllowedPoints }
-                : {}),
-            },
-          };
-        }
-        loyaltyRedemptionDiscount = validation.discountINR;
+      const pipeline = computeDiscountPipeline({
+        subtotalINR: subtotal,
+        coupon: resolvedCoupon
+          ? {
+              couponId: resolvedCoupon.coupon?._id?.toString(),
+              code: resolvedCoupon.resolvedCode,
+              name: resolvedCoupon.coupon?.name,
+              type: resolvedCoupon.coupon?.type,
+              evaluation: resolvedCoupon.evaluation,
+              stacking: resolvedCoupon.coupon?.stacking,
+            }
+          : null,
+        tierDiscountPercent: tierPct,
+        applyTierDiscount: shouldApplyTierDiscount,
+        requestedRedeemPoints: pointsToRedeem ? Number(pointsToRedeem) : 0,
+        customerAvailableBalance: availableBalance,
+        customerExists: Boolean(loyaltyCustomer),
+        loyaltySettings,
+        manualDiscountINR,
+      });
+
+      if (pointsToRedeem && Number(pointsToRedeem) > 0 && pipeline.redemptionError) {
+        return {
+          statusCode: 400,
+          body: {
+            error: pipeline.redemptionError,
+            ...(pipeline.redemptionMaxAllowedPoints !== undefined
+              ? { maxAllowedPoints: pipeline.redemptionMaxAllowedPoints }
+              : {}),
+          },
+        };
       }
 
-      const flatDiscount = Math.min(subtotal, +(tierDiscountINR + loyaltyRedemptionDiscount + manualDiscountINR).toFixed(2));
+      const couponDiscountINR = pipeline.couponDiscountINR;
+      const tierDiscountINR = pipeline.tierDiscountINR;
+      const loyaltyRedemptionDiscount = pipeline.pointsDiscountINR;
+      const flatDiscount = pipeline.totalDiscountINR;
 
       const gstBreakup = computeGSTBreakup(lineItems, flatDiscount);
       const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
@@ -1040,6 +1321,24 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       const { order, invoice } = await runInTransaction(async (session) => {
         const sessionOpt = session ? { session } : {};
         let standaloneDebited = false;
+        let standaloneCouponCommitted = false;
+
+        if (pipeline.couponApplied && resolvedCoupon?.coupon) {
+          const couponCommit = await reserveOrCommitCoupon({
+            restaurantId: restaurantId as string,
+            coupon: resolvedCoupon.coupon,
+            codeId: resolvedCoupon.codeDoc?._id || null,
+            code: resolvedCoupon.resolvedCode,
+            customerId: resolvedCoupon.customerId || loyaltyCustomer?._id || null,
+            orderId: preOrderId,
+            channel: isOnline ? 'ONLINE' : 'POS',
+            discountINR: couponDiscountINR,
+            mode: 'COMMIT',
+            now,
+            session,
+          });
+          if (!session && !couponCommit.alreadyApplied) standaloneCouponCommitted = true;
+        }
 
         if (pointsToRedeem && loyaltyRedemptionDiscount > 0 && loyaltyCustomer) {
           const redeemRes = await consumeLotsFIFO({
@@ -1056,7 +1355,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
             throw new AppError(redeemRes.error, 400, 'REDEMPTION_FAILED');
           }
           redeemedNewBalance = redeemRes.newBalance;
-          if (!session) standaloneDebited = true;
+          if (!session && !redeemRes.alreadyApplied) standaloneDebited = true;
         }
 
         try {
@@ -1140,6 +1439,18 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
                   customerPhone,
                   customerName,
                   dailySequence: seq,
+                  ...(pipeline.couponApplied && resolvedCoupon?.coupon
+                    ? {
+                        couponSnapshot: {
+                          couponId: resolvedCoupon.coupon._id.toString(),
+                          name: resolvedCoupon.coupon.name,
+                          code: resolvedCoupon.resolvedCode,
+                          type: resolvedCoupon.coupon.type,
+                          discountINR: couponDiscountINR,
+                          allocations: resolvedCoupon.evaluation.allocations || [],
+                        },
+                      }
+                    : {}),
                 }],
                 session ? { session } : undefined
               );
@@ -1166,6 +1477,14 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
               points: Number(pointsToRedeem),
               orderId: preOrderId.toString(),
             }).catch((compErr) => console.error('[Loyalty] Compensating credit failed:', compErr));
+          }
+          if (standaloneCouponCommitted) {
+            await releaseOrReverseCoupon({
+              restaurantId: restaurantId as string,
+              orderId: preOrderId.toString(),
+              reason: 'Direct invoice creation failed (standalone compensation)',
+              targetStatus: 'RELEASED',
+            }).catch((compErr) => console.error('[Coupon] Compensating release failed:', compErr));
           }
           throw txErr;
         }
@@ -1347,32 +1666,17 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     const order = await Order.findOne({ _id: invoice.orderId, restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found' });
 
-    // Restore old inventory
-    for (const oldItem of order.items) {
-      if ((oldItem as any).isRetailItem && (oldItem as any).retailItemId) {
-        await RetailItem.findOneAndUpdate(
-          { _id: (oldItem as any).retailItemId, restaurantId },
-          { $inc: { stock: oldItem.quantity } }
-        );
-      }
-    }
-
-    // Set new order items
-    order.items = [];
-    
-    // Process menu items with authoritative catalog lookup
+    // Resolve & validate new items + existing coupon BEFORE modifying stock or invoice
     const enrichedItems = await resolveCatalogItems(
       restaurantId!,
       order.branchId?.toString() || req.user!.branchId,
       items,
       { allowCustomItems: true, defaultSentToKitchen: true }
     );
-    order.items.push(...(enrichedItems as any));
-
     const menuLineItems = buildLineItems(enrichedItems as any);
 
-    // Process retail items
     let retailLineItems: any[] = [];
+    const newRetailOrderItems: any[] = [];
     if (retailItems && retailItems.length > 0) {
       const retailIds = retailItems.map((r: any) => r._id || r.retailItemId);
       const retailDocs = await RetailItem.find({ _id: { $in: retailIds }, restaurantId });
@@ -1380,8 +1684,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
         const doc = retailDocs.find((d: any) => d._id.toString() === (r._id || r.retailItemId));
         if (!doc) return null;
         const lineTotal = +(doc.priceINR * r.quantity).toFixed(2);
-        
-        order.items.push({
+        newRetailOrderItems.push({
           _id: new mongoose.Types.ObjectId(),
           retailItemId: doc._id,
           isRetailItem: true,
@@ -1389,9 +1692,8 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
           quantity: r.quantity,
           priceAtOrderTime: doc.priceINR,
           gstSlab: doc.gstSlab,
-          sentToKitchen: true
-        } as any);
-
+          sentToKitchen: true,
+        });
         return {
           name: doc.name,
           quantity: r.quantity,
@@ -1401,8 +1703,145 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
           hsnCode: '',
         };
       }).filter(Boolean);
+    }
 
-      // Deduct stock for each retail item
+    const allLineItems = [...menuLineItems, ...retailLineItems];
+    const subtotal = +allLineItems.reduce((s: number, l: any) => s + l.lineTotal, 0).toFixed(2);
+
+    const editMenuIdsPre = enrichedItems
+      .map((i: any) => i.menuItemId)
+      .filter((mid: any) => mid && mongoose.Types.ObjectId.isValid(mid));
+    const editMenuDocsPre = editMenuIdsPre.length > 0
+      ? await MenuItem.find({ _id: { $in: editMenuIdsPre } }).select('categoryId').lean()
+      : [];
+    const catMapPre = new Map(editMenuDocsPre.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
+
+    let updatedCouponSnapshot = invoice.couponSnapshot;
+    let editedCouponEval: any = null;
+    let editedCouponDoc: any = null;
+
+    if (invoice.couponSnapshot?.couponId) {
+      editedCouponDoc = await Coupon.findOne({
+        _id: invoice.couponSnapshot.couponId,
+        restaurantId,
+      }).lean();
+      if (!editedCouponDoc) {
+        return res.status(400).json({ error: 'Previously applied coupon no longer exists', reasonCode: 'NOT_FOUND' });
+      }
+      const effPhone = customerPhone || invoice.customerPhone;
+      const custDoc = effPhone ? await Customer.findByPhone(restaurantId, effPhone) : null;
+      let usageCount = 0;
+      if (custDoc) {
+        const u = await CouponCustomerUsage.findOne({
+          couponId: editedCouponDoc._id,
+          customerId: custDoc._id,
+        }).lean();
+        usageCount = Math.max(0, (u?.count || 0) - 1);
+      }
+      const evalLines = [
+        ...enrichedItems.map((i: any) => ({
+          menuItemId: i.menuItemId?.toString(),
+          categoryId: i.menuItemId ? catMapPre.get(i.menuItemId.toString()) : undefined,
+          name: i.name,
+          quantity: i.quantity,
+          lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+        })),
+        ...retailLineItems.map((r: any) => ({
+          name: r.name,
+          quantity: r.quantity,
+          lineTotalINR: r.lineTotal,
+        })),
+      ];
+      editedCouponEval = evaluateCoupon(
+        {
+          ...editedCouponDoc,
+          // Subtract current order's 1 usage when re-evaluating totalUsageLimit
+          usageCount: Math.max(0, (editedCouponDoc.usageCount || 0) - 1),
+        },
+        {
+          branchId: order.branchId?.toString(),
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          orderType: invoice.orderType || 'DINE_IN',
+          subtotalINR: subtotal,
+          lines: evalLines,
+        },
+        custDoc
+          ? {
+              customerId: custDoc._id.toString(),
+              tier: custDoc.tier,
+              segment: custDoc.segment,
+              paidVisitsCount: Math.max(0, (custDoc.totalVisits || 1) - 1),
+              customerUsageCount: usageCount,
+            }
+          : null,
+        new Date()
+      );
+      if (!editedCouponEval.eligible) {
+        return res.status(400).json({
+          error: `Coupon ${invoice.couponSnapshot.code} is no longer valid after edit: ${editedCouponEval.reasonMessage}`,
+          reasonCode: editedCouponEval.reasonCode,
+        });
+      }
+    }
+
+    const loyaltySettingsEdit = await getOrInitSettings(restaurantId as string);
+    const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
+    const priorRedeemDiscount = invoice.loyaltySnapshot?.redemptionDiscountINR || 0;
+    const priorTierDiscount = invoice.loyaltySnapshot?.tierDiscountINR || 0;
+    const editPipe = computeDiscountPipeline({
+      subtotalINR: subtotal,
+      coupon: editedCouponDoc && editedCouponEval
+        ? {
+            couponId: editedCouponDoc._id.toString(),
+            code: invoice.couponSnapshot!.code,
+            name: editedCouponDoc.name,
+            type: editedCouponDoc.type,
+            evaluation: editedCouponEval,
+            stacking: editedCouponDoc.stacking,
+          }
+        : null,
+      loyaltySettings: loyaltySettingsEdit,
+      manualDiscountINR: +(manualDiscountINR + priorRedeemDiscount + priorTierDiscount).toFixed(2),
+    });
+
+    const flatDiscount = editPipe.totalDiscountINR;
+    const gstBreakup = computeGSTBreakup(allLineItems as any, flatDiscount);
+    const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
+    const raw = Math.max(0, subtotal - flatDiscount);
+    const rounded = Math.round(raw);
+    const roundOff = +(rounded - raw).toFixed(2);
+    const grandTotal = rounded;
+
+    if (priorRedeemDiscount > 0 && (subtotal - editPipe.couponDiscountINR) < priorRedeemDiscount) {
+      return res.status(400).json({
+        error: `Edited invoice total (₹${grandTotal}) cannot be less than loyalty redemption discount already applied (₹${priorRedeemDiscount})`,
+      });
+    }
+
+    if (updatedCouponSnapshot && editedCouponEval) {
+      updatedCouponSnapshot = {
+        ...updatedCouponSnapshot,
+        discountINR: editPipe.couponDiscountINR,
+        allocations: editedCouponEval.allocations || [],
+      };
+      await CouponRedemption.updateOne(
+        { restaurantId, orderId: order._id, couponId: updatedCouponSnapshot.couponId },
+        { $set: { discountINR: editPipe.couponDiscountINR } }
+      );
+    }
+
+    // All validation passed — now safely mutate inventory and save Order/Invoice
+    for (const oldItem of order.items) {
+      if ((oldItem as any).isRetailItem && (oldItem as any).retailItemId) {
+        await RetailItem.findOneAndUpdate(
+          { _id: (oldItem as any).retailItemId, restaurantId },
+          { $inc: { stock: oldItem.quantity } }
+        );
+      }
+    }
+
+    order.items = [...(enrichedItems as any), ...(newRetailOrderItems as any)];
+    if (retailItems && retailItems.length > 0) {
       for (const r of retailItems) {
         await RetailItem.findOneAndUpdate(
           { _id: r._id || r.retailItemId, restaurantId },
@@ -1411,46 +1850,26 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const allLineItems = [...menuLineItems, ...retailLineItems];
-    const subtotal = +allLineItems.reduce((s: number, l: any) => s + l.lineTotal, 0).toFixed(2);
-
-    const flatDiscount = validateManualDiscount(req, discount, subtotal);
-
-    const gstBreakup = computeGSTBreakup(allLineItems as any, flatDiscount);
-    const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-    const raw = Math.max(0, subtotal - flatDiscount);
-    const rounded = Math.round(raw);
-    const roundOff = +(rounded - raw).toFixed(2);
-    const grandTotal = rounded;
-
-    const priorRedeemDiscount = invoice.loyaltySnapshot?.redemptionDiscountINR || 0;
-    if (priorRedeemDiscount > 0 && grandTotal < priorRedeemDiscount) {
-      return res.status(400).json({
-        error: `Edited invoice total (₹${grandTotal}) cannot be less than loyalty redemption discount already applied (₹${priorRedeemDiscount})`,
-      });
-    }
-
     const oldGrandTotalINR = invoice.grandTotalINR;
     const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
 
-    // Update order totals
-    order.totalAmountINR = subtotal; // wait, Order.totalAmountINR is usually sum of priceAtOrderTime * quantity
+    order.totalAmountINR = subtotal;
     if (customerPhone) {
       order.customerPhone = customerPhone;
       if (customerName) order.customerName = customerName;
     }
     await order.save();
 
-    // Update invoice fields
     invoice.lineItems = allLineItems;
     invoice.subtotalINR = subtotal;
     invoice.gstBreakup = gstBreakup;
     invoice.totalGSTINR = totalGST;
-    if (discount) {
-      invoice.discount = { type: discount.type, value: discount.value, flatAmount: flatDiscount, approvedBy: discount.approvedBy };
+    if (discount || flatDiscount > 0) {
+      invoice.discount = { type: discount?.type || 'FLAT', value: discount?.value || flatDiscount, flatAmount: flatDiscount, approvedBy: discount?.approvedBy || 'SYSTEM' };
     } else {
       invoice.discount = undefined;
     }
+    invoice.couponSnapshot = updatedCouponSnapshot;
     invoice.roundOff = roundOff;
     invoice.grandTotalINR = grandTotal;
     invoice.payments = payments ?? [{ mode: paymentMode, amountINR: grandTotal }];

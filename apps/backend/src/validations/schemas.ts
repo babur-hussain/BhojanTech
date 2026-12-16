@@ -83,6 +83,7 @@ export const createOnlineOrderSchema = z.object({
     pickupTime: z.string().optional(),
     paymentMode: z.enum(['RAZORPAY', 'PAY_AT_COUNTER']),
     redeemPoints: z.number().int().min(0).optional(),
+    couponCode: z.string().trim().max(32).optional(),
   }),
 });
 
@@ -154,6 +155,7 @@ export const loyaltySettingsBodySchema = z.object({
   pointsPerRupeeRedemption: z.number().positive('pointsPerRupeeRedemption must be > 0').optional(),
   minimumRedemptionPoints: z.number().min(0, 'minimumRedemptionPoints must be >= 0').optional(),
   maxRedemptionPercent: z.number().min(0, 'maxRedemptionPercent must be 0-100').max(100, 'maxRedemptionPercent must be 0-100').optional(),
+  reuseCodeAfterCancel: z.boolean().optional(),
   expiryMonths: z.number().int().min(0, 'expiryMonths must be >= 0').optional(),
   firstVisitBonusPoints: z.number().min(0, 'firstVisitBonusPoints must be >= 0').optional(),
   referralBonusPoints: z.number().min(0, 'referralBonusPoints must be >= 0').optional(),
@@ -304,6 +306,7 @@ export const customerQuoteBodySchema = z.object({
   taxINR: z.number().min(0).optional().default(0),
   grandTotalINR: z.number().min(0).optional(),
   redeemPoints: z.number().int().min(0).optional().default(0),
+  couponCode: z.string().trim().max(32).optional(),
 });
 
 // ─── Expense / TDS Schemas ────────────────────────────────────────────────────

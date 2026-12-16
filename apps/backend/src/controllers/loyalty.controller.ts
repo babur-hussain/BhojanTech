@@ -11,6 +11,7 @@ import {
     getOrInitSettings,
     reverseLoyaltyForOrder,
 } from '../services/loyaltyService';
+import { releaseOrReverseCoupon } from '../services/couponEngine';
 import { LoyaltyRule } from '../models/LoyaltyRule';
 import {
     adjust as adjustPointsEngine,
@@ -54,6 +55,7 @@ const LOYALTY_SETTINGS_WHITELIST = [
     'tierGraceDays',
     'tierQualifiesOn',
     'maxManualAdjustmentPoints',
+    'reuseCodeAfterCancel',
     'smsLanguage',
     'msg91AuthKey',
     'msg91SenderId',
@@ -238,6 +240,7 @@ export const reverseOrderLoyalty = async (req: AuthRequest, res: Response) => {
         }
 
         const result = await reverseLoyaltyForOrder(orderId, restaurantId, reason);
+        await releaseOrReverseCoupon({ restaurantId, orderId, reason, targetStatus: 'REVERSED' }).catch(() => {});
         return res.json(result);
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });

@@ -283,5 +283,8 @@ export async function sweepExpiredHolds(now: Date = new Date()): Promise<{ expir
         if (res.released) expiredHolds += 1;
     }
 
+    const { sweepExpiredCouponReservations } = await import('../couponEngine');
+    await sweepExpiredCouponReservations(now).catch(() => {});
+
     return { expiredHolds };
 }

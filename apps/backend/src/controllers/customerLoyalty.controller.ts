@@ -11,6 +11,8 @@ import {
     getOrInitSettings,
 } from '../services/loyaltyEngine';
 import { resolveTierPure } from '../services/loyaltyEngine/rules';
+import { resolveAndEvaluateCoupon } from '../services/couponEngine';
+import { computeDiscountPipeline } from '../services/discountPipeline';
 import { customerQuoteBodySchema } from '../validations/schemas';
 
 export interface CustomerAuthRequest extends Request {
@@ -238,6 +240,52 @@ export const quoteCustomerLoyalty = async (
         const discountsINR = d.discountsINR ?? 0;
         const grandTotalINR =
             d.grandTotalINR ?? Math.max(0, +(subtotalINR - discountsINR + taxINR).toFixed(2));
+        const now = new Date();
+
+        const [settings, customer, couponRes] = await Promise.all([
+            getOrInitSettings(restaurantId),
+            Customer.findOne({ _id: customerId, restaurantId }).select('loyaltyPoints heldPoints').lean(),
+            d.couponCode
+                ? resolveAndEvaluateCoupon({
+                      restaurantId,
+                      code: d.couponCode,
+                      orderContext: {
+                          branchId: d.branchId,
+                          channel: 'ONLINE',
+                          orderType: d.orderType,
+                          subtotalINR,
+                          lines: lines.map((l) => ({ ...l })),
+                      },
+                      customerId,
+                      now,
+                  })
+                : Promise.resolve(null),
+        ]);
+
+        const availableBalance = Math.max(
+            0,
+            (customer?.loyaltyPoints || 0) - (customer?.heldPoints || 0)
+        );
+        const pipeline = computeDiscountPipeline({
+            subtotalINR,
+            coupon: couponRes
+                ? {
+                      couponId: couponRes.coupon?._id?.toString(),
+                      code: couponRes.resolvedCode,
+                      name: couponRes.coupon?.name,
+                      type: couponRes.coupon?.type,
+                      evaluation: couponRes.evaluation,
+                      stacking: couponRes.coupon?.stacking,
+                  }
+                : null,
+            tierDiscountPercent: 0,
+            applyTierDiscount: false,
+            requestedRedeemPoints: d.redeemPoints,
+            customerAvailableBalance: availableBalance,
+            customerExists: Boolean(customer),
+            loyaltySettings: settings,
+            manualDiscountINR: discountsINR,
+        });
 
         const evalRes = await evaluate({
             restaurantId,
@@ -247,21 +295,44 @@ export const quoteCustomerLoyalty = async (
             orderType: d.orderType,
             lines,
             subtotalINR,
-            discountsINR,
+            discountsINR: pipeline.couponDiscountINR + pipeline.manualDiscountINR,
             taxINR,
-            grandTotalINR,
-            requestedRedeemPoints: d.redeemPoints,
-            at: new Date(),
+            grandTotalINR: Math.max(0, +(grandTotalINR - pipeline.totalDiscountINR).toFixed(2)),
+            requestedRedeemPoints: pipeline.redeemedPoints,
+            at: now,
         });
 
         return res.json({
             enabled: evalRes.enabled,
-            availableBalance: evalRes.availableBalance ?? 0,
-            maxRedeemablePoints: evalRes.maxRedeemablePoints,
-            redemption: evalRes.redemption,
+            availableBalance,
+            maxRedeemablePoints: pipeline.maxRedeemablePoints,
+            redemption: pipeline.redemptionError
+                ? {
+                      points: 0,
+                      discountINR: 0,
+                      error: pipeline.redemptionError,
+                      ...(pipeline.redemptionMaxAllowedPoints !== undefined
+                          ? { maxAllowedPoints: pipeline.redemptionMaxAllowedPoints }
+                          : {}),
+                  }
+                : {
+                      points: pipeline.redeemedPoints,
+                      discountINR: pipeline.pointsDiscountINR,
+                  },
+            coupon: couponRes
+                ? {
+                      code: couponRes.resolvedCode,
+                      name: couponRes.coupon?.name,
+                      eligible: couponRes.evaluation.eligible,
+                      discountINR: pipeline.couponDiscountINR,
+                      reasonCode: couponRes.evaluation.reasonCode,
+                      reasonMessage: couponRes.evaluation.reasonMessage,
+                  }
+                : null,
+            pipeline,
             earnPreview: evalRes.earnPreview,
             tier: evalRes.tier?.name || null,
-            tierDiscountINR: evalRes.tierDiscountINR,
+            tierDiscountINR: pipeline.tierDiscountINR,
             expiringSoon: evalRes.expiringSoon,
         });
     } catch {
