@@ -1,16 +1,60 @@
+import mongoose from 'mongoose';
 import { Response } from 'express';
+import { Permission } from '@restaurant/types';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { LoyaltySettings } from '../models/LoyaltySettings';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Customer } from '../models/Customer';
-import { redeemPoints, getOrInitSettings } from '../services/loyaltyService';
+import { Order } from '../models/Order';
+import {
+    redeemPoints,
+    getOrInitSettings,
+    reverseLoyaltyForOrder,
+} from '../services/loyaltyService';
+import { loyaltySettingsBodySchema } from '../validations/schemas';
+
+const LOYALTY_SETTINGS_WHITELIST = [
+    'isEnabled',
+    'pointsPerRupee',
+    'pointsPerRupeeRedemption',
+    'minimumRedemptionPoints',
+    'maxRedemptionPercent',
+    'expiryMonths',
+    'firstVisitBonusPoints',
+    'referralBonusPoints',
+    'refereeBonusPoints',
+    'birthdayMultiplier',
+    'festivalOffers',
+    'tiers',
+    'smsLanguage',
+    'msg91AuthKey',
+    'msg91SenderId',
+    'msg91TemplateOtp',
+    'msg91TemplateCampaign',
+    'msg91TemplatePoints',
+] as const;
+
+function maskSecret(val?: string): string {
+    if (!val) return '';
+    if (val.length <= 4) return '****';
+    return `${'*'.repeat(Math.min(8, val.length - 4))}${val.slice(-4)}`;
+}
 
 // ─── Get settings ─────────────────────────────────────────────────────────────
 
 export const getLoyaltySettings = async (req: AuthRequest, res: Response) => {
     try {
         const settings = await getOrInitSettings(req.user!.restaurantId as string);
-        return res.json({ settings });
+        const canManage =
+            req.user?.role === 'OWNER' ||
+            Boolean(req.user?.permissions?.includes(Permission.SETTINGS_MANAGE));
+
+        const settingsObj = settings.toObject ? settings.toObject() : { ...settings };
+        if (!canManage) {
+            settingsObj.msg91AuthKey = maskSecret(settingsObj.msg91AuthKey);
+        }
+
+        return res.json({ settings: settingsObj });
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });
     }
@@ -20,19 +64,32 @@ export const getLoyaltySettings = async (req: AuthRequest, res: Response) => {
 
 export const updateLoyaltySettings = async (req: AuthRequest, res: Response) => {
     try {
+        const parsed = loyaltySettingsBodySchema.safeParse(req.body);
+        if (!parsed.success) {
+            const firstIssue = parsed.error.issues[0];
+            return res.status(400).json({
+                error: firstIssue?.message || 'Invalid loyalty settings payload',
+                details: parsed.error.issues,
+            });
+        }
+
         const restaurantId = req.user!.restaurantId;
-        const allowedFields = [
-            'isEnabled', 'pointsPerRupee', 'pointsPerRupeeRedemption',
-            'minimumRedemptionPoints', 'maxRedemptionPercent', 'pointsExpiryDays',
-            'firstVisitBonusPoints', 'birthdayMultiplier', 'festivalOffers',
-            'tiers', 'msg91AuthKey', 'msg91SenderId',
-        ];
+        const validated = parsed.data as Record<string, unknown>;
         const updateData: Record<string, unknown> = {};
-        for (const field of allowedFields) {
-            if (req.body[field] !== undefined) {
-                updateData[field] = req.body[field];
+
+        for (const field of LOYALTY_SETTINGS_WHITELIST) {
+            if (validated[field] !== undefined) {
+                if (
+                    field === 'msg91AuthKey' &&
+                    typeof validated[field] === 'string' &&
+                    (validated[field] as string).startsWith('****')
+                ) {
+                    continue;
+                }
+                updateData[field] = validated[field];
             }
         }
+
         const settings = await LoyaltySettings.findOneAndUpdate(
             { restaurantId },
             { $set: updateData },
@@ -70,13 +127,67 @@ export const getCustomerTransactions = async (req: AuthRequest, res: Response) =
 export const redeemCustomerPoints = async (req: AuthRequest, res: Response) => {
     try {
         const { customerId } = req.params;
-        const { pointsToRedeem, orderId } = req.body;
+        const { pointsToRedeem, orderId, billAmountINR } = req.body;
         const restaurantId = req.user!.restaurantId as string;
 
         const settings = await getOrInitSettings(restaurantId);
-        const result = await redeemPoints(customerId, restaurantId, pointsToRedeem, orderId, settings);
+        if (settings.isEnabled === false) {
+            return res.status(400).json({ error: 'Loyalty program is currently disabled' });
+        }
 
-        if ('error' in result) return res.status(400).json({ error: result.error });
+        let effectiveBillINR: number | undefined =
+            typeof billAmountINR === 'number' && Number.isFinite(billAmountINR)
+                ? billAmountINR
+                : undefined;
+
+        if (effectiveBillINR === undefined && orderId && mongoose.Types.ObjectId.isValid(orderId)) {
+            const order = await Order.findOne({ _id: orderId, restaurantId })
+                .select('totalAmountINR')
+                .lean();
+            if (order) {
+                effectiveBillINR = Number(order.totalAmountINR || 0);
+            }
+        }
+
+        const result = await redeemPoints(
+            customerId,
+            restaurantId,
+            Number(pointsToRedeem),
+            orderId,
+            settings,
+            { billAfterOtherDiscountsINR: effectiveBillINR }
+        );
+
+        if ('error' in result) {
+            return res.status(400).json({
+                error: result.error,
+                ...(result.maxAllowedPoints !== undefined
+                    ? { maxAllowedPoints: result.maxAllowedPoints }
+                    : {}),
+            });
+        }
+        return res.json(result);
+    } catch (err) {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+// ─── Reverse loyalty for order (admin / refund) ──────────────────────────────
+
+export const reverseOrderLoyalty = async (req: AuthRequest, res: Response) => {
+    try {
+        const { orderId } = req.params;
+        const restaurantId = req.user!.restaurantId as string;
+        const reason =
+            typeof req.body?.reason === 'string' && req.body.reason.trim()
+                ? req.body.reason.trim()
+                : 'Manual reversal';
+
+        if (!mongoose.Types.ObjectId.isValid(orderId)) {
+            return res.status(400).json({ error: 'Invalid orderId' });
+        }
+
+        const result = await reverseLoyaltyForOrder(orderId, restaurantId, reason);
         return res.json(result);
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });
@@ -91,7 +202,7 @@ export const getPointsLiability = async (req: AuthRequest, res: Response) => {
         const settings = await getOrInitSettings(restaurantId);
 
         const agg = await Customer.aggregate([
-            { $match: { restaurantId: new (require('mongoose').Types.ObjectId)(restaurantId) } },
+            { $match: { restaurantId: new mongoose.Types.ObjectId(restaurantId) } },
             {
                 $group: {
                     _id: null,

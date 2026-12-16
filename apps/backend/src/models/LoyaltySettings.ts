@@ -17,16 +17,19 @@ export interface IFestivalOffer {
 
 export interface ILoyaltySettings extends Document {
     restaurantId: mongoose.Types.ObjectId;
+    isEnabled: boolean;              // default true
     // Earning
     pointsPerRupee: number;          // default 0.1 (1 pt per ₹10)
     // Redemption
     pointsPerRupeeRedemption: number; // default 10 (100 pts = ₹10)
     minimumRedemptionPoints: number; // default 500
+    maxRedemptionPercent: number;    // 0-100, default 100
     // Expiry
-    expiryMonths: number;            // default 12
+    expiryMonths: number;            // default 12 (0 = never expire)
     // Bonus events
     firstVisitBonusPoints: number;   // default 500
     referralBonusPoints: number;     // default 200
+    refereeBonusPoints: number;      // default 0
     birthdayMultiplier: number;      // default 3
     festivalOffers: IFestivalOffer[];
     // Tiers
@@ -43,12 +46,15 @@ export interface ILoyaltySettings extends Document {
 const LoyaltySettingsSchema: Schema = new Schema(
     {
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, unique: true, index: true },
+        isEnabled: { type: Boolean, default: true },
         pointsPerRupee: { type: Number, default: 0.1 },
         pointsPerRupeeRedemption: { type: Number, default: 10 },  // 100 pts = 10 rupees → 10 pts/rupee redeem rate
         minimumRedemptionPoints: { type: Number, default: 500 },
+        maxRedemptionPercent: { type: Number, default: 100, min: 0, max: 100 },
         expiryMonths: { type: Number, default: 12 },
         firstVisitBonusPoints: { type: Number, default: 500 },
         referralBonusPoints: { type: Number, default: 200 },
+        refereeBonusPoints: { type: Number, default: 0 },
         birthdayMultiplier: { type: Number, default: 3 },
         festivalOffers: [
             {

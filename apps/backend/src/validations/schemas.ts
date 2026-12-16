@@ -120,8 +120,84 @@ export const finalizeBillSchema = z.object({
     redeemPoints: z.number().int().min(0).optional(),
     customerPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
     customerName: z.string().max(100).optional(),
+    referralCode: z.string().trim().max(32).optional(),
     sendToKitchen: z.boolean().optional(),
   }),
+});
+
+// ─── Loyalty Settings Schema ──────────────────────────────────────────────────
+
+const tierConfigSchema = z.object({
+  name: z.enum(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM']),
+  minSpend: z.number().min(0, 'Tier minSpend must be >= 0'),
+  maxSpend: z.number().refine((v) => v === -1 || v >= 0, 'Tier maxSpend must be -1 or >= 0'),
+  discountPercent: z.number().min(0, 'Tier discountPercent must be 0-100').max(100, 'Tier discountPercent must be 0-100'),
+  perks: z.array(z.string()).default([]),
+});
+
+export const loyaltySettingsBodySchema = z.object({
+  isEnabled: z.boolean().optional(),
+  pointsPerRupee: z.number().positive('pointsPerRupee must be > 0').optional(),
+  pointsPerRupeeRedemption: z.number().positive('pointsPerRupeeRedemption must be > 0').optional(),
+  minimumRedemptionPoints: z.number().min(0, 'minimumRedemptionPoints must be >= 0').optional(),
+  maxRedemptionPercent: z.number().min(0, 'maxRedemptionPercent must be 0-100').max(100, 'maxRedemptionPercent must be 0-100').optional(),
+  expiryMonths: z.number().int().min(0, 'expiryMonths must be >= 0').optional(),
+  firstVisitBonusPoints: z.number().min(0, 'firstVisitBonusPoints must be >= 0').optional(),
+  referralBonusPoints: z.number().min(0, 'referralBonusPoints must be >= 0').optional(),
+  refereeBonusPoints: z.number().min(0, 'refereeBonusPoints must be >= 0').optional(),
+  birthdayMultiplier: z.number().positive('birthdayMultiplier must be > 0').optional(),
+  festivalOffers: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        multiplier: z.number().positive('Festival multiplier must be > 0'),
+        from: z.coerce.date(),
+        to: z.coerce.date(),
+      })
+    )
+    .optional(),
+  tiers: z
+    .array(tierConfigSchema)
+    .min(1, 'At least one tier is required')
+    .superRefine((tiers, ctx) => {
+      for (let i = 0; i < tiers.length; i++) {
+        const cur = tiers[i];
+        if (cur.maxSpend !== -1 && cur.maxSpend < cur.minSpend) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Tier ${cur.name} maxSpend must be >= minSpend or -1`,
+          });
+        }
+        if (cur.maxSpend === -1 && i !== tiers.length - 1) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Only the highest tier can have unlimited maxSpend (-1)`,
+          });
+        }
+        if (i > 0) {
+          const prev = tiers[i - 1];
+          if (cur.minSpend <= prev.minSpend) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Tiers must be sorted by minSpend ascending`,
+            });
+          }
+          if (prev.maxSpend !== -1 && cur.minSpend <= prev.maxSpend) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Tiers ${prev.name} and ${cur.name} have overlapping spend ranges`,
+            });
+          }
+        }
+      }
+    })
+    .optional(),
+  smsLanguage: z.enum(['EN', 'HI']).optional(),
+  msg91AuthKey: z.string().optional(),
+  msg91SenderId: z.string().optional(),
+  msg91TemplateOtp: z.string().optional(),
+  msg91TemplateCampaign: z.string().optional(),
+  msg91TemplatePoints: z.string().optional(),
 });
 
 // ─── Expense / TDS Schemas ────────────────────────────────────────────────────

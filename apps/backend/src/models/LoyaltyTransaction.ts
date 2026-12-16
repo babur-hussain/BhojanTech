@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type LoyaltyTxType = 'EARNED' | 'REDEEMED' | 'BONUS' | 'EXPIRED' | 'APOLOGY_BONUS';
+export type LoyaltyTxType = 'EARNED' | 'REDEEMED' | 'BONUS' | 'EXPIRED' | 'APOLOGY_BONUS' | 'REVERSAL';
 
 export interface ILoyaltyTransaction extends Document {
     customerId: mongoose.Types.ObjectId;
@@ -12,6 +12,7 @@ export interface ILoyaltyTransaction extends Document {
     balanceAfter: number;
     description: string;
     expiresAt?: Date;        // for EARNED transactions — when they will expire
+    idempotencyKey?: string;
 }
 
 const LoyaltyTransactionSchema: Schema = new Schema(
@@ -19,17 +20,21 @@ const LoyaltyTransactionSchema: Schema = new Schema(
         customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
         orderId: { type: Schema.Types.ObjectId, ref: 'Order' },
-        type: { type: String, enum: ['EARNED', 'REDEEMED', 'BONUS', 'EXPIRED', 'APOLOGY_BONUS'], required: true },
+        type: { type: String, enum: ['EARNED', 'REDEEMED', 'BONUS', 'EXPIRED', 'APOLOGY_BONUS', 'REVERSAL'], required: true },
         points: { type: Number, required: true },
         balanceBefore: { type: Number, required: true },
         balanceAfter: { type: Number, required: true },
         description: { type: String, required: true },
         expiresAt: { type: Date },
+        idempotencyKey: { type: String },
     },
     { timestamps: true }
 );
 
 LoyaltyTransactionSchema.index({ customerId: 1, createdAt: -1 });
+LoyaltyTransactionSchema.index({ restaurantId: 1, createdAt: -1 });
+LoyaltyTransactionSchema.index({ restaurantId: 1, type: 1, createdAt: -1 });
+LoyaltyTransactionSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export const LoyaltyTransaction = mongoose.model<ILoyaltyTransaction>(
     'LoyaltyTransaction',
