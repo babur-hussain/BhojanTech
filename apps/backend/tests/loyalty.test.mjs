@@ -5,6 +5,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-key-for-unit-tests-only-32c';
 process.env.FIELD_ENCRYPTION_SECRET = process.env.FIELD_ENCRYPTION_SECRET || '0123456789abcdef0123456789abcdef';
+process.env.DISABLE_LOYALTY_QUEUE = 'true';
 
 import {
   resolveTier,
@@ -27,6 +28,7 @@ import { LoyaltyTransaction } from '../dist/models/LoyaltyTransaction.js';
 import { Order } from '../dist/models/Order.js';
 import { Invoice } from '../dist/models/Invoice.js';
 import { runInTransaction } from '../dist/utils/transaction.js';
+import { redis } from '../dist/config/redis.js';
 
 const DEFAULT_TIERS = [
   { name: 'BRONZE', minSpend: 0, maxSpend: 4999, discountPercent: 0, perks: [] },
@@ -384,6 +386,7 @@ test('loyalty db: expireOldPoints skips concurrent earn and zeroes unchanged ina
   const oldDate = new Date();
   oldDate.setMonth(oldDate.getMonth() - 8);
 
+  const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const inactiveCust = await Customer.create({
     restaurantId,
     phone: '9876543214',
@@ -391,7 +394,29 @@ test('loyalty db: expireOldPoints skips concurrent earn and zeroes unchanged ina
     firstVisitDate: oldDate,
     lastVisitDate: oldDate,
     referralCode: 'INAC1001',
-    loyaltyPoints: 300,
+    loyaltyPoints: 0,
+  });
+
+  await LoyaltyTransaction.create({
+    customerId: inactiveCust._id,
+    restaurantId,
+    type: 'EARNED',
+    points: 300,
+    balanceBefore: 0,
+    balanceAfter: 300,
+    description: 'Earned',
+    expiresAt: pastDate,
+  });
+  const { createLotAndCredit } = await import('../dist/services/loyaltyEngine/lots.js');
+  await createLotAndCredit({
+    customerId: inactiveCust._id,
+    restaurantId,
+    points: 300,
+    txType: 'EARNED',
+    lotSource: 'EARN',
+    description: 'Past-due lot',
+    expiresAt: pastDate,
+    idempotencyKey: `lot-exp-${inactiveCust._id}`,
   });
 
   await expireOldPoints();
@@ -449,7 +474,7 @@ test('loyalty db: referral rules enforce same-restaurant, no self-referral, and 
   });
   assert.equal(crossRes.applied, false);
 
-  // 3. Brand new customer in restA gets refereeBonusPoints & referrerA gets referralBonusPoints
+  // 3. Brand new customer in restA gets refereeBonusPoints (75) + firstVisitBonusPoints (500) + earn on ₹500 (50) = 625
   const { customer: newCust } = await upsertCustomer(
     restA.toString(),
     '9876543217',
@@ -460,7 +485,7 @@ test('loyalty db: referral rules enforce same-restaurant, no self-referral, and 
     'REFA1001'
   );
   assert.equal(newCust.referredBy, 'REFA1001');
-  assert.equal(newCust.loyaltyPoints, 75);
+  assert.equal(newCust.loyaltyPoints, 625);
 
   const updatedReferrerA = await Customer.findById(referrerA._id);
   assert.equal(updatedReferrerA.loyaltyPoints, 200);
@@ -486,4 +511,5 @@ test('loyalty db: close MongoMemoryReplSet', async () => {
   if (replSet) {
     await replSet.stop();
   }
+  redis.disconnect();
 });
