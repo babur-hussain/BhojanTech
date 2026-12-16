@@ -123,6 +123,8 @@ export const finalizeBillSchema = z.object({
     customerPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
     customerName: z.string().max(100).optional(),
     referralCode: z.string().trim().max(32).optional(),
+    couponCode: z.string().trim().max(32).optional(),
+    removeAutoCoupon: z.boolean().optional(),
     sendToKitchen: z.boolean().optional(),
   }),
 });
@@ -285,6 +287,113 @@ export const loyaltyAdjustBodySchema = z.object({
 export const loyaltyIncidentResolveSchema = z.object({
   resolutionNote: z.string().trim().min(5, 'Resolution note must be at least 5 characters').max(500),
   action: z.enum(['WRITTEN_OFF', 'RECOVERED']),
+});
+
+// ─── Coupon Schemas ───────────────────────────────────────────────────────────
+
+export const couponBodySchema = z
+  .object({
+    branchIds: z.array(z.string()).optional().default([]),
+    name: z.string().trim().min(2, 'Coupon name must be at least 2 characters').max(120),
+    description: z.string().trim().max(500).optional(),
+    internalNote: z.string().trim().max(500).optional(),
+    isActive: z.boolean().optional().default(true),
+    codeMode: z.enum(['SHARED', 'UNIQUE']).optional().default('SHARED'),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{4,20}$/, 'Code must be 4-20 alphanumeric characters')
+      .optional(),
+    type: z.enum(['PERCENT', 'FLAT', 'BOGO']),
+    value: z.number().min(0, 'Value must be >= 0').optional().default(0),
+    maxDiscountINR: z.number().positive('maxDiscountINR must be > 0').nullable().optional(),
+    bogo: z
+      .object({
+        buyQty: z.number().int().min(1).max(20).default(1),
+        getQty: z.number().int().min(1).max(20).default(1),
+        getDiscountPercent: z.number().min(1).max(100).default(100),
+        scope: z.enum(['SAME_ITEM', 'SAME_CATEGORY']).default('SAME_ITEM'),
+        freeUnitRule: z.enum(['CHEAPEST']).default('CHEAPEST'),
+      })
+      .optional(),
+    applicability: z
+      .object({
+        categoryIds: z.array(z.string()).optional().default([]),
+        menuItemIds: z.array(z.string()).optional().default([]),
+        excludedMenuItemIds: z.array(z.string()).optional().default([]),
+        excludedCategoryIds: z.array(z.string()).optional().default([]),
+      })
+      .optional(),
+    conditions: z
+      .object({
+        minBillINR: z.number().min(0).nullable().optional(),
+        orderTypes: z.array(z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY'])).optional().default([]),
+        channels: z.array(z.enum(['POS', 'ONLINE', 'QR'])).optional().default([]),
+        daysOfWeek: z.array(z.number().int().min(0).max(6)).optional().default([]),
+        timeFrom: z.string().regex(hhmmRegex, 'timeFrom must be HH:mm').optional().or(z.literal('')),
+        timeTo: z.string().regex(hhmmRegex, 'timeTo must be HH:mm').optional().or(z.literal('')),
+      })
+      .optional(),
+    validFrom: z.coerce.date().optional(),
+    validTo: z.coerce.date().nullable().optional(),
+    totalUsageLimit: z.number().int().min(1).nullable().optional(),
+    perCustomerLimit: z.number().int().min(1).nullable().optional().default(1),
+    audience: z
+      .object({
+        type: z
+          .enum(['ALL', 'NEW_CUSTOMERS', 'TIERS', 'SEGMENTS', 'SPECIFIC_CUSTOMERS'])
+          .default('ALL'),
+        tiers: z.array(z.string()).optional().default([]),
+        segments: z.array(z.string()).optional().default([]),
+        customerIds: z.array(z.string()).optional().default([]),
+      })
+      .optional(),
+    requiresCustomer: z.boolean().optional().default(false),
+    stacking: z
+      .object({
+        withTierDiscount: z.boolean().default(false),
+        withPointsRedemption: z.boolean().default(true),
+      })
+      .optional()
+      .default({ withTierDiscount: false, withPointsRedemption: true }),
+    autoApply: z.boolean().optional().default(false),
+    visibility: z.enum(['PUBLIC', 'PRIVATE']).optional().default('PUBLIC'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.codeMode === 'SHARED' && !data.code) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['code'],
+        message: 'Coupon code is required when codeMode is SHARED',
+      });
+    }
+    if (data.type === 'PERCENT' && (data.value <= 0 || data.value > 100)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: 'Percentage discount value must be between 0.01 and 100',
+      });
+    }
+    if (data.type === 'FLAT' && data.value <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: 'Flat discount value must be > 0',
+      });
+    }
+    if (data.validFrom && data.validTo && data.validFrom > data.validTo) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validTo'],
+        message: 'validTo must be on or after validFrom',
+      });
+    }
+  });
+
+export const generateCouponCodesSchema = z.object({
+  count: z.number().int().min(1).max(10_000),
+  assignedCustomerIds: z.array(z.string()).optional(),
 });
 
 export const customerQuoteBodySchema = z.object({

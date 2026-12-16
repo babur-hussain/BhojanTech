@@ -1,17 +1,30 @@
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import rateLimit from 'express-rate-limit';
+import { AuthRequest, requireAuth, requirePermission } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { createRazorpayOrderSchema, finalizeBillSchema } from '../validations/schemas';
 import { Permission } from '@restaurant/types';
 import * as billingCtrl from '../controllers/billing.controller';
+import { getEligiblePosCoupons, validatePosCoupon } from '../controllers/coupon.controller';
 
 const router: Router = Router();
+
+const staffCouponValidateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req as AuthRequest).user?.userId || req.ip || 'anon',
+  message: { error: 'Too many coupon validation requests, please slow down' },
+});
 
 // Webhook is unauthenticated (Razorpay signs with HMAC, production should verify)
 router.post('/razorpay/webhook', billingCtrl.razorpayWebhook);
 
 router.use(requireAuth);
 
+router.post('/coupon/validate', staffCouponValidateLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), validatePosCoupon);
+router.get('/coupons/eligible', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), getEligiblePosCoupons);
 router.get('/preview/:orderId', requirePermission(Permission.INVOICE_VIEW), billingCtrl.previewBill);
 router.get('/invoice/:id', requirePermission(Permission.INVOICE_VIEW), billingCtrl.getInvoice);
 router.put('/invoice/:id', requirePermission(Permission.INVOICE_EDIT), billingCtrl.updateInvoice);
