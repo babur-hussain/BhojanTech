@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Customer } from '../models/Customer';
 import { Order } from '../models/Order';
-import { getOrInitSettings } from '../services/loyaltyService';
+import { getOrInitSettings, resolveTier } from '../services/loyaltyService';
 import { sendOTP } from '../services/smsService';
 
 const OTP_EXPIRY_MINUTES = 10;
@@ -148,7 +148,30 @@ export const getMyProfile = async (req: Request, res: Response) => {
         const customer = await Customer.findById(decoded.customerId).select('-otp -otpExpiresAt');
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
-        return res.json({ customer });
+        const settings = await getOrInitSettings(customer.restaurantId.toString());
+        const isLoyaltyEnabled = settings.isEnabled !== false;
+        const redemptionValuePerPoint = +(1 / settings.pointsPerRupeeRedemption).toFixed(4);
+        const sortedTiers = [...(settings.tiers || [])].sort((a, b) => a.minSpend - b.minSpend);
+        const currentTierCfg = resolveTier(customer.totalSpend || 0, sortedTiers);
+        const nextTierCfg = sortedTiers.find((t) => t.minSpend > (customer.totalSpend || 0)) || null;
+        const spendNeeded = nextTierCfg
+            ? Math.max(0, +(nextTierCfg.minSpend - (customer.totalSpend || 0)).toFixed(2))
+            : 0;
+
+        return res.json({
+            customer,
+            isLoyaltyEnabled,
+            redemptionValuePerPoint,
+            referralBonusPoints: settings.referralBonusPoints,
+            refereeBonusPoints: settings.refereeBonusPoints || 0,
+            tierProgress: {
+                currentTier: currentTierCfg?.name || customer.tier,
+                nextTier: nextTierCfg?.name || null,
+                spendNeeded,
+                currentSpend: customer.totalSpend || 0,
+                nextTierMinSpend: nextTierCfg?.minSpend ?? null,
+            },
+        });
     } catch (err) {
         return res.status(401).json({ error: 'Invalid token' });
     }

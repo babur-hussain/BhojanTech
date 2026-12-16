@@ -13,6 +13,7 @@ import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
 import { withIdempotency } from '../utils/idempotency';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
+import { reverseLoyaltyForOrder } from '../services/loyaltyService';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -239,6 +240,9 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
 
     order.status = 'CANCELLED';
     await order.save();
+    await reverseLoyaltyForOrder(order._id.toString(), req.user!.restaurantId as string, 'Order cancelled').catch((err) => {
+      console.error('[Loyalty] Order cancel reversal failed:', err);
+    });
     await clearAnalyticsCache(req.user!.restaurantId);
 
     await KOT.updateMany(

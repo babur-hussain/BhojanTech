@@ -8,6 +8,7 @@ import { redis } from '../config/redis';
 import jwt from 'jsonwebtoken';
 import { sendStaffInviteWA } from '../services/whatsappService';
 import { Customer } from '../models/Customer';
+import { applyReferralBonuses } from '../services/loyaltyService';
 import { hashToken } from '../utils/security';
 import { AuthRequest } from '../middleware/auth.middleware';
 
@@ -126,7 +127,7 @@ export const logout = async (req: Request, res: Response) => {
  */
 export const customerLogin = async (req: Request, res: Response) => {
   try {
-    const { firebaseToken, restaurantId } = req.body;
+    const { firebaseToken, restaurantId, referralCode: incomingReferralCode } = req.body;
     if (!firebaseToken) {
       return res.status(400).json({ error: 'Firebase token is required' });
     }
@@ -155,6 +156,13 @@ export const customerLogin = async (req: Request, res: Response) => {
           lastVisitDate: new Date(),
           referralCode,
         });
+        if (incomingReferralCode) {
+          await applyReferralBonuses({
+            restaurantId,
+            newCustomer: customer,
+            referredByCode: incomingReferralCode,
+          });
+        }
       }
     }
 

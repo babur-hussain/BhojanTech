@@ -13,6 +13,7 @@ import { sendOrderConfirmationWA } from '../services/whatsappService';
 import { io } from '../index';
 import { verifyHmacSignature } from '../utils/security';
 import { clearAnalyticsCache } from './analytics.controller';
+import { upsertCustomer, earnPoints } from '../services/loyaltyService';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -113,12 +114,6 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 existingOrder.totalAmountINR += totalAmountINR;
                 await existingOrder.save();
 
-                // Increment totalSpend without incrementing totalVisits since it's the same visit
-                await Customer.findOneAndUpdate(
-                    { restaurantId, phone: customerPhone },
-                    { $inc: { totalSpend: totalAmountINR } }
-                );
-
                 const newlyAddedItems = existingOrder.items.slice(-newOrderItemsCount);
                 await createKOTForOnlineOrder(existingOrder, newlyAddedItems);
                 await clearAnalyticsCache(restaurantId);
@@ -146,11 +141,10 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         await newOrder.save();
         await clearAnalyticsCache(restaurantId);
 
-        // Save/Update Customer Data
+        // Save/Update Customer profile without incrementing spend/visits yet (applied at payment confirmation)
         if (customerPhone) {
             let customer = await Customer.findByPhone(restaurantId, customerPhone);
             if (!customer) {
-                let crypto = require('crypto');
                 let referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
                 while (await Customer.findOne({ referralCode })) {
                     referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -163,14 +157,13 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                     lastVisitDate: new Date(),
                     referralCode,
                     tier: 'BRONZE',
-                    totalVisits: 1,
-                    totalSpend: totalAmountINR
+                    totalVisits: 0,
+                    totalSpend: 0,
+                    avgOrderValue: 0,
                 });
             } else {
                 if (customerName) customer.name = customerName;
                 customer.lastVisitDate = new Date();
-                customer.totalVisits = (customer.totalVisits || 0) + 1;
-                customer.totalSpend = (customer.totalSpend || 0) + totalAmountINR;
                 await customer.save();
             }
         }
@@ -247,6 +240,36 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             order.paymentStatus = 'PAID';
             await order.save();
             await clearAnalyticsCache(order.restaurantId);
+
+            // Credit spend, visit & idempotent loyalty points upon Razorpay payment confirmation
+            if (order.customerPhone && Number(order.totalAmountINR) > 0) {
+                try {
+                    const { customer, isFirstVisit, isBirthdayMonth, settings } = await upsertCustomer(
+                        order.restaurantId.toString(),
+                        order.customerPhone,
+                        order.customerName || 'Guest',
+                        Number(order.totalAmountINR),
+                        order._id.toString(),
+                        (order.items || [])
+                            .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
+                            .map((i: any) => ({
+                                name: i.name,
+                                menuItemId: i.menuItemId.toString(),
+                                quantity: i.quantity,
+                            }))
+                    );
+                    await earnPoints(
+                        customer,
+                        Number(order.totalAmountINR),
+                        order._id.toString(),
+                        settings,
+                        isFirstVisit,
+                        isBirthdayMonth
+                    );
+                } catch (loyaltyErr) {
+                    console.error('[Loyalty] Online payment loyalty update failed:', loyaltyErr);
+                }
+            }
 
             // Create KOT to send to Kitchen
             await createKOTForOnlineOrder(order);

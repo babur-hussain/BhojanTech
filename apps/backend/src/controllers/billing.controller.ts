@@ -23,6 +23,8 @@ import {
   upsertCustomer,
   earnPoints,
   redeemPoints,
+  compensateRedemptionDebit,
+  validateRedemptionRequest,
   getOrInitSettings,
   resolveTier,
   applyTierDiscount,
@@ -196,8 +198,9 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
     const customer = await Customer.findByPhone(restaurantId, phone);
     if (!customer) return res.status(404).json({ found: false });
 
-    // Resolve tier config for discount preview
-    const tierConfig = resolveTier(customer.totalSpend, settings.tiers);
+    // Resolve tier config for discount preview (disabled when isEnabled is false)
+    const isLoyaltyEnabled = settings.isEnabled !== false;
+    const tierConfig = isLoyaltyEnabled ? resolveTier(customer.totalSpend, settings.tiers) : undefined;
     const lastOrder = await Order.findOne({
       restaurantId,
       customerPhone: phone,
@@ -221,10 +224,13 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
         totalSpend: customer.totalSpend,
         notes: customer.notes,
       },
+      isLoyaltyEnabled,
       tierDiscountPercent: tierConfig?.discountPercent || 0,
       tierPerks: tierConfig?.perks || [],
       pointsPerRupeeRedemption: settings.pointsPerRupeeRedemption,
       minimumRedemptionPoints: settings.minimumRedemptionPoints,
+      maxRedemptionPercent: settings.maxRedemptionPercent ?? 100,
+      redemptionValuePerPoint: +(1 / settings.pointsPerRupeeRedemption).toFixed(4),
       lastOrdered: lastOrder?.items.map((i) => i.name).join(', ') || '',
     });
   } catch (err) {
@@ -313,6 +319,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       customerDob,
       sendWhatsApp = true,
       sendToKitchen = false,
+      referralCode,
       redeemPoints: pointsToRedeem,
       applyTierDiscount: shouldApplyTierDiscount = false, // only apply tier discount when explicitly requested
       razorpayOrderId,
@@ -422,29 +429,47 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
 
     // ─ Loyalty settings & customer ─────────────────────────────────────────
     const loyaltySettings = await getOrInitSettings(restaurantId as string);
+    const isLoyaltyEnabled = loyaltySettings.isEnabled !== false;
     let loyaltyCustomer: any = null;
     let tierDiscountINR = 0;
     let loyaltyRedemptionDiscount = 0;
 
     if (customerPhone) {
       loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
-      if (loyaltyCustomer) {
-        if (shouldApplyTierDiscount) {
-          const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
-          tierDiscountINR = applyTierDiscount(subtotal, tierConfig);
-        }
-
-        if (pointsToRedeem && pointsToRedeem >= loyaltySettings.minimumRedemptionPoints) {
-          if (loyaltyCustomer.loyaltyPoints < pointsToRedeem) {
-            return res.status(400).json({ error: 'Insufficient loyalty points balance for redemption' });
-          }
-          loyaltyRedemptionDiscount = +(pointsToRedeem / loyaltySettings.pointsPerRupeeRedemption).toFixed(2);
-        }
+      if (loyaltyCustomer && isLoyaltyEnabled && shouldApplyTierDiscount) {
+        const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
+        tierDiscountINR = applyTierDiscount(subtotal, tierConfig, loyaltySettings);
       }
     }
 
     // Discount (manual staff discount + optional tier/loyalty discounts)
     const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
+    const billAfterOtherDiscountsINR = Math.max(0, +(subtotal - tierDiscountINR - manualDiscountINR).toFixed(2));
+
+    if (pointsToRedeem && pointsToRedeem > 0) {
+      if (!isLoyaltyEnabled) {
+        return res.status(400).json({ error: 'Loyalty program is currently disabled' });
+      }
+      if (!loyaltyCustomer) {
+        return res.status(400).json({ error: 'Customer not found for loyalty redemption' });
+      }
+      const validation = validateRedemptionRequest({
+        pointsToRedeem: Number(pointsToRedeem),
+        customerBalance: loyaltyCustomer.loyaltyPoints,
+        billAfterOtherDiscountsINR,
+        settings: loyaltySettings,
+      });
+      if ('error' in validation) {
+        return res.status(400).json({
+          error: validation.error,
+          ...(validation.maxAllowedPoints !== undefined
+            ? { maxAllowedPoints: validation.maxAllowedPoints }
+            : {}),
+        });
+      }
+      loyaltyRedemptionDiscount = validation.discountINR;
+    }
+
     const flatDiscount = Math.min(subtotal, +(tierDiscountINR + loyaltyRedemptionDiscount + manualDiscountINR).toFixed(2));
 
     const allSubtotal = subtotal;
@@ -463,133 +488,164 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       branchPrefix = branch?.invoicePrefix;
     }
 
+    let redeemedNewBalance: number | undefined;
     const invoice = await runInTransaction(async (session) => {
       const sessionOpt = session ? { session } : {};
+      let standaloneDebited = false;
 
-      // Atomically deduct retail stock (prevents negative stock & rolls back on error)
-      if (retailItems && retailItems.length > 0) {
-        for (const r of retailItems) {
-          const qty = Math.floor(Number(r.quantity));
-          const updated = await RetailItem.findOneAndUpdate(
-            { _id: r._id, restaurantId, stock: { $gte: qty } },
-            { $inc: { stock: -qty } },
-            { new: true, ...sessionOpt }
-          );
-          if (!updated) {
-            throw new AppError('Insufficient retail stock for checkout item', 400, 'INSUFFICIENT_STOCK');
-          }
+      // Debit loyalty redemption inside the transaction (or before writes with compensation on standalone Mongo)
+      if (pointsToRedeem && loyaltyRedemptionDiscount > 0 && loyaltyCustomer) {
+        const redeemRes = await redeemPoints(
+          loyaltyCustomer._id.toString(),
+          restaurantId as string,
+          Number(pointsToRedeem),
+          (order._id as any).toString(),
+          loyaltySettings,
+          { billAfterOtherDiscountsINR, session }
+        );
+        if ('error' in redeemRes) {
+          throw new AppError(redeemRes.error, 400, 'REDEMPTION_FAILED');
         }
+        redeemedNewBalance = redeemRes.newBalance;
+        if (!session) standaloneDebited = true;
       }
 
-      for (const item of order.items) {
-        if ((item as any).isRetailItem && (item as any).retailItemId) {
-          const updated = await RetailItem.findOneAndUpdate(
-            { _id: (item as any).retailItemId, restaurantId, stock: { $gte: item.quantity } },
-            { $inc: { stock: -item.quantity } },
-            { new: true, ...sessionOpt }
-          );
-          if (!updated) {
-            throw new AppError(`Insufficient stock for ${item.name}`, 400, 'INSUFFICIENT_STOCK');
-          }
-        }
-      }
-
-      let createdInvoice: any = null;
-      let attempts = 0;
-      const maxAttempts = 10;
-      let finalError = null;
-
-      while (attempts < maxAttempts && !createdInvoice) {
-        try {
-          attempts++;
-          const sequenceBranchId = branchPrefix ? effectiveBranchId : undefined;
-          const seq = await (InvoiceSequence as any).getNextSequence(
-            new mongoose.Types.ObjectId(restaurantId as string),
-            sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
-          );
-
-          const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
-          const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
-
-          const [doc] = await Invoice.create(
-            [{
-              invoiceNumber,
-              restaurantId,
-              branchId: effectiveBranchId || undefined,
-              orderId: order._id,
-              tableNumber: order.tableNumber || 'DIRECT',
-              waiterName: order.waiterName || req.user!.name || 'Staff',
-              orderType,
-              lineItems: allLineItems,
-              subtotalINR: allSubtotal,
-              gstBreakup,
-              totalGSTINR: totalGST,
-              discount: flatDiscount > 0
-                ? {
-                    type: discount?.type || 'FLAT',
-                    value: discount?.value || flatDiscount,
-                    flatAmount: flatDiscount,
-                    approvedBy: discount?.approvedBy || (tierDiscountINR > 0 ? 'LOYALTY_TIER' : 'SYSTEM'),
-                  }
-                : undefined,
-              roundOff,
-              grandTotalINR: grandTotal,
-              payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
-              paymentMode,
-              amountPaidINR: amountPaidINR ?? grandTotal,
-              changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
-              totalInWords,
-              totalInWordHindi,
-              razorpayOrderId,
-              razorpayPaymentId,
-              customerPhone,
-              customerName,
-              dailySequence: seq,
-            }],
-            session ? { session } : undefined
-          );
-          createdInvoice = doc;
-        } catch (err: any) {
-          if (err.code === 11000) {
-            const dup = await Invoice.findOne({ orderId: order._id }).sort({ createdAt: -1 });
-            if (dup) {
-              createdInvoice = dup;
-              break;
+      try {
+        // Atomically deduct retail stock (prevents negative stock & rolls back on error)
+        if (retailItems && retailItems.length > 0) {
+          for (const r of retailItems) {
+            const qty = Math.floor(Number(r.quantity));
+            const updated = await RetailItem.findOneAndUpdate(
+              { _id: r._id, restaurantId, stock: { $gte: qty } },
+              { $inc: { stock: -qty } },
+              { new: true, ...sessionOpt }
+            );
+            if (!updated) {
+              throw new AppError('Insufficient retail stock for checkout item', 400, 'INSUFFICIENT_STOCK');
             }
-            finalError = err;
-          } else {
-            throw err;
           }
         }
+
+        for (const item of order.items) {
+          if ((item as any).isRetailItem && (item as any).retailItemId) {
+            const updated = await RetailItem.findOneAndUpdate(
+              { _id: (item as any).retailItemId, restaurantId, stock: { $gte: item.quantity } },
+              { $inc: { stock: -item.quantity } },
+              { new: true, ...sessionOpt }
+            );
+            if (!updated) {
+              throw new AppError(`Insufficient stock for ${item.name}`, 400, 'INSUFFICIENT_STOCK');
+            }
+          }
+        }
+
+        let createdInvoice: any = null;
+        let attempts = 0;
+        const maxAttempts = 10;
+        let finalError = null;
+
+        while (attempts < maxAttempts && !createdInvoice) {
+          try {
+            attempts++;
+            const sequenceBranchId = branchPrefix ? effectiveBranchId : undefined;
+            const seq = await (InvoiceSequence as any).getNextSequence(
+              new mongoose.Types.ObjectId(restaurantId as string),
+              sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
+            );
+
+            const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
+            const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
+
+            const [doc] = await Invoice.create(
+              [{
+                invoiceNumber,
+                restaurantId,
+                branchId: effectiveBranchId || undefined,
+                orderId: order._id,
+                tableNumber: order.tableNumber || 'DIRECT',
+                waiterName: order.waiterName || req.user!.name || 'Staff',
+                orderType,
+                lineItems: allLineItems,
+                subtotalINR: allSubtotal,
+                gstBreakup,
+                totalGSTINR: totalGST,
+                discount: flatDiscount > 0
+                  ? {
+                      type: discount?.type || 'FLAT',
+                      value: discount?.value || flatDiscount,
+                      flatAmount: flatDiscount,
+                      approvedBy: discount?.approvedBy || (tierDiscountINR > 0 ? 'LOYALTY_TIER' : 'SYSTEM'),
+                    }
+                  : undefined,
+                roundOff,
+                grandTotalINR: grandTotal,
+                payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
+                paymentMode,
+                amountPaidINR: amountPaidINR ?? grandTotal,
+                changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
+                totalInWords,
+                totalInWordHindi,
+                razorpayOrderId,
+                razorpayPaymentId,
+                customerPhone,
+                customerName,
+                dailySequence: seq,
+              }],
+              session ? { session } : undefined
+            );
+            createdInvoice = doc;
+          } catch (err: any) {
+            if (err.code === 11000) {
+              const dup = await Invoice.findOne({ orderId: order._id }).sort({ createdAt: -1 }).session(session || null);
+              if (dup) {
+                createdInvoice = dup;
+                break;
+              }
+              finalError = err;
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        if (!createdInvoice) {
+          throw finalError || new Error('Failed to generate a unique invoice number after multiple attempts.');
+        }
+
+        // Update order & table status inside the same transaction
+        order.status = 'COMPLETED';
+        order.paymentStatus = 'PAID';
+        if (customerPhone) {
+          order.customerPhone = customerPhone;
+          if (customerName) order.customerName = customerName;
+        }
+        await order.save(sessionOpt);
+
+        await Table.findOneAndUpdate(
+          { currentOrderId: order._id, restaurantId },
+          { status: 'AVAILABLE', currentOrderId: null, seatedAt: null },
+          sessionOpt
+        );
+
+        return createdInvoice;
+      } catch (txErr) {
+        if (standaloneDebited && loyaltyCustomer) {
+          await compensateRedemptionDebit({
+            customerId: loyaltyCustomer._id.toString(),
+            restaurantId: restaurantId as string,
+            points: Number(pointsToRedeem),
+            orderId: (order._id as any).toString(),
+          }).catch((compErr) => console.error('[Loyalty] Compensating credit failed:', compErr));
+        }
+        throw txErr;
       }
-
-      if (!createdInvoice) {
-        throw finalError || new Error('Failed to generate a unique invoice number after multiple attempts.');
-      }
-
-      // Update order & table status inside the same transaction
-      order.status = 'COMPLETED';
-      order.paymentStatus = 'PAID';
-      if (customerPhone) {
-        order.customerPhone = customerPhone;
-        if (customerName) order.customerName = customerName;
-      }
-      await order.save(sessionOpt);
-
-      await Table.findOneAndUpdate(
-        { currentOrderId: order._id, restaurantId },
-        { status: 'AVAILABLE', currentOrderId: null, seatedAt: null },
-        sessionOpt
-      );
-
-      return createdInvoice;
     });
 
-    // ─ Loyalty: upsert customer, earn points ────────────────────────────────
+    // ─ Loyalty: upsert customer, earn points (after commit, non-fatal & idempotent) ─────
     let loyaltyInfo: any = null;
     if (customerPhone && grandTotal > 0) {
       try {
-        const { customer, isFirstVisit, isBirthdayMonth, settings } = await upsertCustomer(
+        const { customer, isFirstVisit, isBirthdayMonth } = await upsertCustomer(
           restaurantId as string,
           customerPhone,
           customerName || order.customerName || 'Guest',
@@ -598,20 +654,9 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
           order.items
             .filter((i) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
             .map((i) => ({ name: i.name, menuItemId: i.menuItemId!.toString(), quantity: i.quantity })),
-          undefined, // referredByCode
+          referralCode,
           customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined)
         );
-
-        // Deduct redeemed points if any
-        if (pointsToRedeem && loyaltyRedemptionDiscount > 0) {
-          await redeemPoints(
-            customer._id.toString(),
-            restaurantId as string,
-            pointsToRedeem,
-            (order._id as any).toString(),
-            loyaltySettings
-          );
-        }
 
         const { pointsEarned, newBalance } = await earnPoints(
           customer,
@@ -628,7 +673,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
           tier: customer.tier,
           pointsEarned,
           pointsRedeemed: pointsToRedeem || 0,
-          newBalance,
+          newBalance: loyaltySettings.isEnabled !== false ? newBalance : (redeemedNewBalance ?? customer.loyaltyPoints),
           tierDiscountINR,
           loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
         };
@@ -806,6 +851,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       customerDob,
       sendWhatsApp = true,
       sendToKitchen = false,
+      referralCode,
       redeemPoints: pointsToRedeem,
       applyTierDiscount: shouldApplyTierDiscount = false, // only apply tier discount when explicitly requested
     } = req.body;
@@ -841,27 +887,49 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
 
       // 3. Validate Loyalty & Discounts BEFORE creating Order/Invoice
       const loyaltySettings = await getOrInitSettings(restaurantId as string);
+      const isLoyaltyEnabled = loyaltySettings.isEnabled !== false;
+      let loyaltyCustomer: any = null;
       let tierDiscountINR = 0;
       let loyaltyRedemptionDiscount = 0;
 
       if (customerPhone) {
-        const loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
-        if (loyaltyCustomer) {
-          if (shouldApplyTierDiscount) {
-            const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
-            tierDiscountINR = applyTierDiscount(subtotal, tierConfig);
-          }
-
-          if (pointsToRedeem && pointsToRedeem >= loyaltySettings.minimumRedemptionPoints) {
-            if (loyaltyCustomer.loyaltyPoints < pointsToRedeem) {
-              return { statusCode: 400, body: { error: 'Insufficient loyalty points balance for redemption' } };
-            }
-            loyaltyRedemptionDiscount = +(pointsToRedeem / loyaltySettings.pointsPerRupeeRedemption).toFixed(2);
-          }
+        loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
+        if (loyaltyCustomer && isLoyaltyEnabled && shouldApplyTierDiscount) {
+          const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
+          tierDiscountINR = applyTierDiscount(subtotal, tierConfig, loyaltySettings);
         }
       }
 
       const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
+      const billAfterOtherDiscountsINR = Math.max(0, +(subtotal - tierDiscountINR - manualDiscountINR).toFixed(2));
+
+      if (pointsToRedeem && pointsToRedeem > 0) {
+        if (!isLoyaltyEnabled) {
+          return { statusCode: 400, body: { error: 'Loyalty program is currently disabled' } };
+        }
+        if (!loyaltyCustomer) {
+          return { statusCode: 400, body: { error: 'Customer not found for loyalty redemption' } };
+        }
+        const validation = validateRedemptionRequest({
+          pointsToRedeem: Number(pointsToRedeem),
+          customerBalance: loyaltyCustomer.loyaltyPoints,
+          billAfterOtherDiscountsINR,
+          settings: loyaltySettings,
+        });
+        if ('error' in validation) {
+          return {
+            statusCode: 400,
+            body: {
+              error: validation.error,
+              ...(validation.maxAllowedPoints !== undefined
+                ? { maxAllowedPoints: validation.maxAllowedPoints }
+                : {}),
+            },
+          };
+        }
+        loyaltyRedemptionDiscount = validation.discountINR;
+      }
+
       const flatDiscount = Math.min(subtotal, +(tierDiscountINR + loyaltyRedemptionDiscount + manualDiscountINR).toFixed(2));
 
       const gstBreakup = computeGSTBreakup(lineItems, flatDiscount);
@@ -877,111 +945,144 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         branchPrefix = branch?.invoicePrefix;
       }
 
-      // 4. Atomically deduct retail stock + create Order & Invoice inside a transaction
+      // 4. Atomically redeem points + deduct retail stock + create Order & Invoice inside a transaction
       const isOnline = orderType === 'ONLINE';
+      const preOrderId = new mongoose.Types.ObjectId();
+      let redeemedNewBalance: number | undefined;
+
       const { order, invoice } = await runInTransaction(async (session) => {
         const sessionOpt = session ? { session } : {};
+        let standaloneDebited = false;
 
-        for (const fi of formattedItems) {
-          if (fi.isRetailItem && fi.retailItemId) {
-            const updated = await RetailItem.findOneAndUpdate(
-              { _id: fi.retailItemId, restaurantId, stock: { $gte: fi.quantity } },
-              { $inc: { stock: -fi.quantity } },
-              { new: true, ...sessionOpt }
-            );
-            if (!updated) {
-              throw new AppError(`Insufficient stock for ${fi.name}`, 400, 'INSUFFICIENT_STOCK');
+        if (pointsToRedeem && loyaltyRedemptionDiscount > 0 && loyaltyCustomer) {
+          const redeemRes = await redeemPoints(
+            loyaltyCustomer._id.toString(),
+            restaurantId as string,
+            Number(pointsToRedeem),
+            preOrderId.toString(),
+            loyaltySettings,
+            { billAfterOtherDiscountsINR, session }
+          );
+          if ('error' in redeemRes) {
+            throw new AppError(redeemRes.error, 400, 'REDEMPTION_FAILED');
+          }
+          redeemedNewBalance = redeemRes.newBalance;
+          if (!session) standaloneDebited = true;
+        }
+
+        try {
+          for (const fi of formattedItems) {
+            if (fi.isRetailItem && fi.retailItemId) {
+              const updated = await RetailItem.findOneAndUpdate(
+                { _id: fi.retailItemId, restaurantId, stock: { $gte: fi.quantity } },
+                { $inc: { stock: -fi.quantity } },
+                { new: true, ...sessionOpt }
+              );
+              if (!updated) {
+                throw new AppError(`Insufficient stock for ${fi.name}`, 400, 'INSUFFICIENT_STOCK');
+              }
             }
           }
-        }
 
-        const [createdOrder] = await Order.create(
-          [{
-            restaurantId,
-            ...(branchId ? { branchId } : {}),
-            isOnlineOrder: isOnline,
-            ...(isOnline ? { deliveryPlatform: 'MANUAL' } : { tableNumber: 'TAKEAWAY' }),
-            waiterId: req.user!.userId,
-            waiterName: req.user!.name || 'Staff',
-            items: formattedItems,
-            totalAmountINR,
-            status: 'COMPLETED',
-            customerName,
-            customerPhone,
-            paymentMode,
-            paymentStatus: 'PAID',
-          }],
-          session ? { session } : undefined
-        );
+          const [createdOrder] = await Order.create(
+            [{
+              _id: preOrderId,
+              restaurantId,
+              ...(branchId ? { branchId } : {}),
+              isOnlineOrder: isOnline,
+              ...(isOnline ? { deliveryPlatform: 'MANUAL' } : { tableNumber: 'TAKEAWAY' }),
+              waiterId: req.user!.userId,
+              waiterName: req.user!.name || 'Staff',
+              items: formattedItems,
+              totalAmountINR,
+              status: 'COMPLETED',
+              customerName,
+              customerPhone,
+              paymentMode,
+              paymentStatus: 'PAID',
+            }],
+            session ? { session } : undefined
+          );
 
-        const sequenceBranchId = branchPrefix ? branchId : undefined;
-        let createdInvoice: any = null;
-        let attempts = 0;
-        let finalError: any = null;
+          const sequenceBranchId = branchPrefix ? branchId : undefined;
+          let createdInvoice: any = null;
+          let attempts = 0;
+          let finalError: any = null;
 
-        while (attempts < 5 && !createdInvoice) {
-          try {
-            attempts++;
-            const seq = await (InvoiceSequence as any).getNextSequence(
-              new mongoose.Types.ObjectId(restaurantId as string),
-              sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
-            );
-            const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
-            const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
+          while (attempts < 5 && !createdInvoice) {
+            try {
+              attempts++;
+              const seq = await (InvoiceSequence as any).getNextSequence(
+                new mongoose.Types.ObjectId(restaurantId as string),
+                sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
+              );
+              const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
+              const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
 
-            const [doc] = await Invoice.create(
-              [{
-                invoiceNumber,
-                restaurantId,
-                branchId: branchId || undefined,
-                orderId: createdOrder._id,
-                tableNumber: isOnline ? 'DIRECT' : 'TAKEAWAY',
-                waiterName: createdOrder.waiterName,
-                orderType,
-                lineItems,
-                subtotalINR: subtotal,
-                gstBreakup,
-                totalGSTINR: totalGST,
-                discount: flatDiscount > 0
-                  ? {
-                      type: discount?.type || 'FLAT',
-                      value: discount?.value || flatDiscount,
-                      flatAmount: flatDiscount,
-                      approvedBy: discount?.approvedBy || (tierDiscountINR > 0 ? 'LOYALTY_TIER' : 'SYSTEM'),
-                    }
-                  : undefined,
-                roundOff,
-                grandTotalINR: grandTotal,
-                payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
-                paymentMode,
-                amountPaidINR: amountPaidINR ?? grandTotal,
-                changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
-                totalInWords,
-                totalInWordHindi,
-                customerPhone,
-                customerName,
-                dailySequence: seq,
-              }],
-              session ? { session } : undefined
-            );
-            createdInvoice = doc;
-          } catch (seqErr: any) {
-            if (seqErr?.code === 11000) {
-              finalError = seqErr;
-            } else {
-              throw seqErr;
+              const [doc] = await Invoice.create(
+                [{
+                  invoiceNumber,
+                  restaurantId,
+                  branchId: branchId || undefined,
+                  orderId: createdOrder._id,
+                  tableNumber: isOnline ? 'DIRECT' : 'TAKEAWAY',
+                  waiterName: createdOrder.waiterName,
+                  orderType,
+                  lineItems,
+                  subtotalINR: subtotal,
+                  gstBreakup,
+                  totalGSTINR: totalGST,
+                  discount: flatDiscount > 0
+                    ? {
+                        type: discount?.type || 'FLAT',
+                        value: discount?.value || flatDiscount,
+                        flatAmount: flatDiscount,
+                        approvedBy: discount?.approvedBy || (tierDiscountINR > 0 ? 'LOYALTY_TIER' : 'SYSTEM'),
+                      }
+                    : undefined,
+                  roundOff,
+                  grandTotalINR: grandTotal,
+                  payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
+                  paymentMode,
+                  amountPaidINR: amountPaidINR ?? grandTotal,
+                  changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
+                  totalInWords,
+                  totalInWordHindi,
+                  customerPhone,
+                  customerName,
+                  dailySequence: seq,
+                }],
+                session ? { session } : undefined
+              );
+              createdInvoice = doc;
+            } catch (seqErr: any) {
+              if (seqErr?.code === 11000) {
+                finalError = seqErr;
+              } else {
+                throw seqErr;
+              }
             }
           }
-        }
 
-        if (!createdInvoice) {
-          throw finalError || new Error('Failed to generate invoice number.');
-        }
+          if (!createdInvoice) {
+            throw finalError || new Error('Failed to generate invoice number.');
+          }
 
-        return { order: createdOrder, invoice: createdInvoice };
+          return { order: createdOrder, invoice: createdInvoice };
+        } catch (txErr) {
+          if (standaloneDebited && loyaltyCustomer) {
+            await compensateRedemptionDebit({
+              customerId: loyaltyCustomer._id.toString(),
+              restaurantId: restaurantId as string,
+              points: Number(pointsToRedeem),
+              orderId: preOrderId.toString(),
+            }).catch((compErr) => console.error('[Loyalty] Compensating credit failed:', compErr));
+          }
+          throw txErr;
+        }
       });
 
-      // 5. Update Loyalty (similar to processPayment)
+      // 5. Update Loyalty (after commit, non-fatal & idempotent)
       let loyaltyInfo: any = null;
       if (customerPhone && grandTotal > 0) {
         try {
@@ -994,19 +1095,9 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
             order.items
               .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
               .map((i) => ({ name: i.name, menuItemId: i.menuItemId!.toString(), quantity: i.quantity })),
-            undefined,
+            referralCode,
             customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined)
           );
-
-          if (pointsToRedeem && loyaltyRedemptionDiscount > 0) {
-            await redeemPoints(
-              customer._id.toString(),
-              restaurantId as string,
-              pointsToRedeem,
-              (order._id as any).toString(),
-              loyaltySettings
-            );
-          }
 
           const { pointsEarned, newBalance } = await earnPoints(
             customer,
@@ -1023,7 +1114,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
             tier: customer.tier,
             pointsEarned,
             pointsRedeemed: pointsToRedeem || 0,
-            newBalance,
+            newBalance: loyaltySettings.isEnabled !== false ? newBalance : (redeemedNewBalance ?? customer.loyaltyPoints),
             tierDiscountINR,
             loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
           };
