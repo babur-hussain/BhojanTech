@@ -119,6 +119,13 @@ export const MyAccount = () => {
 
                 {/* Menu Options */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                    <button onClick={() => navigate('/rewards')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-amber-50 text-amber-600 p-2 rounded-lg"><Award size={20} /></div>
+                            <span className="font-semibold text-gray-800">Rewards & Points History</span>
+                        </div>
+                        <ChevronRight size={18} className="text-gray-400" />
+                    </button>
                     <button onClick={() => navigate('/menu')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
                         <div className="flex items-center gap-3">
                             <div className="bg-orange-50 text-orange-500 p-2 rounded-lg"><Gift size={20} /></div>

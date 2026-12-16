@@ -27,6 +27,7 @@ import {
 } from '../services/loyaltyEngine/holds';
 import { scheduleHoldExpiry } from '../services/loyaltyEngine/events';
 import { LoyaltyHold } from '../models/LoyaltyHold';
+import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -607,13 +608,29 @@ export const payOnlineOrder = async (req: Request, res: Response) => {
 export const getOrderStatus = async (req: Request, res: Response) => {
     try {
         const { orderId } = req.params;
-        const order = await Order.findById(orderId).select('status');
+        const order = await Order.findById(orderId).select('status paymentStatus restaurantId');
         
         if (!order) {
             return res.status(404).json({ error: 'Order not found' });
         }
 
-        return res.json({ status: order.status });
+        let loyaltyPointsEarned = 0;
+        if (order.paymentStatus === 'PAID') {
+            const earnTx = await LoyaltyTransaction.findOne({
+                orderId: order._id,
+                restaurantId: order.restaurantId,
+                type: { $in: ['EARNED', 'BONUS'] },
+            })
+                .select('points')
+                .lean();
+            loyaltyPointsEarned = earnTx?.points || 0;
+        }
+
+        return res.json({
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            loyaltyPointsEarned,
+        });
     } catch (error) {
         console.error('Error fetching order status:', error);
         return res.status(500).json({ error: 'Internal server error' });

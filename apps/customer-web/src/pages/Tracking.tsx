@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSocket } from '../services/socket';
-import { CheckCircle, Clock, ChefHat } from 'lucide-react';
+import { CheckCircle, Clock, ChefHat, Award } from 'lucide-react';
+import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
 
 export const Tracking = () => {
     const { orderId } = useParams();
     const navigate = useNavigate();
     const [status, setStatus] = useState('PENDING'); // PENDING | PREPARING | READY
+    const [pointsEarned, setPointsEarned] = useState(0);
 
     useEffect(() => {
         if (!orderId) {
@@ -22,7 +24,12 @@ export const Tracking = () => {
         // Fetch initial live status
         import('../services/api').then(({ getOrderStatus }) => {
             getOrderStatus(orderId)
-                .then(data => setStatus(data.status))
+                .then(data => {
+                    setStatus(data.status);
+                    if (data.loyaltyPointsEarned > 0) {
+                        setPointsEarned(data.loyaltyPointsEarned);
+                    }
+                })
                 .catch(err => console.error('Failed to fetch order status', err));
         });
 
@@ -74,6 +81,13 @@ export const Tracking = () => {
                 <p className="text-sm text-gray-500 uppercase font-bold tracking-wider mb-1">Order Number</p>
                 <p className="text-2xl font-black font-mono">#{orderId?.slice(-6).toUpperCase()}</p>
             </div>
+
+            {pointsEarned > 0 && (
+                <div className="mt-4 w-full bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-4 flex items-center gap-3 text-left">
+                    <Award size={20} className="text-amber-600 shrink-0" />
+                    <span className="text-sm font-bold">{S.tracking.pointsEarnedBadge(pointsEarned)}</span>
+                </div>
+            )}
 
             <button onClick={() => navigate('/menu')} className="mt-10 font-bold text-brand-600 hover:text-brand-800">
                 Browse Menu again

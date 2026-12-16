@@ -2,8 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { useCartStore } from '../store/cartStore';
 import { useAuthStore } from '../store/authStore';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Gift } from 'lucide-react';
 import { createOrder, loadRazorpay, api, updateProfile } from '../services/api';
+import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
 import { auth } from '../config/firebase';
 import { RecaptchaVerifier, signInWithPhoneNumber, signOut } from 'firebase/auth';
 import type { ConfirmationResult } from 'firebase/auth';
@@ -28,6 +29,48 @@ export const Checkout = () => {
     const total = getTotal();
     const gst = getGST();
     const finalTotal = total + gst;
+
+    // Loyalty quote state (for logged-in online orders)
+    const [usePoints, setUsePoints] = useState(false);
+    const [redeemPoints, setRedeemPoints] = useState(0);
+    const [loyaltyQuote, setLoyaltyQuote] = useState<any>(null);
+    const [quoteError, setQuoteError] = useState('');
+
+    useEffect(() => {
+        if (!isAuthenticated || !restaurantId || items.length === 0) {
+            setLoyaltyQuote(null);
+            return;
+        }
+        const t = setTimeout(async () => {
+            try {
+                setQuoteError('');
+                const requested = usePoints ? redeemPoints : 0;
+                const res = await api.post('/customer/loyalty/quote', {
+                    orderType: tableNumber ? 'DINE_IN' : 'DELIVERY',
+                    lines: items.map((i) => ({
+                        menuItemId: i.menuItemId,
+                        quantity: i.quantity,
+                        lineTotalINR: +(i.price * i.quantity).toFixed(2),
+                    })),
+                    subtotalINR: total,
+                    discountsINR: 0,
+                    taxINR: gst,
+                    grandTotalINR: finalTotal,
+                    redeemPoints: requested,
+                });
+                setLoyaltyQuote(res.data);
+                if (res.data.redemption?.error) {
+                    setQuoteError(res.data.redemption.error);
+                }
+            } catch (err: any) {
+                setQuoteError(err?.response?.data?.error || '');
+            }
+        }, 300);
+        return () => clearTimeout(t);
+    }, [isAuthenticated, restaurantId, items, total, gst, finalTotal, tableNumber, usePoints, redeemPoints]);
+
+    const appliedLoyaltyDiscount = usePoints && !loyaltyQuote?.redemption?.error ? (loyaltyQuote?.redemption?.discountINR || 0) : 0;
+    const netPayableOnline = Math.max(0, +(finalTotal - appliedLoyaltyDiscount).toFixed(2));
 
     // Sync logged-in user to cartStore
     useEffect(() => {
@@ -128,7 +171,8 @@ export const Checkout = () => {
                 })),
                 customerName,
                 customerPhone,
-                paymentMode: payOnline ? 'RAZORPAY' : 'PAY_AT_COUNTER'
+                paymentMode: payOnline ? 'RAZORPAY' : 'PAY_AT_COUNTER',
+                ...(payOnline && usePoints && redeemPoints > 0 ? { redeemPoints } : {}),
             };
 
             const res = await createOrder(payload);
@@ -139,7 +183,7 @@ export const Checkout = () => {
 
                 const options = {
                     key: import.meta.env.VITE_RAZORPAY_KEY_ID || '',
-                    amount: Math.round(finalTotal * 100),
+                    amount: res.amount ?? Math.round(netPayableOnline * 100),
                     currency: 'INR',
                     name: 'Restaurant Name',
                     description: 'Food Order',
@@ -315,9 +359,82 @@ export const Checkout = () => {
                     {gst > 0 && (
                         <div className="flex justify-between text-sm text-gray-600 mb-2"><span>Taxes & GST</span><span>₹{gst.toFixed(2)}</span></div>
                     )}
+                    {appliedLoyaltyDiscount > 0 && (
+                        <div className="flex justify-between text-sm text-green-600 font-semibold mb-2">
+                            <span>Loyalty Points Discount</span>
+                            <span>-₹{appliedLoyaltyDiscount.toFixed(2)}</span>
+                        </div>
+                    )}
                     <div className="border-t border-dashed my-3"></div>
-                    <div className="flex justify-between font-black text-lg text-gray-900"><span>Grand Total</span><span>₹{finalTotal.toFixed(2)}</span></div>
+                    <div className="flex justify-between font-black text-lg text-gray-900"><span>Grand Total</span><span>₹{(tableNumber ? finalTotal : netPayableOnline).toFixed(2)}</span></div>
                 </div>
+
+                {/* Loyalty Redeem Control (Logged-in, Online Payment) */}
+                {isAuthenticated && !tableNumber && loyaltyQuote?.enabled && (
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Gift size={18} className="text-amber-600" />
+                                <span className="font-bold text-gray-900 text-sm">{S.checkout.redeemToggle}</span>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={usePoints}
+                                disabled={(loyaltyQuote.maxRedeemablePoints || 0) <= 0}
+                                onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setUsePoints(checked);
+                                    if (checked && redeemPoints === 0) {
+                                        setRedeemPoints(loyaltyQuote.maxRedeemablePoints || 0);
+                                    } else if (!checked) {
+                                        setRedeemPoints(0);
+                                    }
+                                }}
+                                className="w-5 h-5 accent-brand-600"
+                            />
+                        </div>
+                        <p className="text-xs text-gray-500">
+                            {S.checkout.availableLabel(loyaltyQuote.availableBalance || 0, loyaltyQuote.maxRedeemablePoints || 0)}
+                        </p>
+                        {usePoints && (loyaltyQuote.maxRedeemablePoints || 0) > 0 && (
+                            <div className="space-y-2">
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={loyaltyQuote.maxRedeemablePoints}
+                                    value={Math.min(redeemPoints, loyaltyQuote.maxRedeemablePoints)}
+                                    onChange={(e) => setRedeemPoints(Number(e.target.value))}
+                                    className="w-full accent-brand-600"
+                                />
+                                <div className="flex items-center justify-between gap-2">
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={loyaltyQuote.maxRedeemablePoints}
+                                        value={redeemPoints}
+                                        onChange={(e) =>
+                                            setRedeemPoints(
+                                                Math.max(0, Math.min(loyaltyQuote.maxRedeemablePoints, Number(e.target.value) || 0))
+                                            )
+                                        }
+                                        className="w-28 border rounded-lg px-2.5 py-1.5 text-sm font-bold"
+                                    />
+                                    {appliedLoyaltyDiscount > 0 && (
+                                        <span className="text-xs font-bold text-green-600">
+                                            {S.checkout.discountApplied(redeemPoints, appliedLoyaltyDiscount)}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        {quoteError && <p className="text-xs font-semibold text-red-600">{quoteError}</p>}
+                        {loyaltyQuote.earnPreview?.totalPoints > 0 && (
+                            <p className="text-xs font-semibold text-amber-800 bg-amber-50 px-3 py-2 rounded-xl">
+                                {S.checkout.earnPreview(loyaltyQuote.earnPreview.totalPoints)}
+                            </p>
+                        )}
+                    </div>
+                )}
 
                 {checkoutError && (
                     <div className="bg-red-50 border border-red-100 text-red-600 p-3 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm animate-pulse">
@@ -350,7 +467,7 @@ export const Checkout = () => {
                             onClick={() => handlePlaceOrder(true)}
                             className="w-full bg-blue-600 text-white font-bold py-4 rounded-2xl shadow-lg hover:bg-blue-700 disabled:opacity-50"
                         >
-                            {isProcessing ? 'Processing...' : `Pay ₹${finalTotal.toFixed(2)} Securely`}
+                            {isProcessing ? 'Processing...' : `Pay ₹${netPayableOnline.toFixed(2)} Securely`}
                         </button>
                         <button
                             disabled={isProcessing}
