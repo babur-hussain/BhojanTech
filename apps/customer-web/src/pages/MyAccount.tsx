@@ -2,12 +2,12 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Gift, Crown, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
-import { getProfile } from '../services/api';
+import { getProfileDetails } from '../services/api';
 
 export const MyAccount = () => {
     const navigate = useNavigate();
     const { user, isAuthenticated, logout } = useAuthStore();
-    const [liveProfile, setLiveProfile] = useState<any>(null);
+    const [profilePayload, setProfilePayload] = useState<any>(null);
 
     // Redirect to login if not authenticated
     useEffect(() => {
@@ -23,17 +23,23 @@ export const MyAccount = () => {
 
     useEffect(() => {
         if (isAuthenticated) {
-            getProfile()
-                .then(data => setLiveProfile(data))
+            getProfileDetails()
+                .then(data => setProfilePayload(data))
                 .catch(err => console.error('Failed to load profile', err));
         }
     }, [isAuthenticated]);
+
+    const liveProfile = profilePayload?.customer;
+    const isLoyaltyEnabled = profilePayload?.isLoyaltyEnabled !== false;
+    const redemptionValuePerPoint = Number(profilePayload?.redemptionValuePerPoint ?? 0);
+    const tierProgress = profilePayload?.tierProgress;
+    const referralBonusPoints = Number(profilePayload?.referralBonusPoints ?? 0);
 
     // Display profile data from auth store (with fallback)
     const profile = {
         name: liveProfile?.name || user?.displayName || 'Guest',
         phone: liveProfile?.phone || user?.phoneNumber || '',
-        tier: liveProfile?.tier || 'BRONZE',
+        tier: tierProgress?.currentTier || liveProfile?.tier || 'BRONZE',
         points: liveProfile?.loyaltyPoints || 0,
         visits: liveProfile?.totalVisits || 0,
         referralCode: liveProfile?.referralCode || '',
@@ -73,25 +79,43 @@ export const MyAccount = () => {
                                 <span className="text-sm text-gray-400 font-medium">pts</span>
                             </div>
                         </div>
-                        <div className="text-right">
-                            <p className="text-xs text-gray-400 mb-1">Value</p>
-                            <p className="font-bold text-lg">₹{(profile.points * 0.5).toFixed(0)}</p>
-                        </div>
+                        {isLoyaltyEnabled && redemptionValuePerPoint > 0 && (
+                            <div className="text-right">
+                                <p className="text-xs text-gray-400 mb-1">Value</p>
+                                <p className="font-bold text-lg">₹{(profile.points * redemptionValuePerPoint).toFixed(0)}</p>
+                            </div>
+                        )}
                     </div>
+                    {tierProgress && (
+                        <p className="text-[11px] text-gray-400 mt-3 border-t border-gray-700 pt-2">
+                            {tierProgress.nextTier
+                                ? `Spend ₹${Number(tierProgress.spendNeeded).toLocaleString()} more to unlock ${tierProgress.nextTier}`
+                                : 'Top membership tier unlocked'}
+                        </p>
+                    )}
                 </div>
             </div>
 
             <div className="px-5 pt-24 pb-8 space-y-4">
                 {/* Referral Section */}
-                <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">
-                    <div>
-                        <h3 className="font-bold text-gray-900 text-sm">Refer & Earn <span className="bg-green-100 text-green-700 text-[10px] px-1.5 py-0.5 rounded ml-1">50 Pts</span></h3>
-                        <p className="text-gray-500 text-xs mt-0.5">Share your code: <b className="text-gray-800">{profile.referralCode}</b></p>
+                {isLoyaltyEnabled && (
+                    <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 className="font-bold text-gray-900 text-sm">
+                                Refer &amp; Earn{' '}
+                                {referralBonusPoints > 0 && (
+                                    <span className="bg-green-100 text-green-700 text-[10px] px-1.5 py-0.5 rounded ml-1">
+                                        {referralBonusPoints} Pts
+                                    </span>
+                                )}
+                            </h3>
+                            <p className="text-gray-500 text-xs mt-0.5">Share your code: <b className="text-gray-800">{profile.referralCode}</b></p>
+                        </div>
+                        <button className="bg-saffron-500 bg-opacity-10 text-saffron-500 p-2.5 rounded-xl hover:bg-opacity-20">
+                            <Share2 size={18} />
+                        </button>
                     </div>
-                    <button className="bg-saffron-500 bg-opacity-10 text-saffron-500 p-2.5 rounded-xl hover:bg-opacity-20">
-                        <Share2 size={18} />
-                    </button>
-                </div>
+                )}
 
                 {/* Menu Options */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">

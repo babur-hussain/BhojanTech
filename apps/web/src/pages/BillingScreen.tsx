@@ -66,6 +66,7 @@ export default function BillingScreen() {
   const [customer, setCustomer] = useState<any>(null);
   const [customerLoading, setCustLoading] = useState(false);
   const [redeemPoints, setRedeemPoints] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [pointValue, setPointValue] = useState(0);
   const [tierDiscountPct, setTierDiscountPct] = useState(0);
 
@@ -508,6 +509,7 @@ export default function BillingScreen() {
         }
       }
       if (redeemPoints && +redeemPoints > 0) body.redeemPoints = +redeemPoints;
+      if (!customer && referralCode.trim()) body.referralCode = referralCode.trim().toUpperCase();
       if (sendWhatsApp && customerPhone) body.whatsappNumber = customerPhone;
 
       const res = await api.post('/billing/pay', body);
@@ -734,11 +736,24 @@ export default function BillingScreen() {
                 </div>
               )}
 
-              {/* No CRM Match hint — hide if customer name is already filled (selected from suggestions) */}
-              {!customer && !customerName && customerPhone.length === 10 && !customerLoading && preview?.order?.status !== 'BILLED' && (
-                <div className="flex items-center gap-2 text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
-                  <span className="w-2 h-2 rounded-full bg-gray-300 shrink-0"></span>
-                  No existing customer found — will be created on payment
+              {/* No CRM Match hint — show optional Referral Code input for brand-new customers */}
+              {!customer && customerPhone.length === 10 && !customerLoading && preview?.order?.status !== 'BILLED' && (
+                <div className="bg-gray-50 rounded-lg px-3 py-2.5 space-y-2 border border-gray-100">
+                  <div className="flex items-center gap-2 text-xs text-gray-500">
+                    <span className="w-2 h-2 rounded-full bg-gray-300 shrink-0"></span>
+                    New customer — profile will be created on payment
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-semibold text-gray-600 shrink-0">Referral Code (Optional)</label>
+                    <input
+                      type="text"
+                      maxLength={24}
+                      placeholder="e.g. AB12CD34"
+                      value={referralCode}
+                      onChange={e => setReferralCode(e.target.value.toUpperCase())}
+                      className="flex-1 px-2.5 py-1.5 border border-gray-200 rounded-md text-xs font-mono uppercase bg-white focus:ring-2 focus:ring-maroon focus:border-transparent"
+                    />
+                  </div>
                 </div>
               )}
             </div>

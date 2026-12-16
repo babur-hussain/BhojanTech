@@ -15,6 +15,7 @@ import { OTPInput } from '../components/OTPInput';
 
 export const Login = () => {
   const [phone, setPhone] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'PHONE' | 'OTP'>('PHONE');
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
@@ -135,7 +136,11 @@ export const Login = () => {
       const firebaseToken = await firebaseUser.getIdToken();
 
       // Exchange Firebase token for backend JWT
-      const { data } = await api.post('/auth/customer-login', { firebaseToken, restaurantId: useCartStore.getState().restaurantId });
+      const { data } = await api.post('/auth/customer-login', {
+        firebaseToken,
+        restaurantId: useCartStore.getState().restaurantId,
+        ...(referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
+      });
 
       setUser({
         uid: firebaseUser.uid,
@@ -246,6 +251,21 @@ export const Login = () => {
                       className="flex-1 border border-gray-200 rounded-xl px-4 py-3 font-semibold text-gray-900 text-base focus:ring-2 focus:ring-orange-400 focus:border-orange-400 focus:outline-none transition-all"
                     />
                   </div>
+                </div>
+
+                {/* Optional Referral Code */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+                    Referral Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={referralCode}
+                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                    placeholder="Have a friend's code? e.g. AB12CD34"
+                    className="w-full border border-gray-200 rounded-xl px-4 py-2.5 font-mono uppercase text-gray-900 text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 focus:outline-none transition-all"
+                  />
                 </div>
 
                 {/* Error */}

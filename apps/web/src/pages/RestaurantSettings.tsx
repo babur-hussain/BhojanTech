@@ -41,21 +41,27 @@ const INITIAL: RestaurantForm = {
 };
 
 interface LoyaltyForm {
+  isEnabled: boolean;
   pointsPerRupee: number;
   pointsPerRupeeRedemption: number;
   minimumRedemptionPoints: number;
+  maxRedemptionPercent: number;
   firstVisitBonusPoints: number;
   referralBonusPoints: number;
+  refereeBonusPoints: number;
   birthdayMultiplier: number;
   expiryMonths: number;
 }
 
 const INITIAL_LOYALTY: LoyaltyForm = {
+  isEnabled: true,
   pointsPerRupee: 0.1,
   pointsPerRupeeRedemption: 10,
   minimumRedemptionPoints: 500,
+  maxRedemptionPercent: 100,
   firstVisitBonusPoints: 500,
   referralBonusPoints: 200,
+  refereeBonusPoints: 0,
   birthdayMultiplier: 3,
   expiryMonths: 12
 };
@@ -124,11 +130,14 @@ export default function RestaurantSettings() {
         const lData = resLoyalty.data?.settings;
         if (lData) {
           setLoyaltyForm({
+            isEnabled: lData.isEnabled ?? true,
             pointsPerRupee: lData.pointsPerRupee ?? 0.1,
             pointsPerRupeeRedemption: lData.pointsPerRupeeRedemption ?? 10,
             minimumRedemptionPoints: lData.minimumRedemptionPoints ?? 500,
+            maxRedemptionPercent: lData.maxRedemptionPercent ?? 100,
             firstVisitBonusPoints: lData.firstVisitBonusPoints ?? 500,
             referralBonusPoints: lData.referralBonusPoints ?? 200,
+            refereeBonusPoints: lData.refereeBonusPoints ?? 0,
             birthdayMultiplier: lData.birthdayMultiplier ?? 3,
             expiryMonths: lData.expiryMonths ?? 12
           });
@@ -741,6 +750,23 @@ export default function RestaurantSettings() {
           {/* Loyalty & CRM Tab */}
           <div className={activeTab === 'loyalty' ? 'block' : 'hidden'}>
             <div className="space-y-6">
+              {/* Program Toggle */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-bold text-gray-800 text-base">Enable Loyalty Program</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">When disabled, customers do not earn points, redeem points, or receive tier discounts.</p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={loyaltyForm.isEnabled}
+                    onChange={e => setLoyaltyForm(f => ({ ...f, isEnabled: e.target.checked }))}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:bg-maroon after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+                </label>
+              </div>
+
               {/* Earning Rules */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="px-6 py-4 border-b bg-gray-50">
@@ -795,10 +821,20 @@ export default function RestaurantSettings() {
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">Points Expiry (Months)</label>
                     <input
-                      type="number" step="1" value={loyaltyForm.expiryMonths}
+                      type="number" step="1" min="0" value={loyaltyForm.expiryMonths}
                       onChange={e => setLoyaltyForm(f => ({ ...f, expiryMonths: +e.target.value }))}
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
                     />
+                    <p className="text-xs text-gray-400 mt-2">Set to 0 to never expire points.</p>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Max Redemption (% of Bill)</label>
+                    <input
+                      type="number" step="1" min="0" max="100" value={loyaltyForm.maxRedemptionPercent}
+                      onChange={e => setLoyaltyForm(f => ({ ...f, maxRedemptionPercent: +e.target.value }))}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
+                    />
+                    <p className="text-xs text-gray-400 mt-2">Maximum % of the bill (after other discounts) payable with points.</p>
                   </div>
                 </div>
               </div>
@@ -809,22 +845,31 @@ export default function RestaurantSettings() {
                   <h2 className="font-bold text-gray-800 text-lg">Bonus Features</h2>
                   <p className="text-xs text-gray-500">Reward customers for special events.</p>
                 </div>
-                <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">First Visit Bonus Points</label>
                     <input
-                      type="number" step="1" value={loyaltyForm.firstVisitBonusPoints}
+                      type="number" step="1" min="0" value={loyaltyForm.firstVisitBonusPoints}
                       onChange={e => setLoyaltyForm(f => ({ ...f, firstVisitBonusPoints: +e.target.value }))}
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Referral Bonus Points</label>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Referrer Bonus Points</label>
                     <input
-                      type="number" step="1" value={loyaltyForm.referralBonusPoints}
+                      type="number" step="1" min="0" value={loyaltyForm.referralBonusPoints}
                       onChange={e => setLoyaltyForm(f => ({ ...f, referralBonusPoints: +e.target.value }))}
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Referee Bonus Points</label>
+                    <input
+                      type="number" step="1" min="0" value={loyaltyForm.refereeBonusPoints}
+                      onChange={e => setLoyaltyForm(f => ({ ...f, refereeBonusPoints: +e.target.value }))}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
+                    />
+                    <p className="text-xs text-gray-400 mt-2">Awarded to new customer signing up with a code.</p>
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">Birthday Multiplier</label>

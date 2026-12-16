@@ -77,6 +77,11 @@ export const getProfile = async () => {
     return res.data.customer;
 };
 
+export const getProfileDetails = async () => {
+    const res = await api.get('/customerAuth/me');
+    return res.data;
+};
+
 export const updateProfile = async (data: { name: string; dob?: string }) => {
     const res = await api.put('/customerAuth/me', data);
     return res.data.customer;
