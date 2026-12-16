@@ -1,15 +1,48 @@
 import { Response } from 'express';
 import { KOT } from '../models/KOT';
+import { Order } from '../models/Order';
 import { MenuItem } from '../models/MenuItem';
 import { io } from '../index';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery } from '../utils/queryHelpers';
+import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
 
 export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
   try {
+    if (req.user?.restaurantId) {
+      await sweepRestaurantOpenOrders(req.user.restaurantId).catch((err) => {
+        console.warn('[getActiveKOTs] Auto-close sweep skipped:', (err as Error)?.message || err);
+      });
+    }
+
     const query = getBaseQuery(req);
     query.status = { $in: ['PENDING', 'PREPARING', 'READY'] };
-    const kots = await KOT.find(query).sort('createdAt').lean();
+    let kots = await KOT.find(query).sort('createdAt').lean();
+
+    // Filter out any orphaned KOTs whose parent order was cancelled
+    const orderIds = Array.from(new Set(kots.map((k: any) => k.orderId?.toString()).filter(Boolean)));
+    if (orderIds.length > 0) {
+      const cancelledOrders = await Order.find({
+        _id: { $in: orderIds },
+        restaurantId: req.user!.restaurantId,
+        status: 'CANCELLED',
+      })
+        .select('_id')
+        .lean();
+      if (cancelledOrders.length > 0) {
+        const cancelledSet = new Set(cancelledOrders.map((o: any) => o._id.toString()));
+        const staleKotIds = kots
+          .filter((k: any) => cancelledSet.has(k.orderId?.toString()))
+          .map((k: any) => k._id);
+        if (staleKotIds.length > 0) {
+          await KOT.updateMany(
+            { _id: { $in: staleKotIds } },
+            { $set: { status: 'COMPLETED', 'items.$[].status': 'COMPLETED' } }
+          );
+          kots = kots.filter((k: any) => !cancelledSet.has(k.orderId?.toString()));
+        }
+      }
+    }
 
     // Attach MenuItem.preparationTime for accurate per-item SLA timers on KDS
     const menuItemIds = kots.flatMap((k: any) =>

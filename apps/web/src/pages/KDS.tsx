@@ -29,6 +29,17 @@ import { toast } from '../utils/feedback';
 const STATIONS = ['ALL', 'Tandoor', 'Curry', 'Drinks', 'Dessert', 'General'];
 const DEFAULT_ITEM_SLA_MINS = 15;
 
+function formatDuration(totalMins: number): string {
+  const m = Math.max(0, Math.floor(totalMins));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  if (h < 24) return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  const remH = h % 24;
+  return remH > 0 ? `${d}d ${remH}h` : `${d}d`;
+}
+
 function getTicketSlaInfo(createdAt: Date, items: any[], now: Date) {
   const mins = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60000));
   const prepTargets = (items || [])
@@ -37,13 +48,13 @@ function getTicketSlaInfo(createdAt: Date, items: any[], now: Date) {
   const targetSla = prepTargets.length > 0 ? Math.max(...prepTargets) : 20;
 
   if (mins < Math.round(targetSla * 0.6)) {
-    return { label: `${mins}m / ${targetSla}m`, classes: 'bg-green-700 text-green-100', overdue: false };
+    return { label: `${formatDuration(mins)} / ${targetSla}m`, classes: 'bg-green-700 text-green-100', overdue: false };
   }
   if (mins <= targetSla) {
-    return { label: `${mins}m / ${targetSla}m`, classes: 'bg-yellow-600 text-yellow-100', overdue: false };
+    return { label: `${formatDuration(mins)} / ${targetSla}m`, classes: 'bg-yellow-600 text-yellow-100', overdue: false };
   }
   return {
-    label: `+${mins - targetSla}m LATE (${mins}m)`,
+    label: `+${formatDuration(mins - targetSla)} LATE`,
     classes: 'bg-red-700 text-red-100 animate-pulse',
     overdue: true,
   };
@@ -54,7 +65,7 @@ function getItemSlaTag(createdAt: Date, prepMins: number | undefined, now: Date)
   const elapsed = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60000));
   const ratio = elapsed / sla;
   if (ratio >= 1) {
-    return { text: `SLA ${sla}m (+${elapsed - sla}m)`, cls: 'text-red-400 font-bold' };
+    return { text: `SLA ${sla}m (+${formatDuration(elapsed - sla)})`, cls: 'text-red-400 font-bold' };
   }
   if (ratio >= 0.7) {
     return { text: `SLA ${sla}m (${sla - elapsed}m left)`, cls: 'text-yellow-400 font-semibold' };
@@ -171,17 +182,26 @@ export default function KDS() {
       }
     });
 
-    const unsub2 = subscribe('kot_update', ({ type, kot }: { type: string; kot: any }) => {
-      const currentBranchId = useBranchStore.getState().selectedBranchId;
-      const kotBranchId = kot.branchId?.toString();
-      if (currentBranchId && currentBranchId !== 'all' && kotBranchId !== currentBranchId) return;
+    const unsub2 = subscribe('kot_update', (payload: any) => {
+      const { type, kot, kotId, branchId } = payload || {};
+      if (type === 'KOT_REFRESH') {
+        fetchActiveKots();
+        return;
+      }
 
-      const id = kot._id || kot.id;
-      const parsed = { ...kot, createdAt: new Date(kot.createdAt) };
+      const currentBranchId = useBranchStore.getState().selectedBranchId;
+      const kotBranchId = (kot?.branchId || branchId)?.toString();
+      if (currentBranchId && currentBranchId !== 'all' && kotBranchId && kotBranchId !== currentBranchId) {
+        return;
+      }
+
+      const id = kot?._id || kot?.id || kotId;
+      if (!id) return;
 
       if (type === 'KOT_COMPLETED') {
         setKots((prev) => prev.filter((k) => (k._id || k.id) !== id));
-      } else {
+      } else if (kot) {
+        const parsed = { ...kot, createdAt: new Date(kot.createdAt) };
         setKots((prev) => {
           const exists = prev.some((k) => (k._id || k.id) === id);
           if (!exists) return [parsed, ...prev];
@@ -190,11 +210,18 @@ export default function KDS() {
       }
     });
 
+    const unsub3 = subscribe('order_update', (payload: any) => {
+      if (payload?.autoClosed || payload?.type === 'ORDER_CANCELLED') {
+        fetchActiveKots();
+      }
+    });
+
     return () => {
       unsub1();
       unsub2();
+      unsub3();
     };
-  }, [subscribe, kitchenPrinter, qzConnected]);
+  }, [subscribe, kitchenPrinter, qzConnected, fetchActiveKots]);
 
   const handleItemTap = useCallback(
     async (kotId: string, itemId: string, current: string) => {
@@ -577,31 +604,43 @@ export default function KDS() {
                       }`}
                     >
                       {/* Card Header */}
-                      <div className="bg-black/60 px-4 py-3 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`text-black font-black text-2xl md:text-3xl leading-none px-3.5 py-2 rounded-lg min-w-[58px] text-center ${
-                              kot.isOnlineOrder
-                                ? kot.deliveryPlatform === 'ZOMATO'
-                                  ? 'bg-red-500'
-                                  : kot.deliveryPlatform === 'SWIGGY'
-                                    ? 'bg-orange-500'
-                                    : kot.deliveryPlatform === 'ONDC'
-                                      ? 'bg-blue-500'
-                                      : 'bg-purple-300'
-                                : 'bg-white'
-                            }`}
-                          >
-                            {kot.isOnlineOrder ? 'WEB' : kot.tableNumber}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-gray-200 text-sm font-semibold flex items-center gap-2 truncate">
-                              {kot.isOnlineOrder
-                                ? kot.customerName || 'Online Order'
-                                : kot.waiterName}
+                      <div className="bg-black/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          {(() => {
+                            const badgeLabel = kot.isOnlineOrder ? 'WEB' : String(kot.tableNumber || 'POS');
+                            const isLongLabel = badgeLabel.length > 4;
+                            return (
+                              <div
+                                className={`text-black font-black leading-none rounded-lg text-center whitespace-nowrap shrink-0 ${
+                                  isLongLabel
+                                    ? 'text-xs tracking-wider px-2.5 py-2'
+                                    : 'text-xl md:text-2xl px-3 py-1.5 min-w-[46px]'
+                                } ${
+                                  kot.isOnlineOrder
+                                    ? kot.deliveryPlatform === 'ZOMATO'
+                                      ? 'bg-red-500'
+                                      : kot.deliveryPlatform === 'SWIGGY'
+                                        ? 'bg-orange-500'
+                                        : kot.deliveryPlatform === 'ONDC'
+                                          ? 'bg-blue-500'
+                                          : 'bg-purple-300'
+                                    : 'bg-white'
+                                }`}
+                              >
+                                {badgeLabel}
+                              </div>
+                            );
+                          })()}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-gray-200 text-sm font-semibold flex items-center gap-1.5 truncate">
+                              <span className="truncate">
+                                {kot.isOnlineOrder
+                                  ? kot.customerName || 'Online Order'
+                                  : kot.waiterName || 'Staff'}
+                              </span>
                               {kot.isOnlineOrder && (
                                 <span
-                                  className={`text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-widest ${
+                                  className={`shrink-0 text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-widest ${
                                     kot.deliveryPlatform === 'ZOMATO'
                                       ? 'bg-red-700'
                                       : kot.deliveryPlatform === 'SWIGGY'
@@ -616,11 +655,11 @@ export default function KDS() {
                               )}
                             </p>
                             <div className="flex items-center gap-2 mt-0.5">
-                              <p className="text-gray-500 text-xs font-mono">
+                              <p className="text-gray-500 text-xs font-mono shrink-0">
                                 #{kotId.slice(-6)}
                               </p>
                               {hotkeyNum && (
-                                <span className="text-[10px] font-mono font-bold bg-gray-800 text-amber-300 px-1.5 py-0.5 rounded border border-gray-700">
+                                <span className="text-[10px] font-mono font-bold bg-gray-800 text-amber-300 px-1.5 py-0.5 rounded border border-gray-700 whitespace-nowrap shrink-0">
                                   KEY [{hotkeyNum}]
                                 </span>
                               )}
@@ -629,7 +668,7 @@ export default function KDS() {
                         </div>
 
                         <div
-                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-bold shrink-0 ${timeInfo.classes}`}
+                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 ${timeInfo.classes}`}
                         >
                           <Clock size={12} />
                           {timeInfo.label}

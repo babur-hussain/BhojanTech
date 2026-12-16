@@ -88,24 +88,30 @@ export async function sweepRestaurantOpenOrders(
     .select('_id branchId tableId tableNumber')
     .lean();
 
-  if (staleOrders.length === 0) return 0;
-
   const orderIds = staleOrders.map((o) => o._id);
 
-  await Order.updateMany(
-    { _id: { $in: orderIds }, status: { $in: ['OPEN', 'BILLED', 'PAID'] } },
-    { $set: { status: 'COMPLETED' } }
-  );
+  if (staleOrders.length > 0) {
+    await Order.updateMany(
+      { _id: { $in: orderIds }, status: { $in: ['OPEN', 'BILLED', 'PAID'] } },
+      { $set: { status: 'COMPLETED' } }
+    );
 
-  await Table.updateMany(
-    { restaurantId: ridStr, currentOrderId: { $in: orderIds } },
-    { $set: { status: 'AVAILABLE', currentOrderId: null, seatedAt: null } }
-  );
+    await Table.updateMany(
+      { restaurantId: ridStr, currentOrderId: { $in: orderIds } },
+      { $set: { status: 'AVAILABLE', currentOrderId: null, seatedAt: null } }
+    );
+  }
+
+  // Also sweep active KOTs tied to closed orders OR any orphaned/historical KOTs older than closeCutoff
+  const kotOrFilter: Record<string, any>[] = [{ createdAt: { $lte: closeCutoff } }];
+  if (orderIds.length > 0) {
+    kotOrFilter.push({ orderId: { $in: orderIds } });
+  }
 
   const openKots = await KOT.find({
     restaurantId: ridStr,
-    orderId: { $in: orderIds },
     status: { $in: ['PENDING', 'PREPARING', 'READY'] },
+    $or: kotOrFilter,
   })
     .select('_id branchId orderId')
     .lean();
@@ -117,8 +123,12 @@ export async function sweepRestaurantOpenOrders(
     );
   }
 
+  if (staleOrders.length === 0 && openKots.length === 0) return 0;
+
   // Emit real-time updates to connected dashboards, KDS, and tables
   const freedTableRooms = new Set<string>();
+  const affectedKotRooms = new Set<string>();
+
   for (const ord of staleOrders) {
     const room = getRoom(ridStr, ord.branchId);
     io.to(room).emit('order_update', {
@@ -134,14 +144,31 @@ export async function sweepRestaurantOpenOrders(
   for (const room of Array.from(freedTableRooms)) {
     io.to(room).emit('table_update', { type: 'TABLE_FREED' });
   }
-  for (const kot of openKots) {
-    const room = getRoom(ridStr, kot.branchId);
-    io.to(room).emit('kot_update', { type: 'KOT_COMPLETED', kotId: kot._id });
+
+  if (openKots.length <= 25) {
+    for (const kot of openKots) {
+      const room = getRoom(ridStr, kot.branchId);
+      io.to(room).emit('kot_update', {
+        type: 'KOT_COMPLETED',
+        kotId: kot._id,
+        branchId: kot.branchId,
+        kot: { _id: kot._id, branchId: kot.branchId, status: 'COMPLETED' },
+      });
+    }
+  } else {
+    for (const kot of openKots) {
+      affectedKotRooms.add(getRoom(ridStr, kot.branchId));
+    }
+    for (const room of Array.from(affectedKotRooms)) {
+      io.to(room).emit('kot_update', { type: 'KOT_REFRESH' });
+    }
   }
 
-  await clearAnalyticsCache(ridStr);
+  if (staleOrders.length > 0) {
+    await clearAnalyticsCache(ridStr);
+  }
 
-  return staleOrders.length;
+  return staleOrders.length + openKots.length;
 }
 
 /**
