@@ -269,6 +269,7 @@ app.use('/api/restaurant', restaurantRoutes);
 // Public routes
 app.use('/api/v1/public', publicRoutes);
 import { initCronJobs } from './utils/cronJobs';
+import { startLoyaltyEventWorker } from './services/loyaltyEngine/events';
 import './services/menuSync.service'; // Start Bull Queue Worker for single item
 import './workers/menuSync.worker'; // Start Bull Queue Worker for full menu sync
 // Routes
@@ -302,6 +303,7 @@ app.use('/api/whatsapp', whatsappWebhookRoutes);
 
 // Initialize scheduled tasks
 initCronJobs();
+startLoyaltyEventWorker();
 import healthRoutes from './routes/health.routes';
 
 // ... other imports and setup ...

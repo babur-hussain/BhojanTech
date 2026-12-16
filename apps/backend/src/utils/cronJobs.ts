@@ -65,15 +65,15 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Run daily at 02:00 AM IST for interim loyalty points expiry
+  // Run daily at 02:00 AM IST for lot-based loyalty points expiry
   cron.schedule(
     '0 2 * * *',
     async () => {
       await withRedisLock('expire_old_points', 3600, async () => {
         try {
-          const { expiredCustomers } = await expireOldPoints();
-          if (expiredCustomers > 0) {
-            console.log(`[Cron] Expired points for ${expiredCustomers} inactive customer(s)`);
+          const { expiredLots, expiredPoints } = await expireOldPoints();
+          if (expiredLots > 0) {
+            console.log(`[Cron] Expired ${expiredLots} loyalty lot(s) (${expiredPoints} pts)`);
           }
         } catch (err) {
           console.error('[Cron] Error expiring loyalty points:', err);
