@@ -276,6 +276,7 @@ export async function consumeLotsFIFO(params: {
     description?: string;
     actorUserId?: string | mongoose.Types.ObjectId;
     reason?: string;
+    allowHeldBalance?: boolean;
     session?: ClientSession | null;
     now?: Date;
 }): Promise<
@@ -294,6 +295,7 @@ export async function consumeLotsFIFO(params: {
         description,
         actorUserId,
         reason,
+        allowHeldBalance = false,
         session = null,
         now = new Date(),
     } = params;
@@ -313,15 +315,32 @@ export async function consumeLotsFIFO(params: {
 
     await ensureLotsForCustomer(customerId, restaurantId, expiryMonths, session, now);
 
+    const balanceGuard = allowHeldBalance
+        ? { loyaltyPoints: { $gte: pointsToRedeem } }
+        : {
+              $expr: {
+                  $gte: [
+                      { $subtract: ['$loyaltyPoints', { $ifNull: ['$heldPoints', 0] }] },
+                      pointsToRedeem,
+                  ],
+              },
+          };
+
     const updated = await Customer.findOneAndUpdate(
-        { _id: customerId, restaurantId, loyaltyPoints: { $gte: pointsToRedeem } },
+        { _id: customerId, restaurantId, ...balanceGuard },
         { $inc: { loyaltyPoints: -pointsToRedeem } },
         { new: true, ...(session ? { session } : {}) }
     );
 
     if (!updated) {
         const exists = await Customer.exists({ _id: customerId, restaurantId }).session(session);
-        return { error: exists ? 'Insufficient points' : 'Customer not found' };
+        return {
+            error: exists
+                ? allowHeldBalance
+                    ? 'Insufficient points'
+                    : 'Insufficient available loyalty points'
+                : 'Customer not found',
+        };
     }
 
     const activeLots = await LoyaltyLot.find({

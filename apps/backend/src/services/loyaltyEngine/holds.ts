@@ -205,6 +205,7 @@ export async function captureHoldForOrder(params: {
         expiryMonths,
         orderId,
         idempotencyKey: redeemKey,
+        allowHeldBalance: true,
         session,
         now,
     });
@@ -227,6 +228,7 @@ export async function captureHoldForOrder(params: {
                 expiryMonths,
                 orderId,
                 idempotencyKey: redeemKey,
+                allowHeldBalance: true,
                 session,
                 now,
             });

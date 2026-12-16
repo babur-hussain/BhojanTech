@@ -233,13 +233,14 @@ export async function redeemPoints(
     } = {}
 ): Promise<{ discountINR: number; newBalance: number; alreadyApplied?: boolean } | { error: string; maxAllowedPoints?: number }> {
     const cust = await Customer.findOne({ _id: customerId, restaurantId })
-        .select('loyaltyPoints')
+        .select('loyaltyPoints heldPoints')
         .session(options.session || null);
     if (!cust) return { error: 'Customer not found' };
 
+    const availableBalance = Math.max(0, (cust.loyaltyPoints || 0) - (cust.heldPoints || 0));
     const validation = validateRedemptionRequest({
         pointsToRedeem,
-        customerBalance: cust.loyaltyPoints,
+        customerBalance: availableBalance,
         billAfterOtherDiscountsINR: options.billAfterOtherDiscountsINR,
         settings,
     });

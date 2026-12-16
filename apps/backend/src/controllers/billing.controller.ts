@@ -514,9 +514,10 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       if (!loyaltyCustomer) {
         return res.status(400).json({ error: 'Customer not found for loyalty redemption' });
       }
+      const availableBalance = Math.max(0, (loyaltyCustomer.loyaltyPoints || 0) - (loyaltyCustomer.heldPoints || 0));
       const validation = validateRedemptionRequest({
         pointsToRedeem: Number(pointsToRedeem),
-        customerBalance: loyaltyCustomer.loyaltyPoints,
+        customerBalance: availableBalance,
         billAfterOtherDiscountsINR,
         settings: loyaltySettings,
       });
@@ -995,9 +996,10 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         if (!loyaltyCustomer) {
           return { statusCode: 400, body: { error: 'Customer not found for loyalty redemption' } };
         }
+        const availableBalance = Math.max(0, (loyaltyCustomer.loyaltyPoints || 0) - (loyaltyCustomer.heldPoints || 0));
         const validation = validateRedemptionRequest({
           pointsToRedeem: Number(pointsToRedeem),
-          customerBalance: loyaltyCustomer.loyaltyPoints,
+          customerBalance: availableBalance,
           billAfterOtherDiscountsINR,
           settings: loyaltySettings,
         });
