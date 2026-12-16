@@ -14,6 +14,7 @@ import { withIdempotency } from '../utils/idempotency';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import { reverseLoyaltyForOrder } from '../services/loyaltyService';
+import { releaseHoldForOrder } from '../services/loyaltyEngine/holds';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -243,6 +244,11 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
     await reverseLoyaltyForOrder(order._id.toString(), req.user!.restaurantId as string, 'Order cancelled').catch((err) => {
       console.error('[Loyalty] Order cancel reversal failed:', err);
     });
+    await releaseHoldForOrder({
+      restaurantId: req.user!.restaurantId as string,
+      orderId: order._id,
+      newStatus: 'RELEASED',
+    }).catch(() => {});
     await clearAnalyticsCache(req.user!.restaurantId);
 
     await KOT.updateMany(

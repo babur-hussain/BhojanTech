@@ -17,6 +17,8 @@ export interface IFestivalOffer {
 }
 
 export type EarnOnPolicy = 'GRAND_TOTAL' | 'SUBTOTAL_AFTER_DISCOUNT' | 'SUBTOTAL_BEFORE_DISCOUNT';
+export type TierMode = 'LIFETIME' | 'ROLLING';
+export type TierQualifiesOn = 'GRAND_TOTAL' | 'EARN_BASE';
 
 export interface ILoyaltySettings extends Document {
     restaurantId: mongoose.Types.ObjectId;
@@ -29,6 +31,12 @@ export interface ILoyaltySettings extends Document {
     excludedCategoryIds: mongoose.Types.ObjectId[];
     maxMultiplier: number;           // default 5
     tierDiscountStacksWithPoints: boolean; // default true
+    // Tiers policy
+    tierMode: TierMode;              // default 'LIFETIME'
+    tierWindowMonths: number;        // default 12 (1-60)
+    tierGraceDays: number;           // default 30 (0-180)
+    tierQualifiesOn: TierQualifiesOn; // default 'GRAND_TOTAL'
+    maxManualAdjustmentPoints: number; // default 5000
     // Redemption
     pointsPerRupeeRedemption: number; // default 10 (100 pts = ₹10)
     minimumRedemptionPoints: number; // default 500
@@ -67,6 +75,11 @@ const LoyaltySettingsSchema: Schema = new Schema(
         excludedCategoryIds: [{ type: Schema.Types.ObjectId, ref: 'MenuCategory' }],
         maxMultiplier: { type: Number, default: 5, min: 1 },
         tierDiscountStacksWithPoints: { type: Boolean, default: true },
+        tierMode: { type: String, enum: ['LIFETIME', 'ROLLING'], default: 'LIFETIME' },
+        tierWindowMonths: { type: Number, default: 12, min: 1, max: 60 },
+        tierGraceDays: { type: Number, default: 30, min: 0, max: 180 },
+        tierQualifiesOn: { type: String, enum: ['GRAND_TOTAL', 'EARN_BASE'], default: 'GRAND_TOTAL' },
+        maxManualAdjustmentPoints: { type: Number, default: 5000, min: 1 },
         pointsPerRupeeRedemption: { type: Number, default: 10 },  // 100 pts = 10 rupees → 10 pts/rupee redeem rate
         minimumRedemptionPoints: { type: Number, default: 500 },
         maxRedemptionPercent: { type: Number, default: 100, min: 0, max: 100 },

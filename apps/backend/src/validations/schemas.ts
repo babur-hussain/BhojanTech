@@ -82,6 +82,7 @@ export const createOnlineOrderSchema = z.object({
     customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid phone number'),
     pickupTime: z.string().optional(),
     paymentMode: z.enum(['RAZORPAY', 'PAY_AT_COUNTER']),
+    redeemPoints: z.number().int().min(0).optional(),
   }),
 });
 
@@ -145,6 +146,11 @@ export const loyaltySettingsBodySchema = z.object({
   excludedCategoryIds: z.array(z.string()).optional(),
   maxMultiplier: z.number().min(1, 'maxMultiplier must be >= 1').optional(),
   tierDiscountStacksWithPoints: z.boolean().optional(),
+  tierMode: z.enum(['LIFETIME', 'ROLLING']).optional(),
+  tierWindowMonths: z.number().int().min(1, 'tierWindowMonths must be 1-60').max(60, 'tierWindowMonths must be 1-60').optional(),
+  tierGraceDays: z.number().int().min(0, 'tierGraceDays must be 0-180').max(180, 'tierGraceDays must be 0-180').optional(),
+  tierQualifiesOn: z.enum(['GRAND_TOTAL', 'EARN_BASE']).optional(),
+  maxManualAdjustmentPoints: z.number().int().min(1, 'maxManualAdjustmentPoints must be >= 1').optional(),
   pointsPerRupeeRedemption: z.number().positive('pointsPerRupeeRedemption must be > 0').optional(),
   minimumRedemptionPoints: z.number().min(0, 'minimumRedemptionPoints must be >= 0').optional(),
   maxRedemptionPercent: z.number().min(0, 'maxRedemptionPercent must be 0-100').max(100, 'maxRedemptionPercent must be 0-100').optional(),
@@ -266,6 +272,33 @@ export const loyaltySimulateBodySchema = z.object({
   at: z.coerce.date().optional(),
   isFirstVisit: z.boolean().optional().default(false),
   isBirthdayMonth: z.boolean().optional().default(false),
+});
+
+export const loyaltyAdjustBodySchema = z.object({
+  points: z.number().int().refine((v) => v !== 0, 'points must be non-zero'),
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+  idempotencyKey: z.string().trim().min(4, 'idempotencyKey is required').max(128),
+});
+
+export const customerQuoteBodySchema = z.object({
+  branchId: z.string().optional(),
+  orderType: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']).optional().default('DELIVERY'),
+  lines: z
+    .array(
+      z.object({
+        menuItemId: z.string().optional(),
+        categoryId: z.string().optional(),
+        quantity: z.number().int().min(1),
+        lineTotalINR: z.number().min(0),
+      })
+    )
+    .optional()
+    .default([]),
+  subtotalINR: z.number().min(0),
+  discountsINR: z.number().min(0).optional().default(0),
+  taxINR: z.number().min(0).optional().default(0),
+  grandTotalINR: z.number().min(0).optional(),
+  redeemPoints: z.number().int().min(0).optional().default(0),
 });
 
 // ─── Expense / TDS Schemas ────────────────────────────────────────────────────

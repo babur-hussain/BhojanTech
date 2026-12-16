@@ -13,11 +13,17 @@ import {
 } from '../services/loyaltyService';
 import { LoyaltyRule } from '../models/LoyaltyRule';
 import {
+    adjust as adjustPointsEngine,
+    applyRollingModeSwitchCushion,
     evaluate,
     getExpiringPointsReport,
     invalidateRulesCache,
 } from '../services/loyaltyEngine';
+import { LoyaltyLot } from '../models/LoyaltyLot';
+import { LoyaltyIncident } from '../models/LoyaltyIncident';
+import { Invoice } from '../models/Invoice';
 import {
+    loyaltyAdjustBodySchema,
     loyaltyRuleBodySchema,
     loyaltySettingsBodySchema,
     loyaltySimulateBodySchema,
@@ -42,6 +48,11 @@ const LOYALTY_SETTINGS_WHITELIST = [
     'birthdayMultiplier',
     'festivalOffers',
     'tiers',
+    'tierMode',
+    'tierWindowMonths',
+    'tierGraceDays',
+    'tierQualifiesOn',
+    'maxManualAdjustmentPoints',
     'smsLanguage',
     'msg91AuthKey',
     'msg91SenderId',
@@ -89,7 +100,8 @@ export const updateLoyaltySettings = async (req: AuthRequest, res: Response) => 
             });
         }
 
-        const restaurantId = req.user!.restaurantId;
+        const restaurantId = req.user!.restaurantId as string;
+        const prevSettings = await getOrInitSettings(restaurantId);
         const validated = parsed.data as Record<string, unknown>;
         const updateData: Record<string, unknown> = {};
 
@@ -111,6 +123,15 @@ export const updateLoyaltySettings = async (req: AuthRequest, res: Response) => 
             { $set: updateData },
             { new: true, upsert: true }
         );
+
+        if (prevSettings.tierMode !== 'ROLLING' && settings?.tierMode === 'ROLLING') {
+            applyRollingModeSwitchCushion(
+                restaurantId,
+                settings.tierWindowMonths || 12,
+                settings.tierGraceDays ?? 30
+            ).catch((e) => console.error('[Loyalty] Mode switch cushion error:', e));
+        }
+
         return res.json({ settings });
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });
@@ -127,12 +148,24 @@ export const getCustomerTransactions = async (req: AuthRequest, res: Response) =
         const customer = await Customer.findOne({ _id: customerId, restaurantId });
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
-        const transactions = await LoyaltyTransaction.find({ customerId, restaurantId })
-            .sort({ createdAt: -1 })
-            .limit(100)
-            .populate('orderId', 'tableNumber createdAt');
+        const [transactions, lots] = await Promise.all([
+            LoyaltyTransaction.find({ customerId, restaurantId })
+                .sort({ createdAt: -1 })
+                .limit(100)
+                .populate('orderId', 'tableNumber createdAt'),
+            LoyaltyLot.find({ customerId, restaurantId, status: 'ACTIVE', pointsRemaining: { $gt: 0 } })
+                .sort({ expiresAt: 1, earnedAt: 1 })
+                .lean(),
+        ]);
 
-        return res.json({ transactions, currentBalance: customer.loyaltyPoints });
+        return res.json({
+            transactions,
+            lots,
+            currentBalance: customer.loyaltyPoints,
+            heldPoints: customer.heldPoints || 0,
+            tier: customer.tier,
+            tierValidUntil: customer.tierValidUntil || null,
+        });
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });
     }
@@ -353,6 +386,213 @@ export const getExpiringLoyaltyPoints = async (req: AuthRequest, res: Response) 
         const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(365, Math.floor(daysRaw)) : 30;
         const report = await getExpiringPointsReport(restaurantId, days);
         return res.json(report);
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const adjustCustomerPoints = async (req: AuthRequest, res: Response) => {
+    try {
+        const { customerId } = req.params;
+        const parsed = loyaltyAdjustBodySchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid adjustment payload',
+                details: parsed.error.issues,
+            });
+        }
+
+        const restaurantId = req.user!.restaurantId as string;
+        const actorUserId = req.user!.userId as string;
+        const result = await adjustPointsEngine({
+            restaurantId,
+            customerId,
+            points: parsed.data.points,
+            reason: parsed.data.reason,
+            actorUserId,
+            idempotencyKey: parsed.data.idempotencyKey,
+        });
+        return res.json(result);
+    } catch (err: any) {
+        if (err?.statusCode) {
+            return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        }
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId as string;
+        const restObjectId = new mongoose.Types.ObjectId(restaurantId);
+        const rangeStr = String(req.query.range || '30d');
+        const match = /^(\d+)d$/i.exec(rangeStr);
+        const rangeDays = match ? Math.min(365, Math.max(1, Number(match[1]))) : 30;
+        const since = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
+
+        const settings = await getOrInitSettings(restaurantId);
+
+        const [txTotals, dailySeriesRaw, memberAgg, expiringReport, openIncidents, topRulesRaw] =
+            await Promise.all([
+                LoyaltyTransaction.aggregate([
+                    { $match: { restaurantId: restObjectId, createdAt: { $gte: since } } },
+                    {
+                        $group: {
+                            _id: '$type',
+                            positivePoints: {
+                                $sum: { $cond: [{ $gt: ['$points', 0] }, '$points', 0] },
+                            },
+                            negativePoints: {
+                                $sum: { $cond: [{ $lt: ['$points', 0] }, { $abs: '$points' }, 0] },
+                            },
+                        },
+                    },
+                ]),
+                LoyaltyTransaction.aggregate([
+                    { $match: { restaurantId: restObjectId, createdAt: { $gte: since } } },
+                    {
+                        $group: {
+                            _id: {
+                                $dateToString: {
+                                    format: '%Y-%m-%d',
+                                    date: '$createdAt',
+                                    timezone: 'Asia/Kolkata',
+                                },
+                            },
+                            issued: {
+                                $sum: {
+                                    $cond: [
+                                        {
+                                            $and: [
+                                                { $in: ['$type', ['EARNED', 'BONUS', 'ADJUSTMENT']] },
+                                                { $gt: ['$points', 0] },
+                                            ],
+                                        },
+                                        '$points',
+                                        0,
+                                    ],
+                                },
+                            },
+                            redeemed: {
+                                $sum: {
+                                    $cond: [
+                                        { $eq: ['$type', 'REDEEMED'] },
+                                        { $abs: '$points' },
+                                        0,
+                                    ],
+                                },
+                            },
+                            expired: {
+                                $sum: {
+                                    $cond: [
+                                        { $eq: ['$type', 'EXPIRED'] },
+                                        { $abs: '$points' },
+                                        0,
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    { $sort: { _id: 1 } },
+                ]),
+                Customer.aggregate([
+                    { $match: { restaurantId: restObjectId } },
+                    {
+                        $group: {
+                            _id: '$tier',
+                            count: { $sum: 1 },
+                            points: { $sum: '$loyaltyPoints' },
+                        },
+                    },
+                ]),
+                getExpiringPointsReport(restaurantId, 30),
+                LoyaltyIncident.countDocuments({ restaurantId: restObjectId, status: 'OPEN' }),
+                Invoice.aggregate([
+                    {
+                        $match: {
+                            restaurantId: restObjectId,
+                            createdAt: { $gte: since },
+                            'loyaltySnapshot.rulesApplied.0': { $exists: true },
+                        },
+                    },
+                    { $unwind: '$loyaltySnapshot.rulesApplied' },
+                    {
+                        $group: {
+                            _id: {
+                                ruleId: '$loyaltySnapshot.rulesApplied.ruleId',
+                                name: '$loyaltySnapshot.rulesApplied.name',
+                            },
+                            points: { $sum: '$loyaltySnapshot.rulesApplied.points' },
+                            uses: { $sum: 1 },
+                        },
+                    },
+                    { $sort: { points: -1 } },
+                    { $limit: 10 },
+                ]),
+            ]);
+
+        let pointsIssued = 0;
+        let pointsRedeemed = 0;
+        let pointsExpired = 0;
+        let pointsReversed = 0;
+
+        for (const row of txTotals) {
+            if (row._id === 'EARNED' || row._id === 'BONUS') {
+                pointsIssued += row.positivePoints || 0;
+            } else if (row._id === 'ADJUSTMENT') {
+                pointsIssued += row.positivePoints || 0;
+            } else if (row._id === 'REDEEMED') {
+                pointsRedeemed += row.negativePoints || 0;
+            } else if (row._id === 'EXPIRED') {
+                pointsExpired += row.negativePoints || 0;
+            } else if (row._id === 'REVERSAL') {
+                pointsReversed += row.negativePoints || 0;
+            }
+        }
+
+        const redemptionRate =
+            pointsIssued > 0 ? +((pointsRedeemed / pointsIssued) * 100).toFixed(2) : 0;
+
+        const outstandingPoints = memberAgg.reduce((s, r) => s + (r.points || 0), 0);
+        const outstandingLiabilityINR = +(
+            outstandingPoints / settings.pointsPerRupeeRedemption
+        ).toFixed(2);
+        const totalMembers = memberAgg.reduce((s, r) => s + (r.count || 0), 0);
+        const membersByTier = memberAgg.map((r) => ({
+            tier: r._id || 'BRONZE',
+            count: r.count,
+            points: r.points,
+        }));
+
+        return res.json({
+            rangeDays,
+            pointsIssued,
+            pointsRedeemed,
+            pointsExpired,
+            pointsReversed,
+            redemptionRate,
+            outstandingPoints,
+            outstandingLiabilityINR,
+            totalMembers,
+            membersByTier,
+            expiringSoon: {
+                totalPoints: expiringReport.totalExpiringPoints,
+                customerCount: expiringReport.customerCount,
+            },
+            openIncidents,
+            topRules: topRulesRaw.map((r) => ({
+                ruleId: r._id?.ruleId || null,
+                name: r._id?.name || 'Rule',
+                points: r.points,
+                uses: r.uses,
+            })),
+            dailySeries: dailySeriesRaw.map((d) => ({
+                date: d._id,
+                issued: d.issued,
+                redeemed: d.redeemed,
+                expired: d.expired,
+            })),
+        });
     } catch {
         return res.status(500).json({ error: 'Server error' });
     }

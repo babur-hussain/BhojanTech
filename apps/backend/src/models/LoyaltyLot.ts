@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type LoyaltyLotSource = 'EARN' | 'BONUS' | 'REFERRAL' | 'APOLOGY' | 'LEGACY' | 'RESTORED';
+export type LoyaltyLotSource = 'EARN' | 'BONUS' | 'REFERRAL' | 'APOLOGY' | 'LEGACY' | 'RESTORED' | 'ADJUSTMENT';
 export type LoyaltyLotStatus = 'ACTIVE' | 'CONSUMED' | 'EXPIRED' | 'REVERSED';
 
 export interface ILoyaltyLot extends Document {
@@ -26,7 +26,7 @@ const LoyaltyLotSchema: Schema = new Schema(
         orderId: { type: Schema.Types.ObjectId, ref: 'Order' },
         source: {
             type: String,
-            enum: ['EARN', 'BONUS', 'REFERRAL', 'APOLOGY', 'LEGACY', 'RESTORED'],
+            enum: ['EARN', 'BONUS', 'REFERRAL', 'APOLOGY', 'LEGACY', 'RESTORED', 'ADJUSTMENT'],
             required: true,
         },
         pointsOriginal: { type: Number, required: true, min: 0 },

@@ -295,6 +295,8 @@ app.use('/api/branches', branchRoutes);
 app.use('/api/retail-items', retailItemRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/loyalty', loyaltyRoutes);
+import customerLoyaltyRoutes from './routes/customerLoyalty.routes';
+app.use('/api/customer/loyalty', customerLoyaltyRoutes);
 app.use('/api/qz', qzRoutes);
 import customerLedgerRoutes from './routes/customerLedger.routes';
 app.use('/api/customer-ledger', customerLedgerRoutes);

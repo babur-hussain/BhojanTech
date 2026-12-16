@@ -46,6 +46,22 @@ export type LoyaltyDomainEvent =
           refereeId: string;
           referrerPoints: number;
           refereePoints: number;
+      }
+    | {
+          type: 'TIER_UPGRADED';
+          restaurantId: string;
+          customerId: string;
+          from: string;
+          to: string;
+          reason: string;
+      }
+    | {
+          type: 'TIER_DOWNGRADED';
+          restaurantId: string;
+          customerId: string;
+          from: string;
+          to: string;
+          reason: string;
       };
 
 const LOYALTY_QUEUE_NAME = 'loyalty-events';
@@ -114,7 +130,36 @@ export function publishLoyaltyEvent(event: LoyaltyDomainEvent): void {
 }
 
 /**
- * Placeholder BullMQ worker for `loyalty-events`. Logs events only (messaging comes in a later phase).
+ * Schedules a delayed BullMQ job to expire a LoyaltyHold if it is still HELD when the TTL elapses.
+ */
+export function scheduleHoldExpiry(
+    holdId: string,
+    restaurantId: string,
+    orderId: string,
+    delayMs: number
+): void {
+    try {
+        const q = getLoyaltyQueue();
+        if (!q) return;
+        q.add(
+            'HOLD_EXPIRY',
+            { holdId, restaurantId, orderId },
+            {
+                delay: Math.max(0, delayMs),
+                jobId: `hold-expiry:${holdId}`,
+                removeOnComplete: 500,
+                removeOnFail: 200,
+            }
+        ).catch(() => {
+            // Swallow async queue errors cleanly (cron backstop will still catch expired holds)
+        });
+    } catch {
+        // Never throw into caller
+    }
+}
+
+/**
+ * BullMQ worker for `loyalty-events`. Handles HOLD_EXPIRY jobs and logs domain events.
  */
 export function startLoyaltyEventWorker(): Worker | null {
     if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
@@ -125,6 +170,18 @@ export function startLoyaltyEventWorker(): Worker | null {
         workerInstance = new Worker(
             LOYALTY_QUEUE_NAME,
             async (job) => {
+                if (job.name === 'HOLD_EXPIRY') {
+                    const { restaurantId, orderId } = job.data || {};
+                    if (restaurantId && orderId) {
+                        const { releaseHoldForOrder } = await import('./holds');
+                        await releaseHoldForOrder({
+                            restaurantId,
+                            orderId,
+                            newStatus: 'EXPIRED',
+                        });
+                    }
+                    return;
+                }
                 console.log(`[LoyaltyEvent:${job.name}]`, JSON.stringify(job.data));
             },
             { connection: getRedisConnectionOptions() }

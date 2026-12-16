@@ -10,6 +10,7 @@ import { redis } from '../../config/redis';
 import { AppError } from '../../utils/AppError';
 import { publishLoyaltyEvent } from './events';
 import {
+    backfillMissingLots,
     computeExpiryDate,
     consumeLotsFIFO,
     createLotAndCredit,
@@ -24,6 +25,15 @@ import {
     evaluateEarnRulesPure,
     resolveTierPure,
 } from './rules';
+import {
+    applyRollingModeSwitchCushion,
+    computeRollingSpend,
+    computeTierValidUntil,
+    processRollingTierDowngrades,
+    recordSpendEntry,
+    reverseSpendEntry,
+    updateSpendEntryAmount,
+} from './tiers';
 import {
     LoyaltyCommitInput,
     LoyaltyEvaluateInput,
@@ -224,8 +234,25 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
     ]);
 
     const enabled = settings.isEnabled !== false;
+    const tierMode = settings.tierMode || 'LIFETIME';
+    const windowMonths = settings.tierWindowMonths || 12;
     const totalSpend = customer?.totalSpend || 0;
-    const tier = enabled ? resolveTierPure(totalSpend, settings.tiers) : undefined;
+
+    let tier = enabled ? resolveTierPure(totalSpend, settings.tiers) : undefined;
+    let spendNeededToRetain: number | undefined;
+    if (enabled && tierMode === 'ROLLING') {
+        const rollingSpend = customer
+            ? await computeRollingSpend(input.restaurantId, customer._id, windowMonths, input.at)
+            : 0;
+        const currentTierCfg = customer
+            ? settings.tiers.find((t) => t.name === customer.tier)
+            : undefined;
+        tier = currentTierCfg || resolveTierPure(rollingSpend, settings.tiers);
+        if (tier) {
+            spendNeededToRetain = Math.max(0, +(tier.minSpend - rollingSpend).toFixed(2));
+        }
+    }
+
     const tierDiscountINR =
         enabled && input.applyTierDiscount && tier && tier.discountPercent > 0
             ? +(input.subtotalINR * (tier.discountPercent / 100)).toFixed(2)
@@ -237,14 +264,14 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
     );
 
     const maxByBill = enabled ? computeMaxRedeemablePoints(billAfterOtherDiscountsINR, settings) : 0;
-    const customerBalance = customer?.loyaltyPoints || 0;
-    const maxRedeemablePoints = enabled ? Math.min(customerBalance, maxByBill) : 0;
+    const availableBalance = Math.max(0, (customer?.loyaltyPoints || 0) - (customer?.heldPoints || 0));
+    const maxRedeemablePoints = enabled ? Math.min(availableBalance, maxByBill) : 0;
 
     let redemption: LoyaltyEvaluateOutput['redemption'] = { points: 0, discountINR: 0 };
     if (input.requestedRedeemPoints && input.requestedRedeemPoints > 0) {
         const validation = validateRedemptionRequest({
             pointsToRedeem: input.requestedRedeemPoints,
-            customerBalance,
+            customerBalance: availableBalance,
             billAfterOtherDiscountsINR,
             settings,
         });
@@ -306,6 +333,10 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
     return {
         enabled,
         tier,
+        tierMode,
+        tierValidUntil: customer?.tierValidUntil || null,
+        ...(spendNeededToRetain !== undefined ? { spendNeededToRetain } : {}),
+        availableBalance,
         tierDiscountINR,
         maxRedeemablePoints,
         redemption,
@@ -497,8 +528,37 @@ export async function commit(
     customer.favoriteItems.sort((a, b) => b.count - a.count);
     if (customer.favoriteItems.length > 10) customer.favoriteItems = customer.favoriteItems.slice(0, 10);
 
-    const tierConfig = resolveTierPure(customer.totalSpend, settings.tiers);
-    if (tierConfig) customer.tier = tierConfig.name as CustomerTier;
+    const tierMode = settings.tierMode || 'LIFETIME';
+    const windowMonths = settings.tierWindowMonths || 12;
+    const graceDays = settings.tierGraceDays ?? 30;
+    const prevTierName = customer.tier;
+    let tierConfig =
+        tierMode === 'ROLLING'
+            ? settings.tiers.find((t) => t.name === customer.tier) || resolveTierPure(0, settings.tiers)
+            : resolveTierPure(customer.totalSpend, settings.tiers);
+
+    if (tierMode === 'LIFETIME' && tierConfig) {
+        if (tierConfig.name !== customer.tier) {
+            const prevCfg = settings.tiers.find((t) => t.name === customer.tier);
+            customer.tier = tierConfig.name as CustomerTier;
+            if (!prevCfg || tierConfig.minSpend > prevCfg.minSpend) {
+                customer.tierSince = at;
+                publishLoyaltyEvent({
+                    type: 'TIER_UPGRADED',
+                    restaurantId: input.restaurantId,
+                    customerId: customer._id.toString(),
+                    from: prevTierName,
+                    to: tierConfig.name,
+                    reason: 'LIFETIME_SPEND_UPGRADE',
+                });
+            }
+        }
+    } else if (tierMode === 'ROLLING' && !customer.tierSince) {
+        customer.tierSince = at;
+        if (!customer.tierValidUntil) {
+            customer.tierValidUntil = computeTierValidUntil(at, windowMonths, graceDays);
+        }
+    }
     customer.segment = resolveSegmentPure(customer, at);
     await customer.save(session ? { session } : undefined);
 
@@ -566,6 +626,52 @@ export async function commit(
         lines: input.lines || [],
         settings,
     });
+
+    if (tierMode === 'ROLLING') {
+        const qualifyingAmount =
+            settings.tierQualifiesOn === 'EARN_BASE' ? earnBaseINR : input.grandTotalINR;
+        await recordSpendEntry({
+            restaurantId: input.restaurantId,
+            customerId: customer._id,
+            orderId: input.orderId,
+            amountINR: qualifyingAmount,
+            at,
+            session,
+        });
+        const rollingSpend = await computeRollingSpend(
+            input.restaurantId,
+            customer._id,
+            windowMonths,
+            at,
+            session
+        );
+        const qualifiedTier = resolveTierPure(rollingSpend, settings.tiers);
+        const currentMinSpend = tierConfig?.minSpend || 0;
+        let customerTierDirty = false;
+        if (qualifiedTier && qualifiedTier.minSpend > currentMinSpend) {
+            const fromTier = customer.tier;
+            customer.tier = qualifiedTier.name as CustomerTier;
+            customer.tierSince = at;
+            customer.tierValidUntil = computeTierValidUntil(at, windowMonths, graceDays);
+            tierConfig = qualifiedTier;
+            customerTierDirty = true;
+            publishLoyaltyEvent({
+                type: 'TIER_UPGRADED',
+                restaurantId: input.restaurantId,
+                customerId: customer._id.toString(),
+                from: fromTier,
+                to: qualifiedTier.name,
+                reason: 'ROLLING_SPEND_UPGRADE',
+            });
+        } else if (rollingSpend >= currentMinSpend) {
+            customer.tierValidUntil = computeTierValidUntil(at, windowMonths, graceDays);
+            if (!customer.tierSince) customer.tierSince = at;
+            customerTierDirty = true;
+        }
+        if (customerTierDirty) {
+            await customer.save(session ? { session } : undefined);
+        }
+    }
 
     const isBirthdayMonth =
         input.isBirthdayMonth ??
@@ -698,6 +804,7 @@ export async function reverse(
     }
 
     if (reversedCount > 0) {
+        await reverseSpendEntry(restaurantId, orderId, session);
         const order = await Order.findOne({ _id: orderObjectId, restaurantId })
             .select('totalAmountINR')
             .session(session || null);
@@ -711,7 +818,9 @@ export async function reverse(
             cust.totalSpend = Math.max(0, +((cust.totalSpend || 0) - orderAmount).toFixed(2));
             cust.avgOrderValue =
                 cust.totalVisits > 0 ? +(cust.totalSpend / cust.totalVisits).toFixed(2) : 0;
-            cust.tier = (resolveTierPure(cust.totalSpend, settings.tiers)?.name || cust.tier) as CustomerTier;
+            if ((settings.tierMode || 'LIFETIME') !== 'ROLLING') {
+                cust.tier = (resolveTierPure(cust.totalSpend, settings.tiers)?.name || cust.tier) as CustomerTier;
+            }
             cust.segment = resolveSegmentPure(cust);
             await cust.save(session ? { session } : undefined);
         }
@@ -794,6 +903,12 @@ export async function recomputeForInvoice(
         lines: params.lines,
         settings,
     });
+
+    if ((settings.tierMode || 'LIFETIME') === 'ROLLING') {
+        const qualifyingAmount =
+            settings.tierQualifiesOn === 'EARN_BASE' ? earnBaseINR : params.newGrandTotalINR;
+        await updateSpendEntryAmount(restaurantId, orderIdStr, qualifyingAmount, session);
+    }
 
     const at = new Date();
     const earnResult = evaluateEarnRulesPure({
@@ -924,11 +1039,123 @@ export async function getExpiringPointsReport(
     };
 }
 
+/**
+ * Manual loyalty points adjustment (+/-) with mandatory reason, per-call cap,
+ * idempotency key, and FIFO lot handling.
+ */
+export async function adjust(params: {
+    restaurantId: string;
+    customerId: string;
+    points: number;
+    reason: string;
+    actorUserId: string;
+    idempotencyKey: string;
+    session?: ClientSession | null;
+}): Promise<{
+    pointsAdjusted: number;
+    newBalance: number;
+    alreadyApplied?: boolean;
+}> {
+    const cleanReason = typeof params.reason === 'string' ? params.reason.trim() : '';
+    if (cleanReason.length < 5) {
+        throw new AppError('Adjustment reason must be at least 5 characters', 400, 'INVALID_REASON');
+    }
+    if (!Number.isInteger(params.points) || params.points === 0) {
+        throw new AppError('Adjustment points must be a non-zero integer', 400, 'INVALID_POINTS');
+    }
+    const cleanKey = typeof params.idempotencyKey === 'string' ? params.idempotencyKey.trim() : '';
+    if (!cleanKey) {
+        throw new AppError('idempotencyKey is required', 400, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
+    if (!mongoose.Types.ObjectId.isValid(params.customerId)) {
+        throw new AppError('Invalid customerId', 400, 'INVALID_CUSTOMER_ID');
+    }
+
+    const settings = await getOrInitSettings(params.restaurantId, params.session);
+    const maxCap = settings.maxManualAdjustmentPoints ?? 5000;
+    if (Math.abs(params.points) > maxCap) {
+        throw new AppError(
+            `Manual adjustment cannot exceed ${maxCap} points per call`,
+            400,
+            'ADJUSTMENT_CAP_EXCEEDED'
+        );
+    }
+
+    const now = new Date();
+    const scopedKey = `adjust:${params.restaurantId}:${cleanKey}`;
+
+    if (params.points > 0) {
+        const res = await createLotAndCredit({
+            customerId: params.customerId,
+            restaurantId: params.restaurantId,
+            points: params.points,
+            txType: 'ADJUSTMENT',
+            lotSource: 'ADJUSTMENT',
+            description: `Manual adjustment (+${params.points}): ${cleanReason}`,
+            earnedAt: now,
+            expiresAt: computeExpiryDate(settings.expiryMonths, now),
+            idempotencyKey: scopedKey,
+            actorUserId: params.actorUserId,
+            reason: cleanReason,
+            session: params.session,
+        });
+        return {
+            pointsAdjusted: res.pointsCredited,
+            newBalance: res.newBalance,
+            alreadyApplied: res.alreadyApplied,
+        };
+    }
+
+    const absPoints = Math.abs(params.points);
+    const cust = await Customer.findOne({ _id: params.customerId, restaurantId: params.restaurantId })
+        .select('loyaltyPoints heldPoints')
+        .session(params.session || null);
+    if (!cust) {
+        throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
+    }
+    const available = Math.max(0, (cust.loyaltyPoints || 0) - (cust.heldPoints || 0));
+    if (available < absPoints) {
+        throw new AppError(
+            `Insufficient available points (available: ${available})`,
+            400,
+            'INSUFFICIENT_POINTS'
+        );
+    }
+
+    const consumeRes = await consumeLotsFIFO({
+        customerId: params.customerId,
+        restaurantId: params.restaurantId,
+        pointsToRedeem: absPoints,
+        pointsPerRupeeRedemption: settings.pointsPerRupeeRedemption,
+        expiryMonths: settings.expiryMonths,
+        idempotencyKey: scopedKey,
+        txType: 'ADJUSTMENT',
+        description: `Manual adjustment (-${absPoints}): ${cleanReason}`,
+        actorUserId: params.actorUserId,
+        reason: cleanReason,
+        session: params.session,
+        now,
+    });
+    if ('error' in consumeRes) {
+        throw new AppError(consumeRes.error, 400, 'ADJUSTMENT_DEBIT_FAILED');
+    }
+    return {
+        pointsAdjusted: -absPoints,
+        newBalance: consumeRes.newBalance,
+        alreadyApplied: consumeRes.alreadyApplied,
+    };
+}
+
 export {
+    applyRollingModeSwitchCushion,
+    backfillMissingLots,
     computeExpiryDate,
+    computeRollingSpend,
+    computeTierValidUntil,
     consumeLotsFIFO,
     createLotAndCredit,
     ensureLotsForCustomer,
     expireDueLots,
+    processRollingTierDowngrades,
     verifyCustomerBalanceMatchesLots,
 };

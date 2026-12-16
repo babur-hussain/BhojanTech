@@ -1,6 +1,7 @@
 import mongoose, { ClientSession } from 'mongoose';
 import { Customer } from '../../models/Customer';
 import { LoyaltyLot, LoyaltyLotSource } from '../../models/LoyaltyLot';
+import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { LoyaltyTransaction, LoyaltyTxType } from '../../models/LoyaltyTransaction';
 import { publishLoyaltyEvent } from './events';
 
@@ -61,6 +62,43 @@ export async function verifyCustomerBalanceMatchesLots(
 }
 
 /**
+ * Batched backfill (200/batch) creating LEGACY lots for customers with loyaltyPoints > sum(ACTIVE lots).
+ * Idempotent and safe to run repeatedly; no-op when nothing is missing.
+ */
+export async function backfillMissingLots(now: Date = new Date()): Promise<{
+    scanned: number;
+    backfilledCustomers: number;
+}> {
+    const settingsDocs = await LoyaltySettings.find({}).select('restaurantId expiryMonths').lean();
+    const expiryByRest = new Map<string, number>(
+        settingsDocs.map((s: any) => [s.restaurantId.toString(), Number(s.expiryMonths ?? 12)])
+    );
+
+    const cursor = Customer.find({ loyaltyPoints: { $gt: 0 } })
+        .select('_id restaurantId loyaltyPoints')
+        .cursor({ batchSize: 200 });
+
+    let scanned = 0;
+    let backfilledCustomers = 0;
+
+    for await (const customer of cursor) {
+        scanned += 1;
+        const rid = customer.restaurantId.toString();
+        const expiryMonths = expiryByRest.get(rid) ?? 12;
+        const { loyaltyPoints, activeLotsSum } = await verifyCustomerBalanceMatchesLots(
+            customer._id,
+            customer.restaurantId
+        );
+        if (activeLotsSum < loyaltyPoints) {
+            await ensureLotsForCustomer(customer._id, customer.restaurantId, expiryMonths, null, now);
+            backfilledCustomers += 1;
+        }
+    }
+
+    return { scanned, backfilledCustomers };
+}
+
+/**
  * Lazy migration safety: if sum of ACTIVE lots is less than Customer.loyaltyPoints,
  * creates one LEGACY lot for the difference so debits always have lots to consume.
  */
@@ -110,6 +148,8 @@ export async function createLotAndCredit(params: {
     earnedAt?: Date;
     expiresAt: Date | null;
     idempotencyKey?: string;
+    actorUserId?: string | mongoose.Types.ObjectId;
+    reason?: string;
     session?: ClientSession | null;
 }): Promise<{ pointsCredited: number; newBalance: number; txId?: string; alreadyApplied?: boolean }> {
     const {
@@ -123,6 +163,8 @@ export async function createLotAndCredit(params: {
         earnedAt = new Date(),
         expiresAt,
         idempotencyKey,
+        actorUserId,
+        reason,
         session,
     } = params;
 
@@ -172,6 +214,8 @@ export async function createLotAndCredit(params: {
         ...(validOrderId ? { orderId: validOrderId } : {}),
         ...(expiresAt ? { expiresAt } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(actorUserId ? { actorUserId } : {}),
+        ...(reason ? { reason } : {}),
     };
 
     let createdTx: any;
@@ -228,6 +272,10 @@ export async function consumeLotsFIFO(params: {
     expiryMonths: number;
     orderId?: string | mongoose.Types.ObjectId;
     idempotencyKey?: string;
+    txType?: LoyaltyTxType;
+    description?: string;
+    actorUserId?: string | mongoose.Types.ObjectId;
+    reason?: string;
     session?: ClientSession | null;
     now?: Date;
 }): Promise<
@@ -242,6 +290,10 @@ export async function consumeLotsFIFO(params: {
         expiryMonths,
         orderId,
         idempotencyKey,
+        txType = 'REDEEMED',
+        description,
+        actorUserId,
+        reason,
         session = null,
         now = new Date(),
     } = params;
@@ -308,14 +360,16 @@ export async function consumeLotsFIFO(params: {
     const txDoc: Record<string, any> = {
         customerId: updated._id,
         restaurantId,
-        type: 'REDEEMED',
+        type: txType,
         points: -pointsToRedeem,
         balanceBefore,
         balanceAfter,
-        description: `Redeemed ${pointsToRedeem} pts for ₹${discountINR} discount`,
+        description: description || `Redeemed ${pointsToRedeem} pts for ₹${discountINR} discount`,
         consumed,
         ...(validOrderId ? { orderId: validOrderId } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(actorUserId ? { actorUserId } : {}),
+        ...(reason ? { reason } : {}),
     };
 
     try {

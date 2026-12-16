@@ -44,6 +44,10 @@ export interface LoyaltyRuleBreakdownItem {
 export interface LoyaltyEvaluateOutput {
     enabled: boolean;
     tier: ITierConfig | undefined;
+    tierMode?: 'LIFETIME' | 'ROLLING';
+    tierValidUntil?: Date | null;
+    spendNeededToRetain?: number;
+    availableBalance?: number;
     tierDiscountINR: number;
     maxRedeemablePoints: number;
     redemption: {

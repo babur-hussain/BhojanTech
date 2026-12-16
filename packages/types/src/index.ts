@@ -80,6 +80,38 @@ export const Permission = {
 } as const;
 export type Permission = typeof Permission[keyof typeof Permission];
 
+const ALL_PERMISSIONS = Object.values(Permission) as Permission[];
+
+/** Explicit role-to-permission mapping; LOYALTY_MANAGE is granted to every role with SETTINGS_MANAGE. */
+export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
+  SUPER_OWNER: ALL_PERMISSIONS,
+  OWNER: ALL_PERMISSIONS,
+  BRANCH_MANAGER: [
+    Permission.INVENTORY_VIEW, Permission.INVENTORY_CREATE, Permission.INVENTORY_EDIT,
+    Permission.RETAIL_VIEW, Permission.RETAIL_CREATE, Permission.RETAIL_EDIT,
+    Permission.POS_ACCESS, Permission.INVOICE_VIEW, Permission.INVOICE_CREATE, Permission.INVOICE_EDIT, Permission.APPLY_DISCOUNT,
+    Permission.MENU_VIEW, Permission.MENU_CREATE, Permission.MENU_EDIT,
+    Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.LIVE_ORDERS_VIEW, Permission.BOOKINGS_VIEW, Permission.TABLE_MANAGE, Permission.KITCHEN_DISPLAY_ACCESS,
+    Permission.CUSTOMER_VIEW, Permission.CAMPAIGN_VIEW, Permission.CUSTOMER_ANALYTICS_VIEW,
+    Permission.DASHBOARD_VIEW, Permission.ANALYTICS_VIEW, Permission.STAFF_VIEW, Permission.REPORTS_VIEW, Permission.EOD_REPORT_VIEW,
+  ],
+  MANAGER: [
+    Permission.INVENTORY_VIEW, Permission.RETAIL_VIEW,
+    Permission.POS_ACCESS, Permission.INVOICE_VIEW, Permission.INVOICE_CREATE, Permission.APPLY_DISCOUNT,
+    Permission.MENU_VIEW, Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.LIVE_ORDERS_VIEW, Permission.BOOKINGS_VIEW, Permission.TABLE_MANAGE,
+    Permission.CUSTOMER_VIEW, Permission.DASHBOARD_VIEW, Permission.REPORTS_VIEW,
+  ],
+  WAITER: [
+    Permission.POS_ACCESS, Permission.MENU_VIEW, Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.TABLE_MANAGE,
+  ],
+  KITCHEN_STAFF: [
+    Permission.KITCHEN_DISPLAY_ACCESS, Permission.ORDER_VIEW,
+  ],
+  ACCOUNTANT: [
+    Permission.REPORTS_VIEW, Permission.INVOICE_VIEW, Permission.EOD_REPORT_VIEW,
+  ],
+};
+
 export interface User {
   id: string;
   firebaseUid: string;

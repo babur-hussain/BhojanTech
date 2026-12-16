@@ -34,7 +34,10 @@ export interface ICustomer extends Document {
     favoriteItems: { menuItemId: mongoose.Types.ObjectId; name: string; count: number }[];
     birthdayMonth?: number; // 1-12
     loyaltyPoints: number;
+    heldPoints: number;
     tier: CustomerTier;
+    tierValidUntil?: Date;
+    tierSince?: Date;
     segment: CustomerSegment;
     referralCode: string;
     referredBy?: string; // referral code of the referrer
@@ -70,7 +73,10 @@ const CustomerSchema: Schema = new Schema(
         ],
         birthdayMonth: { type: Number, min: 1, max: 12 },
         loyaltyPoints: { type: Number, default: 0 },
+        heldPoints: { type: Number, default: 0, min: 0 },
         tier: { type: String, enum: ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM'], default: 'BRONZE' },
+        tierValidUntil: { type: Date },
+        tierSince: { type: Date },
         segment: { type: String, enum: ['VIP', 'REGULAR', 'OCCASIONAL', 'LAPSED', 'NEW'], default: 'NEW' },
         referralCode: { type: String, unique: true, required: true, index: true },
         referredBy: { type: String },

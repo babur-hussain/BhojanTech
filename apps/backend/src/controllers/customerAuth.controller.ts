@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { Customer } from '../models/Customer';
 import { Order } from '../models/Order';
 import { getOrInitSettings, resolveTier } from '../services/loyaltyService';
+import { computeRollingSpend } from '../services/loyaltyEngine';
 import { sendOTP } from '../services/smsService';
 
 const OTP_EXPIRY_MINUTES = 10;
@@ -150,17 +151,45 @@ export const getMyProfile = async (req: Request, res: Response) => {
 
         const settings = await getOrInitSettings(customer.restaurantId.toString());
         const isLoyaltyEnabled = settings.isEnabled !== false;
+        const tierMode = settings.tierMode || 'LIFETIME';
         const redemptionValuePerPoint = +(1 / settings.pointsPerRupeeRedemption).toFixed(4);
         const sortedTiers = [...(settings.tiers || [])].sort((a, b) => a.minSpend - b.minSpend);
-        const currentTierCfg = resolveTier(customer.totalSpend || 0, sortedTiers);
-        const nextTierCfg = sortedTiers.find((t) => t.minSpend > (customer.totalSpend || 0)) || null;
+
+        const effectiveSpend =
+            tierMode === 'ROLLING'
+                ? await computeRollingSpend(
+                      customer.restaurantId,
+                      customer._id,
+                      settings.tierWindowMonths || 12
+                  )
+                : customer.totalSpend || 0;
+
+        const currentTierCfg =
+            tierMode === 'ROLLING'
+                ? sortedTiers.find((t) => t.name === customer.tier) || resolveTier(effectiveSpend, sortedTiers)
+                : resolveTier(effectiveSpend, sortedTiers);
+
+        const nextTierCfg =
+            sortedTiers.find((t) => t.minSpend > (currentTierCfg?.minSpend ?? effectiveSpend)) || null;
         const spendNeeded = nextTierCfg
-            ? Math.max(0, +(nextTierCfg.minSpend - (customer.totalSpend || 0)).toFixed(2))
+            ? Math.max(0, +(nextTierCfg.minSpend - effectiveSpend).toFixed(2))
             : 0;
+        const spendNeededToRetain =
+            tierMode === 'ROLLING' && currentTierCfg
+                ? Math.max(0, +(currentTierCfg.minSpend - effectiveSpend).toFixed(2))
+                : undefined;
+
+        const heldPoints = customer.heldPoints || 0;
+        const availablePoints = Math.max(0, (customer.loyaltyPoints || 0) - heldPoints);
 
         return res.json({
             customer,
             isLoyaltyEnabled,
+            tierMode,
+            tierValidUntil: customer.tierValidUntil || null,
+            heldPoints,
+            availablePoints,
+            ...(spendNeededToRetain !== undefined ? { spendNeededToRetain } : {}),
             redemptionValuePerPoint,
             referralBonusPoints: settings.referralBonusPoints,
             refereeBonusPoints: settings.refereeBonusPoints || 0,
@@ -168,7 +197,7 @@ export const getMyProfile = async (req: Request, res: Response) => {
                 currentTier: currentTierCfg?.name || customer.tier,
                 nextTier: nextTierCfg?.name || null,
                 spendNeeded,
-                currentSpend: customer.totalSpend || 0,
+                currentSpend: effectiveSpend,
                 nextTierMinSpend: nextTierCfg?.minSpend ?? null,
             },
         });

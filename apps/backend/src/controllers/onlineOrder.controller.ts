@@ -13,7 +13,20 @@ import { sendOrderConfirmationWA } from '../services/whatsappService';
 import { io } from '../index';
 import { verifyHmacSignature } from '../utils/security';
 import { clearAnalyticsCache } from './analytics.controller';
-import { commit as commitLoyalty } from '../services/loyaltyEngine';
+import jwt from 'jsonwebtoken';
+import {
+    commit as commitLoyalty,
+    evaluate as evaluateLoyalty,
+    getOrInitSettings,
+} from '../services/loyaltyEngine';
+import {
+    captureHoldForOrder,
+    createOrReplaceHold,
+    HOLD_TTL_MS,
+    releaseHoldForOrder,
+} from '../services/loyaltyEngine/holds';
+import { scheduleHoldExpiry } from '../services/loyaltyEngine/events';
+import { LoyaltyHold } from '../models/LoyaltyHold';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -39,7 +52,7 @@ export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) 
 
 export const createOnlineOrder = async (req: Request, res: Response) => {
     try {
-        const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode } = req.body;
+        const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode, redeemPoints } = req.body;
 
         if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
             return res.status(400).json({ error: 'Invalid restaurantId' });
@@ -122,7 +135,96 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             }
         }
 
+        const requestedRedeemPoints =
+            typeof redeemPoints === 'number' && Number.isFinite(redeemPoints) && redeemPoints > 0
+                ? Math.floor(redeemPoints)
+                : 0;
+
+        let holdCustomerId: string | undefined;
+        let loyaltyDiscountINR = 0;
+        let heldRedeemPoints = 0;
+        const preGeneratedOrderId = new mongoose.Types.ObjectId();
+
+        if (requestedRedeemPoints > 0) {
+            if (paymentMode !== 'RAZORPAY') {
+                return res.status(400).json({ error: 'Points redemption is only available for Razorpay online payments' });
+            }
+            const auth = req.headers.authorization?.split(' ')[1];
+            const JWT_SECRET = process.env.JWT_SECRET;
+            if (!auth || !JWT_SECRET) {
+                return res.status(401).json({ error: 'Customer authentication required to redeem points' });
+            }
+            let decoded: any;
+            try {
+                decoded = jwt.verify(auth, JWT_SECRET);
+            } catch {
+                return res.status(401).json({ error: 'Invalid customer token' });
+            }
+            if (!decoded?.customerId || String(decoded.restaurantId) !== String(restaurantId)) {
+                return res.status(401).json({ error: 'Customer token does not match this restaurant' });
+            }
+            holdCustomerId = String(decoded.customerId);
+
+            const evalLines = sanitizedItems
+                .filter((i: any) => i.menuItemId)
+                .map((i: any) => ({
+                    menuItemId: i.menuItemId,
+                    categoryId: i.categoryId,
+                    name: i.name,
+                    quantity: i.quantity,
+                    lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+                }));
+
+            const evalRes = await evaluateLoyalty({
+                restaurantId,
+                branchId: branchId?.toString(),
+                customer: { id: holdCustomerId },
+                channel: 'ONLINE',
+                orderType: tableId ? 'DINE_IN' : 'DELIVERY',
+                lines: evalLines,
+                subtotalINR: totalAmountINR,
+                discountsINR: 0,
+                taxINR: 0,
+                grandTotalINR: totalAmountINR,
+                requestedRedeemPoints,
+                at: new Date(),
+            });
+
+            if (!evalRes.enabled) {
+                return res.status(400).json({ error: 'Loyalty program is currently disabled' });
+            }
+            if (evalRes.redemption.error) {
+                return res.status(400).json({
+                    error: evalRes.redemption.error,
+                    ...(evalRes.redemption.maxAllowedPoints !== undefined
+                        ? { maxAllowedPoints: evalRes.redemption.maxAllowedPoints }
+                        : {}),
+                });
+            }
+
+            loyaltyDiscountINR = evalRes.redemption.discountINR;
+            heldRedeemPoints = evalRes.redemption.points;
+
+            const holdRes = await createOrReplaceHold({
+                restaurantId,
+                customerId: holdCustomerId,
+                orderId: preGeneratedOrderId,
+                points: heldRedeemPoints,
+                discountINR: loyaltyDiscountINR,
+            });
+            if ('error' in holdRes) {
+                return res.status(400).json({ error: holdRes.error });
+            }
+            scheduleHoldExpiry(
+                holdRes.hold._id.toString(),
+                restaurantId.toString(),
+                preGeneratedOrderId.toString(),
+                HOLD_TTL_MS
+            );
+        }
+
         const newOrder = new Order({
+            _id: preGeneratedOrderId,
             restaurantId,
             branchId,
             tableId: tableId || undefined,
@@ -138,7 +240,18 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             status: 'OPEN'
         });
 
-        await newOrder.save();
+        try {
+            await newOrder.save();
+        } catch (saveErr) {
+            if (heldRedeemPoints > 0) {
+                await releaseHoldForOrder({
+                    restaurantId,
+                    orderId: preGeneratedOrderId,
+                    newStatus: 'RELEASED',
+                }).catch(() => {});
+            }
+            throw saveErr;
+        }
         await clearAnalyticsCache(restaurantId);
 
         // Save/Update Customer profile without incrementing spend/visits yet (applied at payment confirmation)
@@ -169,9 +282,10 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         }
 
         if (paymentMode === 'RAZORPAY' && razorpay) {
+            const payableINR = Math.max(0, +(totalAmountINR - loyaltyDiscountINR).toFixed(2));
             // Create Razorpay order with order_id in notes for webhook correlation
             const options = {
-                amount: Math.round(totalAmountINR * 100), // paise
+                amount: Math.round(payableINR * 100), // paise
                 currency: 'INR',
                 receipt: newOrder._id.toString(),
                 notes: {
@@ -184,7 +298,9 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             return res.status(200).json({
                 orderId: newOrder._id,
                 razorpayOrderId: rpOrder.id,
-                amount: options.amount
+                amount: options.amount,
+                loyaltyDiscountINR,
+                redeemedPoints: heldRedeemPoints,
             });
         }
 
@@ -241,6 +357,29 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             await order.save();
             await clearAnalyticsCache(order.restaurantId);
 
+            // Capture any active/expired loyalty hold and credit spend/points idempotently
+            let holdDiscountINR = 0;
+            try {
+                const settings = await getOrInitSettings(order.restaurantId.toString());
+                const captureRes = await captureHoldForOrder({
+                    restaurantId: order.restaurantId,
+                    orderId: order._id,
+                    pointsPerRupeeRedemption: settings.pointsPerRupeeRedemption,
+                    expiryMonths: settings.expiryMonths,
+                });
+                if (captureRes.captured) {
+                    const holdDoc = await LoyaltyHold.findOne({
+                        restaurantId: order.restaurantId,
+                        orderId: order._id,
+                    })
+                        .select('discountINR')
+                        .lean();
+                    holdDiscountINR = holdDoc?.discountINR || 0;
+                }
+            } catch (captureErr) {
+                console.error('[Loyalty] Hold capture failed (non-fatal to webhook):', captureErr);
+            }
+
             // Credit spend, visit & idempotent loyalty points upon Razorpay payment confirmation
             if (order.customerPhone && Number(order.totalAmountINR) > 0) {
                 try {
@@ -252,6 +391,7 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                         : [];
                     const catMap = new Map(menuDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
 
+                    const paidTotalINR = Math.max(0, +(Number(order.totalAmountINR) - holdDiscountINR).toFixed(2));
                     await commitLoyalty({
                         restaurantId: order.restaurantId.toString(),
                         branchId: order.branchId?.toString(),
@@ -270,9 +410,9 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                                 lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
                             })),
                         subtotalINR: Number(order.totalAmountINR),
-                        discountsINR: 0,
+                        discountsINR: holdDiscountINR,
                         taxINR: 0,
-                        grandTotalINR: Number(order.totalAmountINR),
+                        grandTotalINR: paidTotalINR,
                         at: new Date(),
                         skipRedemption: true,
                     });
@@ -291,6 +431,26 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             }
 
             return res.status(200).json({ status: 'ok' });
+        }
+
+        if (event === 'payment.failed') {
+            const paymentEntity = req.body.payload?.payment?.entity;
+            const orderId = paymentEntity?.notes?.order_id;
+            if (orderId && mongoose.Types.ObjectId.isValid(orderId)) {
+                const order = await Order.findById(orderId);
+                if (order) {
+                    if (order.paymentStatus !== 'PAID') {
+                        order.paymentStatus = 'FAILED';
+                        await order.save();
+                    }
+                    await releaseHoldForOrder({
+                        restaurantId: order.restaurantId,
+                        orderId: order._id,
+                        newStatus: 'RELEASED',
+                    }).catch(() => {});
+                }
+            }
+            return res.status(200).json({ status: 'failed_handled' });
         }
 
         return res.status(200).json({ status: 'ignored' });

@@ -5,6 +5,8 @@ import { buildRestaurantContext, generateDailyInsights } from '../services/claud
 import { computeAndCacheAggregatedStats } from '../services/aggregationService';
 import { runAutoCloseSweepAllRestaurants } from '../services/autoCloseOrders.service';
 import { expireOldPoints } from '../services/loyaltyService';
+import { backfillMissingLots, processRollingTierDowngrades } from '../services/loyaltyEngine';
+import { sweepExpiredHolds } from '../services/loyaltyEngine/holds';
 import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
 
@@ -65,18 +67,58 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Run daily at 02:00 AM IST for lot-based loyalty points expiry
+  // Run daily at 02:00 AM IST for lot backfill + lot-based loyalty points expiry
   cron.schedule(
     '0 2 * * *',
     async () => {
       await withRedisLock('expire_old_points', 3600, async () => {
         try {
+          const { backfilledCustomers } = await backfillMissingLots();
+          if (backfilledCustomers > 0) {
+            console.log(`[Cron] Backfilled LEGACY lots for ${backfilledCustomers} customer(s)`);
+          }
           const { expiredLots, expiredPoints } = await expireOldPoints();
           if (expiredLots > 0) {
             console.log(`[Cron] Expired ${expiredLots} loyalty lot(s) (${expiredPoints} pts)`);
           }
         } catch (err) {
           console.error('[Cron] Error expiring loyalty points:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Rolling tier downgrades: daily at 02:30 AM IST (at most 1 tier step per run after grace period)
+  cron.schedule(
+    '30 2 * * *',
+    async () => {
+      await withRedisLock('loyalty_rolling_tier_downgrades', 3600, async () => {
+        try {
+          const { downgraded } = await processRollingTierDowngrades();
+          if (downgraded > 0) {
+            console.log(`[Cron] Downgraded ${downgraded} rolling-tier customer(s)`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error processing rolling tier downgrades:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Backstop sweep for expired loyalty holds every 5 minutes
+  cron.schedule(
+    '*/5 * * * *',
+    async () => {
+      await withRedisLock('loyalty_hold_expiry_sweep', 240, async () => {
+        try {
+          const { expiredHolds } = await sweepExpiredHolds();
+          if (expiredHolds > 0) {
+            console.log(`[Cron] Swept ${expiredHolds} expired loyalty hold(s)`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error sweeping expired loyalty holds:', err);
         }
       });
     },
