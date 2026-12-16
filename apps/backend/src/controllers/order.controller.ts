@@ -8,6 +8,7 @@ import { MenuCategory } from '../models/MenuCategory';
 import { io } from '../index';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { clearAnalyticsCache } from './analytics.controller';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import mongoose from 'mongoose';
@@ -170,6 +171,7 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     table.currentOrderId = order.id as any;
     table.seatedAt = new Date();
     await table.save();
+    await clearAnalyticsCache(restaurantId);
 
     io.to(`restaurant_${restaurantId}_branch_${branchId}`).emit('table_update', { type: 'ORDER_STARTED', table });
     io.to(`restaurant_${restaurantId}_branch_${branchId}`).emit('order_update', { type: 'NEW_ORDER', order });
@@ -204,6 +206,7 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
     order.items.push(...(formattedItems as any));
     
     await order.save();
+    await clearAnalyticsCache(req.user!.restaurantId);
 
     io.to(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`).emit('order_update', { type: 'ITEMS_ADDED', order });
 
@@ -223,6 +226,7 @@ export const completeOrder = async (req: AuthRequest, res: Response) => {
 
     order.status = 'COMPLETED';
     await order.save();
+    await clearAnalyticsCache(req.user!.restaurantId);
 
     const room = order.branchId
       ? `restaurant_${req.user!.restaurantId}_branch_${order.branchId}`
@@ -248,6 +252,7 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
 
     order.status = 'CANCELLED';
     await order.save();
+    await clearAnalyticsCache(req.user!.restaurantId);
 
     await KOT.updateMany(
       { orderId: order._id, restaurantId: req.user!.restaurantId, status: { $ne: 'COMPLETED' } },
@@ -361,6 +366,8 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
         : `restaurant_${restaurantId}`;
       io.to(room).emit('kot_created', newKOT);
     }
+
+    await clearAnalyticsCache(restaurantId);
 
     const room = branchId
       ? `restaurant_${restaurantId}_branch_${branchId}`

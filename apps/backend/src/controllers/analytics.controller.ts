@@ -10,9 +10,33 @@ import { WastageLog } from '../models/WastageLog';
 import { PurchaseLog } from '../models/PurchaseLog';
 import { redis } from '../config/redis';
 import { getBaseQuery } from '../utils/queryHelpers';
-import { getISTDateISO, getISTDayRange, getISTMonthISO, getISTMonthRange } from '../utils/istDate';
+import { getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTMonthRange } from '../utils/istDate';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Invalidates all cached analytics entries for a restaurant (liveDashboard,
+ * revenueTrend, hourlyVolume, revenueByCategory, monthlyComparison, etc.).
+ * Non-fatal if Redis is unavailable.
+ */
+export const clearAnalyticsCache = async (restaurantId?: string | mongoose.Types.ObjectId | null) => {
+  if (!restaurantId) return;
+  const ridStr = restaurantId.toString();
+  try {
+    const stream = redis.scanStream({ match: `analytics:*:${ridStr}:*`, count: 100 });
+    const keys: string[] = [];
+    for await (const batch of stream) {
+      if (Array.isArray(batch) && batch.length > 0) {
+        keys.push(...batch);
+      }
+    }
+    if (keys.length > 0) {
+      await redis.del(...keys);
+    }
+  } catch (err) {
+    console.warn('[Analytics] Cache invalidation skipped:', (err as Error)?.message || err);
+  }
+};
 
 const toINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
@@ -55,8 +79,7 @@ export const liveActivity = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
     const now = new Date();
-    const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+    const { start: todayStart, end: todayEnd } = getISTDayRange(getISTDateISO(now));
     const query = getBaseQuery(req);
 
     const [tables, openOrders, todayInvoices, recentInvoices] = await Promise.all([
@@ -80,12 +103,12 @@ export const liveActivity = async (req: AuthRequest, res: Response) => {
     // Hourly revenue for today (last 12 active hours)
     const hourMap: Record<number, { orders: number; revenue: number }> = {};
     todayInvoices.forEach(inv => {
-      const h = new Date(inv.createdAt as Date).getHours();
+      const h = getISTDateParts(new Date(inv.createdAt as Date)).hours;
       if (!hourMap[h]) hourMap[h] = { orders: 0, revenue: 0 };
       hourMap[h].orders++;
       hourMap[h].revenue += inv.grandTotalINR;
     });
-    const currentHour = now.getHours();
+    const currentHour = getISTDateParts(now).hours;
     const hourlyData = Array.from({ length: currentHour + 1 }, (_, h) => ({
       hour: h,
       label: `${h % 12 || 12}${h >= 12 ? 'PM' : 'AM'}`,

@@ -77,7 +77,7 @@ android {
 
     namespace "com.restaurantapp"
     defaultConfig {
-        applicationId "com.bhojantech.app"
+        applicationId "com.restaurantos.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

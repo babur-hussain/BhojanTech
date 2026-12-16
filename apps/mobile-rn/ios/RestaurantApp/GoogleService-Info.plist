@@ -3,23 +3,23 @@
 <plist version="1.0">
 <dict>
 	<key>CLIENT_ID</key>
-	<string>40851658661-vnsnq2mk38q1n8t1dd5l8rvgjegeb90k.apps.googleusercontent.com</string>
+	<string>546344163655-lcujib5r76o3vdgprnc0qbijusaf1sjm.apps.googleusercontent.com</string>
 	<key>REVERSED_CLIENT_ID</key>
-	<string>com.googleusercontent.apps.40851658661-vnsnq2mk38q1n8t1dd5l8rvgjegeb90k</string>
+	<string>com.googleusercontent.apps.546344163655-lcujib5r76o3vdgprnc0qbijusaf1sjm</string>
 	<key>ANDROID_CLIENT_ID</key>
-	<string>40851658661-14bsgn4eadtnrc7vbg0reofdrt342vgk.apps.googleusercontent.com</string>
+	<string>546344163655-04ghb1tvvq38c5d7lnc54t9ajjssnebn.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
-	<string>AIzaSyD453q5fTZ4Kpqh1IKQ53YTRXPHc13c3xA</string>
+	<string>AIzaSyAuRuCrY2tvAinbplFdh-vMefePz_ZSn5U</string>
 	<key>GCM_SENDER_ID</key>
-	<string>40851658661</string>
+	<string>546344163655</string>
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.turfhost.app</string>
+	<string>com.restaurantos.app</string>
 	<key>PROJECT_ID</key>
-	<string>turfhub-28d92</string>
+	<string>bhojantech-c2aae</string>
 	<key>STORAGE_BUCKET</key>
-	<string>turfhub-28d92.firebasestorage.app</string>
+	<string>bhojantech-c2aae.firebasestorage.app</string>
 	<key>IS_ADS_ENABLED</key>
 	<false></false>
 	<key>IS_ANALYTICS_ENABLED</key>
@@ -31,6 +31,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:40851658661:ios:49cf3dbaf49d5b63b8ba4c</string>
+	<string>1:546344163655:ios:50381628dcb573f2701462</string>
 </dict>
 </plist>

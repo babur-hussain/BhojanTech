@@ -29,11 +29,17 @@ export const getBaseQuery = (req: AuthRequest) => {
 };
 
 export const getCreateBranchId = (req: AuthRequest) => {
+  const rawHeader = req.headers['x-branch-id'];
+  const headerBranchId =
+    typeof rawHeader === 'string' && rawHeader && rawHeader !== 'all' && rawHeader !== 'null'
+      ? rawHeader
+      : undefined;
+
   if (req.user!.role === 'SUPER_OWNER' || req.user!.role === 'OWNER') {
-    return req.user!.branchId || req.body.branchId || req.query.branchId;
+    return req.user!.branchId || req.body.branchId || req.query.branchId || headerBranchId;
   }
   if (req.user!.role === 'BRANCH_MANAGER') {
-    const requested = req.body.branchId || req.query.branchId;
+    const requested = req.body.branchId || req.query.branchId || headerBranchId;
     if (requested && req.user!.accessibleBranches?.map(b => b.toString()).includes(String(requested))) {
       return requested;
     }

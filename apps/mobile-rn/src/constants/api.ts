@@ -69,8 +69,12 @@ export const Endpoints = {
 
     // Billing
     BILLING_PREVIEW: (orderId: string) => `/api/billing/preview/${orderId}`,
+    BILLING_INVOICE: (invoiceId: string) => `/api/billing/invoice/${invoiceId}`,
     BILLING_CUSTOMER: (phone: string) => `/api/billing/customer/${phone}`,
+    BILLING_GENERATE: (orderId: string) => `/api/billing/generate/${orderId}`,
     BILLING_PAY: '/api/billing/pay',
+    BILLING_DIRECT: '/api/billing/direct',
+    BILLING_WHATSAPP: (orderId: string) => `/api/billing/whatsapp/${orderId}`,
     BILLING_EOD: '/api/billing/eod',
     BILLING_RAZORPAY: '/api/billing/razorpay/order',
 

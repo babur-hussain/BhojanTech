@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { DashboardSkeleton } from '../components/UI/Skeletons';
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom';
 import { inrFormat, pctFormat, shortInr } from '../utils/format';
 import InsightsWidget from '../components/AI/InsightsWidget';
 import { useBranchStore } from '../store/branchStore';
+import { useSocket } from '../hooks/useSocket';
 import { Building2, Award } from 'lucide-react';
 
 import { api } from '../utils/api';
@@ -44,6 +45,7 @@ const RevenueTooltip = ({ active, payload, label }: any) => {
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 export default function AnalyticsDashboard() {
   const { selectedBranchId } = useBranchStore();
+  const { subscribe } = useSocket();
   const [kpi, setKpi] = useState<any>(null);
   const [error, setError] = useState(false);
   const [trend, setTrend] = useState<any[]>([]);
@@ -55,24 +57,75 @@ export default function AnalyticsDashboard() {
   const [activeOnlineCount, setActiveOnlineCount] = useState(0);
   const [pendingBookings, setPendingBookings] = useState(0);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setError(false);
       const qs = selectedBranchId !== 'all' ? `?branchId=${selectedBranchId}` : '';
+      const istToday = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const eodQs = `${qs ? `${qs}&` : '?'}date=${istToday}`;
 
-      const [dashRes, trendRes, hourlyRes, catRes, monthRes] = await Promise.all([
+      const [dashRes, trendRes, hourlyRes, catRes, monthRes, liveRes, eodRes] = await Promise.all([
         api.get(`/analytics/dashboard${qs}`),
         api.get(`/analytics/revenue-trend${qs}`),
         api.get(`/analytics/hourly-volume${qs}`),
         api.get(`/analytics/revenue-by-category${qs}`),
-        api.get(`/analytics/monthly-comparison${qs}`)
+        api.get(`/analytics/monthly-comparison${qs}`),
+        api.get(`/analytics/live-activity${qs}`).catch(() => ({ data: null })),
+        api.get(`/billing/eod${eodQs}`).catch(() => ({ data: null })),
       ]);
 
-      setKpi(dashRes.data);
-      setTrend(trendRes.data.map((d: any) => ({ ...d, date: new Date(d.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) })));
+      const dash = dashRes.data;
+      const live = liveRes?.data;
+      const eod = eodRes?.data;
 
-      // Map hours 0-23 to readable format
-      setHourly(hourlyRes.data.map((d: any) => {
+      // Prefer uncached live-activity / EOD figures over potentially cached dashboard metrics
+      const liveRevenue =
+        typeof live?.todayRevenue === 'number' && (live.todayRevenue > 0 || (eod?.totalRevenue ?? 0) === 0)
+          ? live.todayRevenue
+          : (typeof eod?.totalRevenue === 'number' ? eod.totalRevenue : dash.todayRevenue);
+      const liveOrdersCount =
+        typeof live?.todayOrders === 'number' && (live.todayOrders > 0 || (eod?.totalOrders ?? 0) === 0)
+          ? live.todayOrders
+          : (typeof eod?.totalOrders === 'number' ? eod.totalOrders : dash.todayOrders);
+      const mergedRevenue = Math.max(liveRevenue ?? 0, dash.todayRevenue ?? 0);
+      const mergedOrders = Math.max(liveOrdersCount ?? 0, dash.todayOrders ?? 0);
+      const mergedAvg = mergedOrders > 0 ? +(mergedRevenue / mergedOrders).toFixed(2) : 0;
+      const totalTables = live?.totalTables ?? dash.totalTables;
+      const occupiedTables = live?.occupiedTables ?? dash.occupiedTables;
+      const occupancyRate = totalTables > 0 ? Math.round((occupiedTables / totalTables) * 100) : dash.occupancyRate;
+
+      setKpi({
+        ...dash,
+        todayRevenue: mergedRevenue,
+        todayOrders: mergedOrders,
+        avgOrderValue: mergedAvg,
+        totalTables,
+        occupiedTables,
+        occupancyRate,
+        activeOrders: typeof live?.openOrdersCount === 'number' ? live.openOrdersCount : dash.activeOrders,
+        recentOrders:
+          Array.isArray(dash.recentOrders) && dash.recentOrders.length > 0
+            ? dash.recentOrders
+            : (live?.recentInvoices ?? []),
+      });
+
+      const mappedTrend = trendRes.data.map((d: any, idx: number, arr: any[]) => {
+        const isToday = idx === arr.length - 1;
+        return {
+          ...d,
+          revenue: isToday ? Math.max(d.revenue || 0, mergedRevenue) : d.revenue,
+          orders: isToday ? Math.max(d.orders || 0, mergedOrders) : d.orders,
+          date: new Date(d.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        };
+      });
+      setTrend(mappedTrend);
+
+      // Map hours 0-23 to readable format (merge live hourly if cached hourly is empty)
+      const rawHourly =
+        Array.isArray(hourlyRes.data) && hourlyRes.data.some((h: any) => h.revenue > 0 || h.orders > 0)
+          ? hourlyRes.data
+          : (Array.isArray(live?.hourlyData) && live.hourlyData.length > 0 ? live.hourlyData : hourlyRes.data);
+      setHourly(rawHourly.map((d: any) => {
         const ampm = d.hour >= 12 ? 'PM' : 'AM';
         const h = d.hour % 12 || 12;
         return { ...d, hour: `${h}${ampm}` };
@@ -97,11 +150,12 @@ export default function AnalyticsDashboard() {
       try {
         const [ordersRes, bookingsRes] = await Promise.all([
           api.get(`/orders/active`),
-          api.get(`/bookings?date=${new Date().toISOString().split('T')[0]}`)
+          api.get(`/bookings?date=${istToday}`)
         ]);
         const allOrders = Array.isArray(ordersRes.data) ? ordersRes.data : [];
-        setActiveOnlineCount(allOrders.filter((o: any) => o.status === 'OPEN' && (!o.tableNumber || o.tableNumber === 'TAKEAWAY')).length);
-        setLiveOrders(allOrders.filter((o: any) => o.status === 'OPEN' && o.tableNumber && o.tableNumber !== 'TAKEAWAY'));
+        const openAll = allOrders.filter((o: any) => o.status === 'OPEN');
+        setActiveOnlineCount(openAll.filter((o: any) => !o.tableNumber || o.tableNumber === 'TAKEAWAY').length);
+        setLiveOrders(openAll.filter((o: any) => o.tableNumber && o.tableNumber !== 'TAKEAWAY'));
         const allBookings = Array.isArray(bookingsRes.data) ? bookingsRes.data : [];
         setPendingBookings(allBookings.filter((b: any) => ['PENDING', 'CONFIRMED', 'READY'].includes(b.status)).length);
       } catch (e) {
@@ -111,7 +165,10 @@ export default function AnalyticsDashboard() {
       console.error('Failed to fetch analytics', e);
       setError(true);
     }
-  };
+  }, [selectedBranchId]);
+
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
 
   useEffect(() => {
     fetchData();
@@ -124,11 +181,29 @@ export default function AnalyticsDashboard() {
       if (document.visibilityState === 'visible') fetchData();
     };
     document.addEventListener('visibilitychange', onVis);
+
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchDataRef.current();
+      }, 400);
+    };
+    const unsubs = [
+      subscribe('order_update', scheduleRefresh),
+      subscribe('table_update', scheduleRefresh),
+      subscribe('kot_created', scheduleRefresh),
+      subscribe('bill_requested', scheduleRefresh),
+      subscribe('delivery_order_placed', scheduleRefresh),
+    ];
+
     return () => {
       clearInterval(t);
+      if (debounceTimer) clearTimeout(debounceTimer);
       document.removeEventListener('visibilitychange', onVis);
+      unsubs.forEach(u => u());
     };
-  }, [selectedBranchId]);
+  }, [fetchData, subscribe]);
 
   if (!kpi) {
     if (error) {

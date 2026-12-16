@@ -12,6 +12,7 @@ import { sendOrderConfirmationWA } from '../services/whatsappService';
 // Assuming io is exported from index.ts or a separate socket.ts file
 import { io } from '../index';
 import { verifyHmacSignature } from '../utils/security';
+import { clearAnalyticsCache } from './analytics.controller';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -120,6 +121,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
 
                 const newlyAddedItems = existingOrder.items.slice(-newOrderItemsCount);
                 await createKOTForOnlineOrder(existingOrder, newlyAddedItems);
+                await clearAnalyticsCache(restaurantId);
 
                 return res.status(200).json({ orderId: existingOrder._id, message: 'Added to existing table order.' });
             }
@@ -142,6 +144,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         });
 
         await newOrder.save();
+        await clearAnalyticsCache(restaurantId);
 
         // Save/Update Customer Data
         if (customerPhone) {
@@ -243,6 +246,7 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
 
             order.paymentStatus = 'PAID';
             await order.save();
+            await clearAnalyticsCache(order.restaurantId);
 
             // Create KOT to send to Kitchen
             await createKOTForOnlineOrder(order);
@@ -357,6 +361,7 @@ export const requestBill = async (req: Request, res: Response) => {
         
         order.status = 'BILLED';
         await order.save();
+        await clearAnalyticsCache(order.restaurantId);
         
         // Notify Waiter via Socket.io
         io.to(`restaurant_${order.restaurantId}_branch_${order.branchId}`).emit('bill_requested', { tableNumber: order.tableNumber, orderId: order._id });

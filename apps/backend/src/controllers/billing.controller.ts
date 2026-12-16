@@ -13,7 +13,9 @@ import { MenuItem } from '../models/MenuItem';
 import { buildLineItems, computeGSTBreakup, generateInvoiceNumber } from '../utils/gst';
 import { amountInWords } from '../utils/numberToWords';
 import { io } from '../index';
-import { getBaseQuery } from '../utils/queryHelpers';
+import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { getISTDateISO, getISTDayRange } from '../utils/istDate';
+import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
 import {
   upsertCustomer,
@@ -219,6 +221,7 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
 
     order.status = 'BILLED';
     await order.save();
+    await clearAnalyticsCache(restaurantId);
 
     // Notify Waiter/Customer via Socket.io
     io.to(`restaurant_${restaurantId}_branch_${req.user!.branchId}`).emit('order_update', { type: 'BILL_GENERATED', order });
@@ -583,6 +586,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     }
 
     // Emit real-time events
+    await clearAnalyticsCache(restaurantId);
     const emitBranchId = effectiveBranchId;
     const emitRoom = emitBranchId
       ? `restaurant_${restaurantId}_branch_${emitBranchId}`
@@ -705,10 +709,8 @@ export const razorpayWebhook = async (req: any, res: Response) => {
 export const eodSummary = async (req: AuthRequest, res: Response) => {
   try {
     const restaurantId = req.user!.restaurantId;
-    const dateStr = (req.query.date as string) || new Date().toISOString().slice(0, 10);
-    const [year, month, day] = dateStr.split('-').map(Number);
-    const start = new Date(year, month - 1, day, 0, 0, 0);
-    const end = new Date(year, month - 1, day, 23, 59, 59);
+    const dateStr = (req.query.date as string) || getISTDateISO();
+    const { start, end } = getISTDayRange(dateStr);
 
     const query = getBaseQuery(req);
 
@@ -779,7 +781,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Customer mobile number and name are required' });
     }
 
-    const branchId = req.user!.branchId;
+    const branchId = getCreateBranchId(req)?.toString();
 
     // 1. Server-side price & GST resolution for all menu/retail items
     const formattedItems = await resolveCatalogItems(
@@ -966,6 +968,8 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    await clearAnalyticsCache(restaurantId);
+
     const room = branchId
       ? `restaurant_${restaurantId}_branch_${branchId}`
       : `restaurant_${restaurantId}`;
@@ -1129,6 +1133,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     }
 
     await invoice.save();
+    await clearAnalyticsCache(req.user!.restaurantId);
 
     return res.json({ message: 'Invoice updated successfully', invoice });
   } catch (error: any) {

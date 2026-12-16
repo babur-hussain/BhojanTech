@@ -48,6 +48,7 @@ export interface MenuCategory {
 export interface ItemVariant {
     name: string;
     priceINR: number;
+    specialPriceINR?: number;
 }
 
 export interface MenuItem {

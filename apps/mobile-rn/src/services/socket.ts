@@ -8,6 +8,18 @@ let currentRestaurantId: string | null = null;
 let currentBranchId: string | null = null;
 const MAX_RECONNECT_DELAY = 30000; // 30s cap
 
+type SocketHandler = (...args: any[]) => void;
+const listenerRegistry = new Map<string, Set<SocketHandler>>();
+
+function bindRegisteredListeners(targetSocket: Socket) {
+    listenerRegistry.forEach((handlers, event) => {
+        handlers.forEach((handler) => {
+            targetSocket.off(event, handler);
+            targetSocket.on(event, handler);
+        });
+    });
+}
+
 export function connectSocket(token: string, restaurantId: string, branchId?: string | null) {
     currentRestaurantId = restaurantId;
     if (branchId !== undefined) {
@@ -34,6 +46,8 @@ export function connectSocket(token: string, restaurantId: string, branchId?: st
         reconnectionDelay: 1000,
         reconnectionDelayMax: MAX_RECONNECT_DELAY,
     });
+
+    bindRegisteredListeners(socket);
 
     socket.on('connect', () => {
         reconnectAttempts = 0;
@@ -74,7 +88,20 @@ export function getSocket(): Socket | null {
     return socket;
 }
 
-export function onSocketEvent(event: string, handler: (...args: any[]) => void) {
+export function onSocketEvent(event: string, handler: SocketHandler) {
+    let handlers = listenerRegistry.get(event);
+    if (!handlers) {
+        handlers = new Set();
+        listenerRegistry.set(event, handlers);
+    }
+    handlers.add(handler);
     socket?.on(event, handler);
-    return () => { socket?.off(event, handler); };
+
+    return () => {
+        handlers?.delete(handler);
+        if (handlers && handlers.size === 0) {
+            listenerRegistry.delete(event);
+        }
+        socket?.off(event, handler);
+    };
 }
