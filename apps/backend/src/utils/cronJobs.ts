@@ -4,6 +4,7 @@ import { AIInsight } from '../models/AIModels';
 import { buildRestaurantContext, generateDailyInsights } from '../services/claude.service';
 import { computeAndCacheAggregatedStats } from '../services/aggregationService';
 import { runAutoCloseSweepAllRestaurants } from '../services/autoCloseOrders.service';
+import { expireOldPoints } from '../services/loyaltyService';
 import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
 
@@ -58,6 +59,24 @@ export const initCronJobs = () => {
           }
         } catch (err) {
           console.error('[Cron] Error in daily AI insights cron job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Run daily at 02:00 AM IST for interim loyalty points expiry
+  cron.schedule(
+    '0 2 * * *',
+    async () => {
+      await withRedisLock('expire_old_points', 3600, async () => {
+        try {
+          const { expiredCustomers } = await expireOldPoints();
+          if (expiredCustomers > 0) {
+            console.log(`[Cron] Expired points for ${expiredCustomers} inactive customer(s)`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error expiring loyalty points:', err);
         }
       });
     },

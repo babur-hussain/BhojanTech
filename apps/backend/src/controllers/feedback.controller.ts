@@ -3,7 +3,7 @@ import { Request } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Feedback } from '../models/Feedback';
 import { Customer } from '../models/Customer';
-import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
+import { creditLoyaltyPoints } from '../services/loyaltyService';
 import mongoose from 'mongoose';
 
 // ─── Submit feedback (public, no auth — called from SMS link) ────────────────
@@ -74,26 +74,18 @@ export const resolveFeedback = async (req: AuthRequest, res: Response) => {
         feedback.resolvedAt = new Date();
         feedback.resolutionNote = resolutionNote;
 
-        // Give apology bonus points
+        // Give apology bonus points atomically & idempotently
         if (bonusPoints && bonusPoints > 0 && feedback.customerId) {
-            const customer = await Customer.findById(feedback.customerId);
-            if (customer) {
-                const balanceBefore = customer.loyaltyPoints;
-                const balanceAfter = balanceBefore + bonusPoints;
-                customer.loyaltyPoints = balanceAfter;
-                await customer.save();
-
-                await LoyaltyTransaction.create({
-                    customerId: customer._id,
-                    restaurantId,
-                    type: 'APOLOGY_BONUS',
-                    points: bonusPoints,
-                    balanceBefore,
-                    balanceAfter,
-                    description: `Apology bonus for low rating (${feedback.rating}★)`,
-                });
-
-                feedback.bonusPointsGiven = bonusPoints;
+            const creditRes = await creditLoyaltyPoints({
+                customerId: feedback.customerId,
+                restaurantId: restaurantId as string,
+                points: Number(bonusPoints),
+                type: 'APOLOGY_BONUS',
+                description: `Apology bonus for low rating (${feedback.rating}★)`,
+                idempotencyKey: `apology:${feedback._id.toString()}`,
+            });
+            if (!creditRes.alreadyApplied) {
+                feedback.bonusPointsGiven = Number(bonusPoints);
             }
         }
 
