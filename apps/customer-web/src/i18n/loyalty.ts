@@ -51,6 +51,15 @@ export const LOYALTY_STRINGS = {
     payAtCounterNote: (pts: number) =>
       `Pay at counter orders earn ~${pts} pts upon settlement. Pay online to redeem points now.`,
   },
+  coupons: {
+    sectionTitle: 'Promo Coupons',
+    placeholder: 'Enter promo code',
+    apply: 'Apply',
+    remove: 'Remove',
+    appliedLabel: (code: string, discount: number) => `${code} applied (−₹${discount.toFixed(2)})`,
+    availableOffers: 'Available Offers',
+    payAtCounterLabel: 'Add coupon code (staff will verify at counter)',
+  },
   tracking: {
     pointsEarnedBadge: (pts: number) => `You earned +${pts} loyalty points on this order!`,
   },
