@@ -44,3 +44,6 @@ expo-debug.log
 
 # Firebase Admin SDK credentials
 *-firebase-adminsdk-*.json
+
+# Android Gradle cache
+.gradle/
