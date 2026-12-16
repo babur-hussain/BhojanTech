@@ -35,6 +35,61 @@ import { buildSignedInvoicePdfUrl, verifyHmacSignature } from '../utils/security
 import { resolveCatalogItems, validateManualDiscount } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import { runInTransaction } from '../utils/transaction';
+import { withIdempotency } from '../utils/idempotency';
+
+/**
+ * Records matching DEBIT (Invoice) and CREDIT (Payment) entries in the customer ledger.
+ * Shared across `processPayment` and `createDirectBill`; non-fatal on ledger failure.
+ */
+async function recordInvoiceLedgerEntries(params: {
+  restaurantId: string;
+  branchId?: string;
+  staffId: string;
+  staffName: string;
+  customerPhone?: string;
+  invoice: any;
+}) {
+  const { restaurantId, branchId, staffId, staffName, customerPhone, invoice } = params;
+  if (!customerPhone || !invoice) return;
+  try {
+    const ledgerCustomer = await Customer.findByPhone(restaurantId, customerPhone);
+    if (!ledgerCustomer) return;
+    const custId = ledgerCustomer._id.toString();
+
+    await createLedgerEntry({
+      restaurantId,
+      branchId,
+      customerId: custId,
+      type: 'INVOICE',
+      direction: 'DEBIT',
+      amountINR: invoice.grandTotalINR,
+      referenceType: 'Invoice',
+      referenceId: invoice._id.toString(),
+      invoiceNumber: invoice.invoiceNumber,
+      notes: `Invoice ${invoice.invoiceNumber}`,
+      createdBy: staffId,
+      createdByName: staffName,
+    });
+
+    await createLedgerEntry({
+      restaurantId,
+      branchId,
+      customerId: custId,
+      type: 'PAYMENT',
+      direction: 'CREDIT',
+      amountINR: invoice.amountPaidINR,
+      referenceType: 'Invoice',
+      referenceId: invoice._id.toString(),
+      invoiceNumber: invoice.invoiceNumber,
+      paymentMode: invoice.paymentMode,
+      notes: `Payment for ${invoice.invoiceNumber} via ${invoice.paymentMode}`,
+      createdBy: staffId,
+      createdByName: staffName,
+    });
+  } catch (ledgerErr) {
+    console.error('[Ledger] Error auto-creating ledger entries:', ledgerErr);
+  }
+}
 
 export const getInvoice = async (req: AuthRequest, res: Response) => {
   try {
@@ -629,43 +684,14 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     }
 
     // ─ Auto-create Customer Ledger entries ────────────────────────────────────
-    if (customerPhone && invoice) {
-      try {
-        // Find customer by phone
-        const ledgerCustomer = await Customer.findByPhone(restaurantId, customerPhone);
-        if (ledgerCustomer) {
-          const custId = ledgerCustomer._id.toString();
-          const rId = restaurantId as string;
-          const bId = req.user!.branchId?.toString();
-          const staffId = req.user!.userId?.toString();
-          const staffName = req.user!.name || 'Staff';
-
-          // DEBIT: Invoice amount (customer owes)
-          await createLedgerEntry({
-            restaurantId: rId, branchId: bId, customerId: custId,
-            type: 'INVOICE', direction: 'DEBIT', amountINR: invoice.grandTotalINR,
-            referenceType: 'Invoice', referenceId: invoice._id.toString(),
-            invoiceNumber: invoice.invoiceNumber,
-            notes: `Invoice ${invoice.invoiceNumber}`,
-            createdBy: staffId, createdByName: staffName,
-          });
-
-          // CREDIT: Payment received
-          await createLedgerEntry({
-            restaurantId: rId, branchId: bId, customerId: custId,
-            type: 'PAYMENT', direction: 'CREDIT', amountINR: invoice.amountPaidINR,
-            referenceType: 'Invoice', referenceId: invoice._id.toString(),
-            invoiceNumber: invoice.invoiceNumber,
-            paymentMode: invoice.paymentMode,
-            notes: `Payment for ${invoice.invoiceNumber} via ${invoice.paymentMode}`,
-            createdBy: staffId, createdByName: staffName,
-          });
-        }
-      } catch (ledgerErr) {
-        console.error('[Ledger] Error auto-creating ledger entries:', ledgerErr);
-        // Non-fatal — don't fail the billing
-      }
-    }
+    await recordInvoiceLedgerEntries({
+      restaurantId: restaurantId as string,
+      branchId: effectiveBranchId || req.user!.branchId?.toString(),
+      staffId: req.user!.userId?.toString() || '',
+      staffName: req.user!.name || 'Staff',
+      customerPhone,
+      invoice,
+    });
 
     return res.status(201).json({ invoice });
   } catch (error: any) {
@@ -794,264 +820,298 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Customer mobile number and name are required' });
     }
 
-    const branchId = getCreateBranchId(req)?.toString();
+    return await withIdempotency(req, res, 'direct_bill', async () => {
+      const branchId = getCreateBranchId(req)?.toString();
 
-    // 1. Server-side price & GST resolution for all menu/retail items
-    const formattedItems = await resolveCatalogItems(
-      restaurantId!,
-      branchId,
-      items,
-      { allowCustomItems: true, defaultSentToKitchen: Boolean(sendToKitchen) }
-    );
-    const totalAmountINR = +formattedItems
-      .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
-      .toFixed(2);
+      // 1. Server-side price & GST resolution for all menu/retail items
+      const formattedItems = await resolveCatalogItems(
+        restaurantId!,
+        branchId,
+        items,
+        { allowCustomItems: true, defaultSentToKitchen: Boolean(sendToKitchen) }
+      );
+      const totalAmountINR = +formattedItems
+        .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
+        .toFixed(2);
 
-    // 2. Compute Invoice Data — use authoritative gstSlab
-    const lineItems = buildLineItems(formattedItems as any);
-    const subtotal = +lineItems.reduce((s, l) => s + l.lineTotal, 0).toFixed(2);
+      // 2. Compute Invoice Data — use authoritative gstSlab
+      const lineItems = buildLineItems(formattedItems as any);
+      const subtotal = +lineItems.reduce((s, l) => s + l.lineTotal, 0).toFixed(2);
 
-    // 3. Validate Loyalty & Discounts BEFORE creating Order/Invoice
-    const loyaltySettings = await getOrInitSettings(restaurantId as string);
-    let tierDiscountINR = 0;
-    let loyaltyRedemptionDiscount = 0;
+      // 3. Validate Loyalty & Discounts BEFORE creating Order/Invoice
+      const loyaltySettings = await getOrInitSettings(restaurantId as string);
+      let tierDiscountINR = 0;
+      let loyaltyRedemptionDiscount = 0;
 
-    if (customerPhone) {
-      const loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
-      if (loyaltyCustomer) {
-        if (shouldApplyTierDiscount) {
-          const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
-          tierDiscountINR = applyTierDiscount(subtotal, tierConfig);
-        }
-
-        if (pointsToRedeem && pointsToRedeem >= loyaltySettings.minimumRedemptionPoints) {
-          if (loyaltyCustomer.loyaltyPoints < pointsToRedeem) {
-            return res.status(400).json({ error: 'Insufficient loyalty points balance for redemption' });
+      if (customerPhone) {
+        const loyaltyCustomer = await Customer.findByPhone(restaurantId, customerPhone);
+        if (loyaltyCustomer) {
+          if (shouldApplyTierDiscount) {
+            const tierConfig = resolveTier(loyaltyCustomer.totalSpend, loyaltySettings.tiers);
+            tierDiscountINR = applyTierDiscount(subtotal, tierConfig);
           }
-          loyaltyRedemptionDiscount = +(pointsToRedeem / loyaltySettings.pointsPerRupeeRedemption).toFixed(2);
-        }
-      }
-    }
 
-    const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
-    const flatDiscount = Math.min(subtotal, +(tierDiscountINR + loyaltyRedemptionDiscount + manualDiscountINR).toFixed(2));
-
-    const gstBreakup = computeGSTBreakup(lineItems, flatDiscount);
-    const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-    const raw = Math.max(0, subtotal - flatDiscount);
-    const rounded = Math.round(raw);
-    const roundOff = +(rounded - raw).toFixed(2);
-    const grandTotal = rounded;
-
-    let branchPrefix: string | undefined;
-    if (branchId) {
-      const branch = await Branch.findById(branchId).select('invoicePrefix').lean() as any;
-      branchPrefix = branch?.invoicePrefix;
-    }
-
-    // 4. Atomically deduct retail stock + create Order & Invoice inside a transaction
-    const { order, invoice } = await runInTransaction(async (session) => {
-      const sessionOpt = session ? { session } : {};
-
-      for (const fi of formattedItems) {
-        if (fi.isRetailItem && fi.retailItemId) {
-          const updated = await RetailItem.findOneAndUpdate(
-            { _id: fi.retailItemId, restaurantId, stock: { $gte: fi.quantity } },
-            { $inc: { stock: -fi.quantity } },
-            { new: true, ...sessionOpt }
-          );
-          if (!updated) {
-            throw new AppError(`Insufficient stock for ${fi.name}`, 400, 'INSUFFICIENT_STOCK');
+          if (pointsToRedeem && pointsToRedeem >= loyaltySettings.minimumRedemptionPoints) {
+            if (loyaltyCustomer.loyaltyPoints < pointsToRedeem) {
+              return { statusCode: 400, body: { error: 'Insufficient loyalty points balance for redemption' } };
+            }
+            loyaltyRedemptionDiscount = +(pointsToRedeem / loyaltySettings.pointsPerRupeeRedemption).toFixed(2);
           }
         }
       }
 
-      const [createdOrder] = await Order.create(
-        [{
-          restaurantId,
-          ...(branchId ? { branchId } : {}),
-          isOnlineOrder: true, // Bypass table requirement
-          deliveryPlatform: 'MANUAL',
-          waiterId: req.user!.userId,
-          waiterName: req.user!.name || 'Staff',
-          items: formattedItems,
-          totalAmountINR,
-          status: 'COMPLETED',
-          customerName,
-          customerPhone,
-          paymentMode,
-          paymentStatus: 'PAID',
-        }],
-        session ? { session } : undefined
-      );
+      const manualDiscountINR = validateManualDiscount(req, discount, subtotal);
+      const flatDiscount = Math.min(subtotal, +(tierDiscountINR + loyaltyRedemptionDiscount + manualDiscountINR).toFixed(2));
 
-      const seq = await (InvoiceSequence as any).getNextSequence(
-        new mongoose.Types.ObjectId(restaurantId as string),
-        branchId ? new mongoose.Types.ObjectId(branchId as string) : undefined
-      );
-      const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
-      const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
+      const gstBreakup = computeGSTBreakup(lineItems, flatDiscount);
+      const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
+      const raw = Math.max(0, subtotal - flatDiscount);
+      const rounded = Math.round(raw);
+      const roundOff = +(rounded - raw).toFixed(2);
+      const grandTotal = rounded;
 
-      const [createdInvoice] = await Invoice.create(
-        [{
-          invoiceNumber,
-          restaurantId,
-          branchId: branchId || undefined,
-          orderId: createdOrder._id,
-          tableNumber: 'DIRECT',
-          waiterName: createdOrder.waiterName,
-          orderType,
-          lineItems,
-          subtotalINR: subtotal,
-          gstBreakup,
-          totalGSTINR: totalGST,
-          discount: flatDiscount > 0
-            ? {
-                type: discount?.type || 'FLAT',
-                value: discount?.value || flatDiscount,
-                flatAmount: flatDiscount,
-                approvedBy: discount?.approvedBy || (tierDiscountINR > 0 ? 'LOYALTY_TIER' : 'SYSTEM'),
-              }
-            : undefined,
-          roundOff,
-          grandTotalINR: grandTotal,
-          payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
-          paymentMode,
-          amountPaidINR: amountPaidINR ?? grandTotal,
-          changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
-          totalInWords,
-          totalInWordHindi,
-          customerPhone,
-          customerName,
-          dailySequence: seq,
-        }],
-        session ? { session } : undefined
-      );
+      let branchPrefix: string | undefined;
+      if (branchId) {
+        const branch = await Branch.findById(branchId).select('invoicePrefix').lean() as any;
+        branchPrefix = branch?.invoicePrefix;
+      }
 
-      return { order: createdOrder, invoice: createdInvoice };
-    });
+      // 4. Atomically deduct retail stock + create Order & Invoice inside a transaction
+      const isOnline = orderType === 'ONLINE';
+      const { order, invoice } = await runInTransaction(async (session) => {
+        const sessionOpt = session ? { session } : {};
 
-    // 5. Update Loyalty (similar to processPayment)
-    let loyaltyInfo: any = null;
-    if (customerPhone && grandTotal > 0) {
-      try {
-        const { customer, isFirstVisit, isBirthdayMonth } = await upsertCustomer(
-          restaurantId as string,
-          customerPhone,
-          customerName || order.customerName || 'Guest',
-          grandTotal,
-          (order._id as any).toString(),
-          order.items
-            .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
-            .map((i) => ({ name: i.name, menuItemId: i.menuItemId!.toString(), quantity: i.quantity })),
-          undefined, // referredByCode
-          customerDob ? new Date(customerDob) : undefined
-        );
-
-        if (pointsToRedeem && loyaltyRedemptionDiscount > 0) {
-          await redeemPoints(
-            customer._id.toString(),
-            restaurantId as string,
-            pointsToRedeem,
-            (order._id as any).toString(),
-            loyaltySettings
-          );
+        for (const fi of formattedItems) {
+          if (fi.isRetailItem && fi.retailItemId) {
+            const updated = await RetailItem.findOneAndUpdate(
+              { _id: fi.retailItemId, restaurantId, stock: { $gte: fi.quantity } },
+              { $inc: { stock: -fi.quantity } },
+              { new: true, ...sessionOpt }
+            );
+            if (!updated) {
+              throw new AppError(`Insufficient stock for ${fi.name}`, 400, 'INSUFFICIENT_STOCK');
+            }
+          }
         }
 
-        const { pointsEarned, newBalance } = await earnPoints(
-          customer,
-          grandTotal,
-          (order._id as any).toString(),
-          loyaltySettings,
-          isFirstVisit,
-          isBirthdayMonth
+        const [createdOrder] = await Order.create(
+          [{
+            restaurantId,
+            ...(branchId ? { branchId } : {}),
+            isOnlineOrder: isOnline,
+            ...(isOnline ? { deliveryPlatform: 'MANUAL' } : { tableNumber: 'TAKEAWAY' }),
+            waiterId: req.user!.userId,
+            waiterName: req.user!.name || 'Staff',
+            items: formattedItems,
+            totalAmountINR,
+            status: 'COMPLETED',
+            customerName,
+            customerPhone,
+            paymentMode,
+            paymentStatus: 'PAID',
+          }],
+          session ? { session } : undefined
         );
 
-        loyaltyInfo = {
-          customerId: customer._id,
-          customerName: customer.name,
-          tier: customer.tier,
-          pointsEarned,
-          pointsRedeemed: pointsToRedeem || 0,
-          newBalance,
-          tierDiscountINR,
-          };
-      } catch (loyaltyErr) {
-        console.error('[Loyalty] Error processing loyalty:', loyaltyErr);
-      }
-    }
+        const sequenceBranchId = branchPrefix ? branchId : undefined;
+        let createdInvoice: any = null;
+        let attempts = 0;
+        let finalError: any = null;
 
-    await clearAnalyticsCache(restaurantId);
+        while (attempts < 5 && !createdInvoice) {
+          try {
+            attempts++;
+            const seq = await (InvoiceSequence as any).getNextSequence(
+              new mongoose.Types.ObjectId(restaurantId as string),
+              sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
+            );
+            const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
+            const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
 
-    const room = branchId
-      ? `restaurant_${restaurantId}_branch_${branchId}`
-      : `restaurant_${restaurantId}`;
+            const [doc] = await Invoice.create(
+              [{
+                invoiceNumber,
+                restaurantId,
+                branchId: branchId || undefined,
+                orderId: createdOrder._id,
+                tableNumber: isOnline ? 'DIRECT' : 'TAKEAWAY',
+                waiterName: createdOrder.waiterName,
+                orderType,
+                lineItems,
+                subtotalINR: subtotal,
+                gstBreakup,
+                totalGSTINR: totalGST,
+                discount: flatDiscount > 0
+                  ? {
+                      type: discount?.type || 'FLAT',
+                      value: discount?.value || flatDiscount,
+                      flatAmount: flatDiscount,
+                      approvedBy: discount?.approvedBy || (tierDiscountINR > 0 ? 'LOYALTY_TIER' : 'SYSTEM'),
+                    }
+                  : undefined,
+                roundOff,
+                grandTotalINR: grandTotal,
+                payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
+                paymentMode,
+                amountPaidINR: amountPaidINR ?? grandTotal,
+                changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
+                totalInWords,
+                totalInWordHindi,
+                customerPhone,
+                customerName,
+                dailySequence: seq,
+              }],
+              session ? { session } : undefined
+            );
+            createdInvoice = doc;
+          } catch (seqErr: any) {
+            if (seqErr?.code === 11000) {
+              finalError = seqErr;
+            } else {
+              throw seqErr;
+            }
+          }
+        }
 
-    // Only push a KOT to Kitchen Display if explicitly enabled by POS toggle
-    if (sendToKitchen) {
-      const menuItems = formattedItems.filter((item: any) => !item.isRetailItem && !!item.menuItemId);
-      if (menuItems.length > 0) {
-        const menuItemIds = menuItems
-          .map((i: any) => i.menuItemId)
-          .filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
-        const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } }).lean();
-        const categoryIds = dbMenuItems.map((m) => m.categoryId);
-        const categories = await MenuCategory.find({ _id: { $in: categoryIds } }).lean();
+        if (!createdInvoice) {
+          throw finalError || new Error('Failed to generate invoice number.');
+        }
 
-        const kotItems = menuItems.map((item: any) => {
-          const menuItem = dbMenuItems.find((m) => m._id.toString() === item.menuItemId.toString());
-          const category = categories.find((c) => c._id.toString() === menuItem?.categoryId?.toString());
-          return {
-            orderItemId: item._id,
-            menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId)
-              ? item.menuItemId
-              : new mongoose.Types.ObjectId(),
-            categoryId: menuItem?.categoryId || new mongoose.Types.ObjectId(),
-            station: category?.station || 'General',
-            name: item.name,
-            variantName: item.variantName,
-            quantity: item.quantity,
-            status: 'PENDING',
-          };
-        });
-
-        const newKOT = await KOT.create({
-          restaurantId: order.restaurantId,
-          branchId: order.branchId,
-          orderId: order._id,
-          tableNumber: 'TAKEAWAY',
-          waiterName: order.waiterName,
-          isOnlineOrder: false,
-          customerName: order.customerName,
-          items: kotItems,
-          status: 'PENDING',
-        });
-        io.to(room).emit('kot_created', newKOT);
-      }
-    }
-
-    io.to(room).emit('order_update', {
-      type: 'ORDER_COMPLETED',
-      orderId: order._id,
-      branchId: order.branchId,
-    });
-
-    // Send Invoice via WhatsApp if customerPhone is present
-    if (customerPhone && sendWhatsApp !== false && customerPhone !== '9999999999') {
-      const API_URL = process.env.API_URL || 'https://server.bhojantech.lfvs.in';
-      const invoiceUrl = buildSignedInvoicePdfUrl(API_URL, invoice._id.toString());
-      sendInvoiceWA(customerPhone, invoiceUrl, invoice.invoiceNumber, {
-        restaurantId: req.user!.restaurantId,
-        branchId: order.branchId ? order.branchId.toString() : '',
-        customerName: customerName || undefined,
-        amount: invoice.grandTotalINR,
-        date: invoice.createdAt
-      }).catch(err => {
-        console.error('[WhatsApp] Failed to send invoice:', err);
+        return { order: createdOrder, invoice: createdInvoice };
       });
-    }
 
-    return res.status(201).json({ invoice, loyaltyInfo, order });
+      // 5. Update Loyalty (similar to processPayment)
+      let loyaltyInfo: any = null;
+      if (customerPhone && grandTotal > 0) {
+        try {
+          const { customer, isFirstVisit, isBirthdayMonth } = await upsertCustomer(
+            restaurantId as string,
+            customerPhone,
+            customerName || order.customerName || 'Guest',
+            grandTotal,
+            (order._id as any).toString(),
+            order.items
+              .filter((i: any) => i.menuItemId && i.menuItemId.toString() !== '000000000000000000000000')
+              .map((i) => ({ name: i.name, menuItemId: i.menuItemId!.toString(), quantity: i.quantity })),
+            undefined,
+            customerDob === null ? null : (customerDob ? new Date(customerDob) : undefined)
+          );
+
+          if (pointsToRedeem && loyaltyRedemptionDiscount > 0) {
+            await redeemPoints(
+              customer._id.toString(),
+              restaurantId as string,
+              pointsToRedeem,
+              (order._id as any).toString(),
+              loyaltySettings
+            );
+          }
+
+          const { pointsEarned, newBalance } = await earnPoints(
+            customer,
+            grandTotal,
+            (order._id as any).toString(),
+            loyaltySettings,
+            isFirstVisit,
+            isBirthdayMonth
+          );
+
+          loyaltyInfo = {
+            customerId: customer._id,
+            customerName: customer.name,
+            tier: customer.tier,
+            pointsEarned,
+            pointsRedeemed: pointsToRedeem || 0,
+            newBalance,
+            tierDiscountINR,
+            loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
+          };
+        } catch (loyaltyErr) {
+          console.error('[Loyalty] Error processing loyalty:', loyaltyErr);
+        }
+      }
+
+      await clearAnalyticsCache(restaurantId);
+
+      const room = branchId
+        ? `restaurant_${restaurantId}_branch_${branchId}`
+        : `restaurant_${restaurantId}`;
+
+      // Only push a KOT to Kitchen Display if explicitly enabled by POS toggle
+      if (sendToKitchen) {
+        const menuItems = formattedItems.filter((item: any) => !item.isRetailItem && !!item.menuItemId);
+        if (menuItems.length > 0) {
+          const menuItemIds = menuItems
+            .map((i: any) => i.menuItemId)
+            .filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
+          const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } }).lean();
+          const categoryIds = dbMenuItems.map((m) => m.categoryId);
+          const categories = await MenuCategory.find({ _id: { $in: categoryIds } }).lean();
+
+          const kotItems = menuItems.map((item: any) => {
+            const menuItem = dbMenuItems.find((m) => m._id.toString() === item.menuItemId.toString());
+            const category = categories.find((c) => c._id.toString() === menuItem?.categoryId?.toString());
+            return {
+              orderItemId: item._id,
+              menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId)
+                ? item.menuItemId
+                : new mongoose.Types.ObjectId(),
+              categoryId: menuItem?.categoryId || new mongoose.Types.ObjectId(),
+              station: category?.station || 'General',
+              name: item.name,
+              variantName: item.variantName,
+              quantity: item.quantity,
+              status: 'PENDING',
+            };
+          });
+
+          const newKOT = await KOT.create({
+            restaurantId: order.restaurantId,
+            branchId: order.branchId,
+            orderId: order._id,
+            tableNumber: 'TAKEAWAY',
+            waiterName: order.waiterName,
+            isOnlineOrder: false,
+            customerName: order.customerName,
+            items: kotItems,
+            status: 'PENDING',
+          });
+          io.to(room).emit('kot_created', newKOT);
+        }
+      }
+
+      io.to(room).emit('order_update', {
+        type: 'ORDER_COMPLETED',
+        orderId: order._id,
+        branchId: order.branchId,
+      });
+
+      // Send Invoice via WhatsApp if customerPhone is present
+      if (customerPhone && sendWhatsApp !== false && customerPhone !== '9999999999') {
+        const API_URL = process.env.API_URL || 'https://server.bhojantech.lfvs.in';
+        const invoiceUrl = buildSignedInvoicePdfUrl(API_URL, invoice._id.toString());
+        sendInvoiceWA(customerPhone, invoiceUrl, invoice.invoiceNumber, {
+          restaurantId: req.user!.restaurantId,
+          branchId: order.branchId ? order.branchId.toString() : '',
+          customerName: customerName || undefined,
+          amount: invoice.grandTotalINR,
+          date: invoice.createdAt
+        }).catch(err => {
+          console.error('[WhatsApp] Failed to send invoice:', err);
+        });
+      }
+
+      await recordInvoiceLedgerEntries({
+        restaurantId: restaurantId as string,
+        branchId: branchId || req.user!.branchId?.toString(),
+        staffId: req.user!.userId?.toString() || '',
+        staffName: req.user!.name || 'Staff',
+        customerPhone,
+        invoice,
+      });
+
+      return { statusCode: 201, body: { invoice, loyaltyInfo, order } };
+    });
   } catch (err) {
     if (err instanceof AppError) {
       return res.status(err.statusCode).json({ error: err.message });

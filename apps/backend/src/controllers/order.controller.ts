@@ -10,6 +10,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { clearAnalyticsCache } from './analytics.controller';
 import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
+import { withIdempotency } from '../utils/idempotency';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import mongoose from 'mongoose';
@@ -278,90 +279,92 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'At least one item is required' });
     }
 
-    const menuItemsInput = items || [];
-    const retailItemsInput = (req.body.retailItems || []).map((r: any) => ({
-      ...r,
-      retailItemId: r.retailItemId || r._id,
-      isRetailItem: true,
-    }));
+    return await withIdempotency(req, res, 'takeaway_order', async () => {
+      const menuItemsInput = items || [];
+      const retailItemsInput = (req.body.retailItems || []).map((r: any) => ({
+        ...r,
+        retailItemId: r.retailItemId || r._id,
+        isRetailItem: true,
+      }));
 
-    const formattedItems = await resolveCatalogItems(
-      restaurantId!,
-      branchId?.toString(),
-      [...menuItemsInput, ...retailItemsInput],
-      { allowCustomItems: true, defaultSentToKitchen: shouldSendToKitchen }
-    );
+      const formattedItems = await resolveCatalogItems(
+        restaurantId!,
+        branchId?.toString(),
+        [...menuItemsInput, ...retailItemsInput],
+        { allowCustomItems: true, defaultSentToKitchen: shouldSendToKitchen }
+      );
 
-    const totalAmountINR = +formattedItems
-      .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
-      .toFixed(2);
+      const totalAmountINR = +formattedItems
+        .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
+        .toFixed(2);
 
-    const order = await Order.create({
-      restaurantId,
-      ...(branchId ? { branchId } : {}),
-      // Takeaway orders have no table — use null/undefined instead of a fake ObjectId
-      tableNumber: 'TAKEAWAY',
-      waiterId: req.user!.userId,
-      waiterName: req.user!.name || 'Staff',
-      items: formattedItems,
-      totalAmountINR,
-      customerName,
-      customerPhone,
-      status: 'OPEN',
-      isOnlineOrder: false,
-    });
-
-    // Create KOT only for real menu items and only when sendToKitchen is enabled
-    const menuItems = formattedItems.filter((item: any) => !!item.menuItemId);
-    if (shouldSendToKitchen && menuItems.length > 0) {
-      const menuItemIds = menuItems.map((i: any) => i.menuItemId).filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
-      
-      const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } });
-      const categoryIds = dbMenuItems.map(m => m.categoryId);
-      const categories = await MenuCategory.find({ _id: { $in: categoryIds } });
-
-      const kotItems = menuItems.map((item: any) => {
-        const menuItem = dbMenuItems.find(m => m._id.toString() === item.menuItemId.toString());
-        const category = categories.find(c => c._id.toString() === menuItem?.categoryId.toString());
-        return {
-          orderItemId: item._id,
-          menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId) ? item.menuItemId : new mongoose.Types.ObjectId(),
-          categoryId: menuItem?.categoryId || new mongoose.Types.ObjectId(),
-          station: category?.station || 'General',
-          name: item.name,
-          variantName: item.variantName,
-          quantity: item.quantity,
-          status: 'PENDING',
-        };
-      });
-
-      const newKOT = new KOT({
-        restaurantId: order.restaurantId,
-        branchId: order.branchId,
-        orderId: order._id,
-        tableNumber: order.tableNumber,
-        waiterName: order.waiterName,
+      const order = await Order.create({
+        restaurantId,
+        ...(branchId ? { branchId } : {}),
+        // Takeaway orders have no table — use null/undefined instead of a fake ObjectId
+        tableNumber: 'TAKEAWAY',
+        waiterId: req.user!.userId,
+        waiterName: req.user!.name || 'Staff',
+        items: formattedItems,
+        totalAmountINR,
+        customerName,
+        customerPhone,
+        status: 'OPEN',
         isOnlineOrder: false,
-        customerName: order.customerName,
-        items: kotItems,
-        status: 'PENDING',
       });
-      await newKOT.save();
+
+      // Create KOT only for real menu items and only when sendToKitchen is enabled
+      const menuItems = formattedItems.filter((item: any) => !!item.menuItemId);
+      if (shouldSendToKitchen && menuItems.length > 0) {
+        const menuItemIds = menuItems.map((i: any) => i.menuItemId).filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
+        
+        const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } });
+        const categoryIds = dbMenuItems.map(m => m.categoryId);
+        const categories = await MenuCategory.find({ _id: { $in: categoryIds } });
+
+        const kotItems = menuItems.map((item: any) => {
+          const menuItem = dbMenuItems.find(m => m._id.toString() === item.menuItemId.toString());
+          const category = categories.find(c => c._id.toString() === menuItem?.categoryId.toString());
+          return {
+            orderItemId: item._id,
+            menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId) ? item.menuItemId : new mongoose.Types.ObjectId(),
+            categoryId: menuItem?.categoryId || new mongoose.Types.ObjectId(),
+            station: category?.station || 'General',
+            name: item.name,
+            variantName: item.variantName,
+            quantity: item.quantity,
+            status: 'PENDING',
+          };
+        });
+
+        const newKOT = new KOT({
+          restaurantId: order.restaurantId,
+          branchId: order.branchId,
+          orderId: order._id,
+          tableNumber: order.tableNumber,
+          waiterName: order.waiterName,
+          isOnlineOrder: false,
+          customerName: order.customerName,
+          items: kotItems,
+          status: 'PENDING',
+        });
+        await newKOT.save();
+
+        const room = branchId
+          ? `restaurant_${restaurantId}_branch_${branchId}`
+          : `restaurant_${restaurantId}`;
+        io.to(room).emit('kot_created', newKOT);
+      }
+
+      await clearAnalyticsCache(restaurantId);
 
       const room = branchId
         ? `restaurant_${restaurantId}_branch_${branchId}`
         : `restaurant_${restaurantId}`;
-      io.to(room).emit('kot_created', newKOT);
-    }
+      io.to(room).emit('order_update', { type: 'NEW_ORDER', order });
 
-    await clearAnalyticsCache(restaurantId);
-
-    const room = branchId
-      ? `restaurant_${restaurantId}_branch_${branchId}`
-      : `restaurant_${restaurantId}`;
-    io.to(room).emit('order_update', { type: 'NEW_ORDER', order });
-
-    return res.status(201).json(order);
+      return { statusCode: 201, body: order };
+    });
   } catch (error) {
     console.error('Error creating takeaway order:', error);
     return res.status(500).json({ error: 'Server error' });

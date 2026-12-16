@@ -103,6 +103,7 @@ interface POSTab {
     sendWhatsApp: boolean;
     pendingOrderId: string | null;
     editingInvoiceId: string | null;
+    idempotencyKey: string;
 }
 
 interface CreatedInvoice {
@@ -169,6 +170,10 @@ function sanitizeSlab(slab?: number): 0 | 5 | 12 | 18 {
     return (VALID_SLABS.has(n) ? n : 0) as 0 | 5 | 12 | 18;
 }
 
+function createIdempotencyKey(): string {
+    return `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function createEmptyTab(): POSTab {
     return {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -191,6 +196,7 @@ function createEmptyTab(): POSTab {
         sendWhatsApp: true,
         pendingOrderId: null,
         editingInvoiceId: null,
+        idempotencyKey: createIdempotencyKey(),
     };
 }
 
@@ -272,7 +278,17 @@ export default function NewBillModal({
     const updateActiveTab = useCallback(
         (updates: Partial<POSTab>) => {
             setTabs((prev) =>
-                prev.map((t) => (t.id === activeTab.id ? { ...t, ...updates } : t)),
+                prev.map((t) =>
+                    t.id === activeTab.id
+                        ? {
+                              ...t,
+                              ...updates,
+                              ...(updates.cart
+                                  ? { idempotencyKey: createIdempotencyKey() }
+                                  : {}),
+                          }
+                        : t,
+                ),
             );
         },
         [activeTab?.id],
@@ -921,9 +937,8 @@ export default function NewBillModal({
                 return;
             }
 
-            // 2. Create Takeaway Order (or reuse pendingOrderId on retry so we never duplicate KOTs)
-            let orderId = activeTab.pendingOrderId;
-            if (!orderId) {
+            // 2. KOT Only path (explicit kitchen order with idempotency protection)
+            if (!settleNow) {
                 const branchId = getActiveBranchId();
                 const orderRes = await api<{ _id?: string; id?: string }>(
                     Endpoints.ORDER_TAKEAWAY,
@@ -931,9 +946,10 @@ export default function NewBillModal({
                         method: 'POST',
                         body: {
                             orderType: 'TAKEAWAY',
-                            sendToKitchen: settleNow ? sendToKitchen : true,
+                            sendToKitchen: true,
                             items: menuPayload,
                             retailItems: retailPayload,
+                            idempotencyKey: activeTab.idempotencyKey,
                             ...(cleanPhone ? { customerPhone: cleanPhone } : {}),
                             ...(activeTab.customerName.trim()
                                 ? { customerName: activeTab.customerName.trim() }
@@ -942,16 +958,9 @@ export default function NewBillModal({
                         },
                     },
                 );
-                orderId = orderRes?._id || orderRes?.id || null;
-                if (!orderId) {
+                if (!orderRes?._id && !orderRes?.id) {
                     throw new Error('Server did not return an order ID.');
                 }
-                if (settleNow) {
-                    updateActiveTab({ pendingOrderId: orderId });
-                }
-            }
-
-            if (!settleNow) {
                 haptic('notificationSuccess');
                 setShowCheckoutSheet(false);
                 resetOrCloseTab();
@@ -965,28 +974,66 @@ export default function NewBillModal({
                 return;
             }
 
-            // 3. Process Payment & Generate Authoritative Invoice (100% Web DirectPOS parity)
-            const payRes = await api<{ invoice: CreatedInvoice }>(Endpoints.BILLING_PAY, {
-                method: 'POST',
-                body: {
-                    orderId,
-                    orderType: 'TAKEAWAY',
-                    paymentMode: activeTab.paymentMode,
-                    payments: paymentsPayload,
-                    amountPaidINR: amountPaid,
-                    discount: discountPayload,
-                    customerPhone: finalPhone,
-                    customerName: finalName,
-                    customerDob: dobCheck.iso,
-                    sendWhatsApp: activeTab.sendWhatsApp,
-                    applyTierDiscount: activeTab.applyTierDiscount,
-                    ...(parsedRedeemPts >= activeTab.minRedeemPoints && parsedRedeemPts > 0
-                        ? { redeemPoints: parsedRedeemPts }
-                        : {}),
-                    retailItems: [],
-                    additionalMenuItems: [],
-                },
-            });
+            // 3. Atomic direct invoice settlement (order + retail stock + invoice in 1 transaction)
+            let payRes: { invoice: CreatedInvoice };
+            if (activeTab.pendingOrderId) {
+                payRes = await api<{ invoice: CreatedInvoice }>(Endpoints.BILLING_PAY, {
+                    method: 'POST',
+                    body: {
+                        orderId: activeTab.pendingOrderId,
+                        orderType: 'TAKEAWAY',
+                        paymentMode: activeTab.paymentMode,
+                        payments: paymentsPayload,
+                        amountPaidINR: amountPaid,
+                        discount: discountPayload,
+                        customerPhone: finalPhone,
+                        customerName: finalName,
+                        customerDob: dobCheck.iso,
+                        sendWhatsApp: activeTab.sendWhatsApp,
+                        applyTierDiscount: activeTab.applyTierDiscount,
+                        ...(parsedRedeemPts >= activeTab.minRedeemPoints && parsedRedeemPts > 0
+                            ? { redeemPoints: parsedRedeemPts }
+                            : {}),
+                        retailItems: [],
+                        additionalMenuItems: [],
+                    },
+                });
+            } else {
+                const directItems = [
+                    ...menuPayload,
+                    ...retailPayload.map((r) => ({
+                        retailItemId: r._id,
+                        isRetailItem: true,
+                        name: r.name,
+                        quantity: r.quantity,
+                        priceAtOrderTime: r.priceAtOrderTime,
+                        gstSlab: r.gstSlab,
+                    })),
+                ];
+                const branchId = getActiveBranchId();
+                payRes = await api<{ invoice: CreatedInvoice }>(Endpoints.BILLING_DIRECT, {
+                    method: 'POST',
+                    body: {
+                        orderType: 'TAKEAWAY',
+                        items: directItems,
+                        paymentMode: activeTab.paymentMode,
+                        payments: paymentsPayload,
+                        amountPaidINR: amountPaid,
+                        discount: discountPayload,
+                        customerPhone: finalPhone,
+                        customerName: finalName,
+                        customerDob: dobCheck.iso,
+                        sendWhatsApp: activeTab.sendWhatsApp,
+                        sendToKitchen,
+                        applyTierDiscount: activeTab.applyTierDiscount,
+                        ...(parsedRedeemPts >= activeTab.minRedeemPoints && parsedRedeemPts > 0
+                            ? { redeemPoints: parsedRedeemPts }
+                            : {}),
+                        ...(branchId ? { branchId } : {}),
+                        idempotencyKey: activeTab.idempotencyKey,
+                    },
+                });
+            }
 
             const invoiceId = payRes?.invoice?._id || payRes?.invoice?.id;
             haptic('notificationSuccess');

@@ -53,7 +53,11 @@ interface POSTab {
   discountVal: string;
   showDiscount: boolean;
   sendWhatsApp: boolean;
+  idempotencyKey: string;
 }
+
+const createIdempotencyKey = () =>
+  `pos_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
 const createEmptyTab = (): POSTab => ({
   id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
@@ -67,6 +71,7 @@ const createEmptyTab = (): POSTab => ({
   discountVal: '',
   showDiscount: false,
   sendWhatsApp: true,
+  idempotencyKey: createIdempotencyKey(),
 });
 
 const POS_VIEW_MODE_KEY = 'resto_pos_view_mode';
@@ -168,7 +173,7 @@ export default function DirectPOS() {
       prev.map((t) => {
         if (t.id !== activeTab.id) return t;
         const newCart = typeof updater === 'function' ? updater(t.cart) : updater;
-        return { ...t, cart: newCart };
+        return { ...t, cart: newCart, idempotencyKey: createIdempotencyKey() };
       })
     );
   };
@@ -201,6 +206,7 @@ export default function DirectPOS() {
   const [itemForVariant, setItemForVariant] = useState<any>(null);
 
   const [paying, setPaying] = useState(false);
+  const inFlightRef = useRef(false);
   const [customer, setCustomer] = useState<any>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [, setSuggLoading] = useState(false);
@@ -463,12 +469,13 @@ export default function DirectPOS() {
   }, [searchQuery, selectedCategory, showRetailTab, activeTabId]);
 
   const handleProceed = useCallback(async () => {
-    if (cart.length === 0 || paying) return;
+    if (cart.length === 0 || paying || inFlightRef.current) return;
     if (splitInvalid) {
       toast.warning(`Split total ₹${splitsTotal} must match payable total ₹${payableTotal}`);
       return;
     }
 
+    inFlightRef.current = true;
     try {
       setPaying(true);
       const menuCartItems = cart.filter((c) => c.type === 'menu');
@@ -510,28 +517,30 @@ export default function DirectPOS() {
         toast.success('Invoice updated!');
         navigate(`/invoice/${editInvoiceId}`);
       } else {
-        const res = await api.post('/orders/takeaway', {
-          orderType: 'TAKEAWAY',
-          sendToKitchen,
-          items: menuCartItems.map((c) => ({
-            menuItemId: c.id,
+        const directItems = [
+          ...menuCartItems.map((c) => ({
+            ...(c.id.startsWith('custom-') ? {} : { menuItemId: c.id }),
             name: c.name,
             variantName: c.variantName,
             quantity: c.quantity,
             priceAtOrderTime: c.price,
             gstSlab: c.gstSlab,
           })),
-          retailItems: retailCartItems.map((c) => ({
-            _id: c.id,
+          ...retailCartItems.map((c) => ({
+            retailItemId: c.id,
+            isRetailItem: true,
             name: c.name,
             quantity: c.quantity,
             priceAtOrderTime: c.price,
             gstSlab: c.gstSlab,
           })),
-        });
+        ];
 
-        const payRes = await api.post('/billing/pay', {
-          orderId: res.data._id,
+        // Atomic direct billing: creates order + retail deduction + invoice in a single transaction
+        // with idempotencyKey protection — never leaves stranded Open orders if payment fails.
+        const payRes = await api.post('/billing/direct', {
+          orderType: 'TAKEAWAY',
+          items: directItems,
           paymentMode,
           payments: paymentsPayload,
           amountPaidINR: payableTotal,
@@ -540,8 +549,8 @@ export default function DirectPOS() {
           customerName: customerName.trim() || 'Walk-in Customer',
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
           sendWhatsApp,
-          retailItems: [],
-          additionalMenuItems: [],
+          sendToKitchen,
+          idempotencyKey: activeTab.idempotencyKey,
         });
 
         toast.success(`Invoice ${payRes.data.invoice.invoiceNumber || ''} created!`);
@@ -571,6 +580,7 @@ export default function DirectPOS() {
               : 'Failed to create invoice. Please try again.';
       toast.error(errMsg);
     } finally {
+      inFlightRef.current = false;
       setPaying(false);
     }
   }, [
@@ -592,6 +602,7 @@ export default function DirectPOS() {
     sendToKitchen,
     tabs,
     activeTab?.id,
+    activeTab?.idempotencyKey,
     navigate,
     setSearchParams,
   ]);
