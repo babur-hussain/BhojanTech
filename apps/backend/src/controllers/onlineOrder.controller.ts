@@ -9,8 +9,7 @@ import { Branch } from '../models/Branch';
 import { MenuItem } from '../models/MenuItem';
 import { razorpay } from '../config/razorpay';
 import { sendOrderConfirmationWA } from '../services/whatsappService';
-// Assuming io is exported from index.ts or a separate socket.ts file
-import { io } from '../index';
+import { emitToRoom } from '../utils/socket';
 import { verifyHmacSignature } from '../utils/security';
 import { clearAnalyticsCache } from './analytics.controller';
 import jwt from 'jsonwebtoken';
@@ -500,8 +499,8 @@ const createKOTForOnlineOrder = async (order: any, specificItems?: any[]) => {
     // Notify Kitchen via Socket.io
     const emitRoom = `restaurant_${order.restaurantId}_branch_${order.branchId}`;
     console.log(`[Socket Emit] Emitting kot_created to room: ${emitRoom}`);
-    io.to(emitRoom).emit('kot_created', newKOT);
-    io.to(emitRoom).emit('order_update', { type: 'KOT_SENT', order });
+    emitToRoom(emitRoom, 'kot_created', newKOT);
+    emitToRoom(emitRoom, 'order_update', { type: 'KOT_SENT', order });
 };
 
 export const getLiveTableOrder = async (req: Request, res: Response) => {
@@ -558,9 +557,9 @@ export const requestBill = async (req: Request, res: Response) => {
         await clearAnalyticsCache(order.restaurantId);
         
         // Notify Waiter via Socket.io
-        io.to(`restaurant_${order.restaurantId}_branch_${order.branchId}`).emit('bill_requested', { tableNumber: order.tableNumber, orderId: order._id });
-        io.to(`restaurant_${order.restaurantId}_branch_${order.branchId}`).emit('order_update', { type: 'BILL_REQUESTED', order });
-        io.to(`order_${order._id}`).emit('order_update', { type: 'BILL_REQUESTED', order });
+        emitToRoom(`restaurant_${order.restaurantId}_branch_${order.branchId}`, 'bill_requested', { tableNumber: order.tableNumber, orderId: order._id });
+        emitToRoom(`restaurant_${order.restaurantId}_branch_${order.branchId}`, 'order_update', { type: 'BILL_REQUESTED', order });
+        emitToRoom(`order_${order._id}`, 'order_update', { type: 'BILL_REQUESTED', order });
         
         res.status(200).json({ message: 'Bill requested successfully', orderId: order._id, status: order.status });
     } catch (error) {

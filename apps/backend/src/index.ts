@@ -20,6 +20,7 @@ import { connectDB } from './config/db';
 import logger from './utils/logger';
 import { errorHandler } from './middleware/error.middleware';
 import { attachSocketRedisPubSub, RedisRateLimitStore } from './utils/redisCluster';
+import { setIO } from './utils/socket';
 
 const app = express();
 const server = http.createServer(app);
@@ -41,6 +42,7 @@ export const io = new Server(server, {
     credentials: true,
   },
 });
+setIO(io);
 attachSocketRedisPubSub(io);
 
 // ─── CORS — Manual implementation (nuclear approach) ─────────────────────────
