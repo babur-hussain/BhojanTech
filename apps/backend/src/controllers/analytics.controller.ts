@@ -21,6 +21,7 @@ import { getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTM
  */
 export const clearAnalyticsCache = async (restaurantId?: string | mongoose.Types.ObjectId | null) => {
   if (!restaurantId) return;
+  if (redis.status !== 'ready') return;
   const ridStr = restaurantId.toString();
   try {
     const stream = redis.scanStream({ match: `analytics:*:${ridStr}:*`, count: 100 });
