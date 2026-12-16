@@ -67,6 +67,9 @@ export default function BillingScreen() {
   const [customerLoading, setCustLoading] = useState(false);
   const [redeemPoints, setRedeemPoints] = useState('');
   const [referralCode, setReferralCode] = useState('');
+  const [maxRedeemablePoints, setMaxRedeemablePoints] = useState<number | null>(null);
+  const [loyaltyEarnPreview, setLoyaltyEarnPreview] = useState<{ totalPoints: number } | null>(null);
+  const [expiringSoon, setExpiringSoon] = useState<{ points: number; soonestExpiry: string | null } | null>(null);
   const [pointValue, setPointValue] = useState(0);
   const [tierDiscountPct, setTierDiscountPct] = useState(0);
 
@@ -160,10 +163,17 @@ export default function BillingScreen() {
 
   // Customer CRM lookup (exact phone → full CRM details)
   const handleCustomerSearch = async (phone: string) => {
-    if (phone.length < 10) { setCustomer(null); return; }
+    if (phone.length < 10) {
+      setCustomer(null);
+      setMaxRedeemablePoints(null);
+      setLoyaltyEarnPreview(null);
+      setExpiringSoon(null);
+      return;
+    }
     try {
       setCustLoading(true);
-      const res = await api.get(`/billing/customer/${phone}`);
+      const subtotalHint = (preview?.subtotalINR || 0) + additionalCart.reduce((s, c) => s + c.priceINR * c.quantity, 0);
+      const res = await api.get(`/billing/customer/${phone}${subtotalHint > 0 ? `?subtotalINR=${subtotalHint}` : ''}`);
       if (res.data.found) {
         setCustomer(res.data.customer);
         setCustomerName(res.data.customer.name);
@@ -172,11 +182,18 @@ export default function BillingScreen() {
         }
         setPointValue(res.data.pointsPerRupeeRedemption || 1);
         setTierDiscountPct(res.data.tierDiscountPercent || 0);
+        setMaxRedeemablePoints(
+          typeof res.data.maxRedeemablePoints === 'number' ? res.data.maxRedeemablePoints : null
+        );
+        setLoyaltyEarnPreview(res.data.earnPreview || null);
+        setExpiringSoon(res.data.expiringSoon || null);
       } else {
         setCustomer(null);
+        setMaxRedeemablePoints(null);
       }
     } catch {
       setCustomer(null);
+      setMaxRedeemablePoints(null);
     } finally {
       setCustLoading(false);
     }
@@ -518,7 +535,9 @@ export default function BillingScreen() {
       toast.success('Payment settled and invoice generated!');
       navigate(`/invoice/${invoiceId}`, { replace: true });
     } catch (e: any) {
-      toast.error(e?.response?.data?.error || e?.message || 'Payment failed');
+      const maxPts = e?.response?.data?.maxAllowedPoints;
+      const errMsg = e?.response?.data?.error || e?.message || 'Payment failed';
+      toast.error(maxPts !== undefined ? `${errMsg} (Max allowed: ${maxPts} pts)` : errMsg);
     } finally {
       setPaying(false);
     }
@@ -724,15 +743,34 @@ export default function BillingScreen() {
                       <input
                         type="number" placeholder="Redeem" value={redeemPoints}
                         onChange={e => setRedeemPoints(e.target.value)}
-                        max={customer.loyaltyPoints}
+                        max={maxRedeemablePoints ?? customer.loyaltyPoints}
                         className="w-20 text-sm border border-maroon border-opacity-30 rounded-lg px-2 py-1.5 bg-white text-center font-semibold"
                       />
                       <button
-                        onClick={() => setRedeemPoints(String(customer.loyaltyPoints || 0))}
+                        onClick={() => {
+                          const maxAllowed = maxRedeemablePoints !== null
+                            ? Math.min(customer.loyaltyPoints || 0, maxRedeemablePoints)
+                            : (customer.loyaltyPoints || 0);
+                          setRedeemPoints(String(maxAllowed));
+                        }}
                         className="text-xs font-black bg-maroon text-white px-2.5 py-1.5 rounded-lg hover:bg-opacity-90 transition"
                       >MAX</button>
                     </div>
                   </div>
+                  {(loyaltyEarnPreview || (expiringSoon && expiringSoon.points > 0)) && (
+                    <div className="bg-amber-50 px-4 py-2 border-t border-amber-100 flex items-center justify-between text-xs">
+                      {loyaltyEarnPreview && (
+                        <span className="font-semibold text-amber-900">
+                          Customer will earn <b>{loyaltyEarnPreview.totalPoints}</b> pts on this bill
+                        </span>
+                      )}
+                      {expiringSoon && expiringSoon.points > 0 && (
+                        <span className="text-amber-700 font-medium">
+                          {expiringSoon.points} pts expiring soon
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
