@@ -328,6 +328,7 @@ export interface PaymentSplit {
 }
 
 export interface InvoiceLineItem {
+  menuItemId?: string;
   name: string;
   hindiName?: string;
   variantName?: string;
@@ -335,6 +336,7 @@ export interface InvoiceLineItem {
   unitPrice: number;
   gstSlab: 0 | 5 | 12 | 18;
   lineTotal: number;
+  discountINR?: number;
   hsnCode: string;        // 9963 for restaurant services
 }
 

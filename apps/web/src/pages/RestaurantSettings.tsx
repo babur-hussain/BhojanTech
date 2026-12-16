@@ -25,6 +25,7 @@ interface RestaurantForm {
   bookingCategories: string[];
   defaultBookingCategory: string;
   autoCloseSettings: AutoCloseSettings;
+  gstLineLevelDiscountAllocation: boolean;
 }
 
 const DEFAULT_AUTO_CLOSE: AutoCloseSettings = {
@@ -38,6 +39,7 @@ const INITIAL: RestaurantForm = {
   name: '', address: '', contactNumber: '', gstin: '', fssaiNumber: '', logoUrl: '', upiId: '', printerName: '',
   businessType: 'Bakery', bookingCategories: ['Cake Pre-order', 'Sweets Box'], defaultBookingCategory: 'Cake Pre-order',
   autoCloseSettings: DEFAULT_AUTO_CLOSE,
+  gstLineLevelDiscountAllocation: false,
 };
 
 interface LoyaltyForm {
@@ -128,6 +130,7 @@ export default function RestaurantSettings() {
             firstSweepMinAgeHours: data.autoCloseSettings?.firstSweepMinAgeHours ?? 2,
             finalSweepTime: data.autoCloseSettings?.finalSweepTime || '03:00',
           },
+          gstLineLevelDiscountAllocation: Boolean(data.gstLineLevelDiscountAllocation),
         });
         try {
           if (data.printerName) localStorage.setItem('qz_receipt_printer', data.printerName);
@@ -448,6 +451,26 @@ export default function RestaurantSettings() {
                     className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon focus:border-transparent transition"
                   />
                   <p className="text-xs text-gray-400 mt-1">14-digit FSSAI food license number</p>
+                </div>
+                <div className="md:col-span-2 pt-4 border-t border-gray-100">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.gstLineLevelDiscountAllocation}
+                      onChange={e => setForm(f => ({ ...f, gstLineLevelDiscountAllocation: e.target.checked }))}
+                      className="mt-1 h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-gray-800">
+                        Line-level GST allocation for coupons &amp; vouchers
+                      </span>
+                      <span className="block text-xs text-gray-500 mt-0.5 leading-relaxed">
+                        When enabled, discounts from coupons or vouchers with per-item/category allocations are deducted
+                        from those specific lines before extracting GST across 0%/5%/12%/18% slabs. Tier, points, and
+                        manual discounts remain proportional across the bill. Confirm with your CA before enabling.
+                      </span>
+                    </div>
+                  </label>
                 </div>
               </div>
             </div>

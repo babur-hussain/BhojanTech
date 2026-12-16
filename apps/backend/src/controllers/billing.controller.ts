@@ -12,7 +12,7 @@ import { Restaurant } from '../models/Restaurant';
 import { MenuItem } from '../models/MenuItem';
 import { MenuCategory } from '../models/MenuCategory';
 import { KOT } from '../models/KOT';
-import { buildLineItems, computeGSTBreakup, generateInvoiceNumber } from '../utils/gst';
+import { buildLineItems, computeGSTBreakup, computeGSTBreakupWithLineAllocation, generateInvoiceNumber } from '../utils/gst';
 import { amountInWords } from '../utils/numberToWords';
 import { emitToRoom } from '../utils/socket';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
@@ -701,8 +701,18 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     const flatDiscount = pipeline.totalDiscountINR;
 
     const allSubtotal = subtotal;
-
-    const gstBreakup = computeGSTBreakup(allLineItems as any, flatDiscount);
+    const restaurantDoc = await Restaurant.findById(restaurantId).select('gstLineLevelDiscountAllocation').lean() as any;
+    const useLineLevelGst = Boolean(restaurantDoc?.gstLineLevelDiscountAllocation);
+    const { gstBreakup, lineDiscounts } = computeGSTBreakupWithLineAllocation(allLineItems as any, {
+      totalDiscountINR: flatDiscount,
+      offerDiscountINR: couponDiscountINR,
+      offerAllocations: pipeline.couponApplied ? resolvedCoupon?.evaluation?.allocations : [],
+      gstLineLevelDiscountAllocation: useLineLevelGst,
+    });
+    const persistedLineItems = allLineItems.map((li: any, idx: number) => ({
+      ...li,
+      discountINR: lineDiscounts[idx] ?? 0,
+    }));
     const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
     const raw = Math.max(0, allSubtotal - flatDiscount);
     const rounded = Math.round(raw);
@@ -813,7 +823,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
                 tableNumber: order.tableNumber || 'DIRECT',
                 waiterName: order.waiterName || req.user!.name || 'Staff',
                 orderType,
-                lineItems: allLineItems,
+                lineItems: persistedLineItems,
                 subtotalINR: allSubtotal,
                 gstBreakup,
                 totalGSTINR: totalGST,
@@ -1300,7 +1310,18 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       const loyaltyRedemptionDiscount = pipeline.pointsDiscountINR;
       const flatDiscount = pipeline.totalDiscountINR;
 
-      const gstBreakup = computeGSTBreakup(lineItems, flatDiscount);
+      const restaurantDoc = await Restaurant.findById(restaurantId).select('gstLineLevelDiscountAllocation').lean() as any;
+      const useLineLevelGst = Boolean(restaurantDoc?.gstLineLevelDiscountAllocation);
+      const { gstBreakup, lineDiscounts } = computeGSTBreakupWithLineAllocation(lineItems, {
+        totalDiscountINR: flatDiscount,
+        offerDiscountINR: couponDiscountINR,
+        offerAllocations: pipeline.couponApplied ? resolvedCoupon?.evaluation?.allocations : [],
+        gstLineLevelDiscountAllocation: useLineLevelGst,
+      });
+      const persistedLineItems = lineItems.map((li: any, idx: number) => ({
+        ...li,
+        discountINR: lineDiscounts[idx] ?? 0,
+      }));
       const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
       const raw = Math.max(0, subtotal - flatDiscount);
       const rounded = Math.round(raw);
@@ -1416,7 +1437,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
                   tableNumber: isOnline ? 'DIRECT' : 'TAKEAWAY',
                   waiterName: createdOrder.waiterName,
                   orderType,
-                  lineItems,
+                  lineItems: persistedLineItems,
                   subtotalINR: subtotal,
                   gstBreakup,
                   totalGSTINR: totalGST,
@@ -1805,7 +1826,17 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     });
 
     const flatDiscount = editPipe.totalDiscountINR;
-    const gstBreakup = computeGSTBreakup(allLineItems as any, flatDiscount);
+    const restaurantDocEdit = await Restaurant.findById(restaurantId).select('gstLineLevelDiscountAllocation').lean() as any;
+    const { gstBreakup, lineDiscounts } = computeGSTBreakupWithLineAllocation(allLineItems as any, {
+      totalDiscountINR: flatDiscount,
+      offerDiscountINR: editPipe.couponDiscountINR,
+      offerAllocations: editPipe.couponApplied ? editedCouponEval?.allocations : [],
+      gstLineLevelDiscountAllocation: Boolean(restaurantDocEdit?.gstLineLevelDiscountAllocation),
+    });
+    const persistedEditLines = allLineItems.map((li: any, idx: number) => ({
+      ...li,
+      discountINR: lineDiscounts[idx] ?? 0,
+    }));
     const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
     const raw = Math.max(0, subtotal - flatDiscount);
     const rounded = Math.round(raw);
@@ -1860,7 +1891,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     }
     await order.save();
 
-    invoice.lineItems = allLineItems;
+    invoice.lineItems = persistedEditLines;
     invoice.subtotalINR = subtotal;
     invoice.gstBreakup = gstBreakup;
     invoice.totalGSTINR = totalGST;

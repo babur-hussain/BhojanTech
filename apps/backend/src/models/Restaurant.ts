@@ -24,6 +24,7 @@ export interface IRestaurant extends Document {
   bookingCategories?: string[];
   defaultBookingCategory?: string;
   autoCloseSettings?: IAutoCloseSettings;
+  gstLineLevelDiscountAllocation?: boolean;
 }
 
 const RestaurantSchema: Schema = new Schema(
@@ -46,6 +47,7 @@ const RestaurantSchema: Schema = new Schema(
       firstSweepMinAgeHours: { type: Number, default: 2, min: 0, max: 24 },
       finalSweepTime: { type: String, default: '03:00' },
     },
+    gstLineLevelDiscountAllocation: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

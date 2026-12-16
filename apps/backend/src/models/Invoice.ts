@@ -11,6 +11,7 @@ export interface IInvoice extends Document {
   waiterName: string;
   orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   lineItems: {
+    menuItemId?: string;
     name: string;
     hindiName?: string;
     variantName?: string;
@@ -18,6 +19,7 @@ export interface IInvoice extends Document {
     unitPrice: number;
     gstSlab: number;
     lineTotal: number;
+    discountINR?: number;
     hsnCode: string;
   }[];
   subtotalINR: number;
@@ -91,7 +93,7 @@ const InvoiceSchema: Schema = new Schema(
     tableNumber: { type: String, default: 'DIRECT' },
     waiterName: { type: String, required: true },
     orderType: { type: String, enum: ['DINE_IN', 'TAKEAWAY', 'DELIVERY'], default: 'DINE_IN' },
-    lineItems: [{ name: String, hindiName: String, variantName: String, quantity: Number, unitPrice: Number, gstSlab: Number, lineTotal: Number, hsnCode: String }],
+    lineItems: [{ menuItemId: String, name: String, hindiName: String, variantName: String, quantity: Number, unitPrice: Number, gstSlab: Number, lineTotal: Number, discountINR: Number, hsnCode: String }],
     subtotalINR: { type: Number, required: true },
     gstBreakup: [{ slab: Number, taxableAmount: Number, cgst: Number, sgst: Number, total: Number }],
     totalGSTINR: { type: Number, required: true },

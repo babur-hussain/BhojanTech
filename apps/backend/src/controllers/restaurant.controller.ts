@@ -69,6 +69,7 @@ export const getRestaurantInfo = async (req: AuthRequest, res: Response) => {
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
     return res.json({
       ...restaurant,
+      gstLineLevelDiscountAllocation: Boolean((restaurant as any).gstLineLevelDiscountAllocation),
       autoCloseSettings: {
         ...DEFAULT_AUTO_CLOSE_SETTINGS,
         ...((restaurant as any).autoCloseSettings || {}),
@@ -106,7 +107,7 @@ export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
     const {
       name, address, contactNumber, gstin, fssaiNumber, logoUrl, upiId,
       printerName, businessType, bookingCategories, defaultBookingCategory,
-      autoCloseSettings,
+      autoCloseSettings, gstLineLevelDiscountAllocation,
     } = req.body;
 
     const updates: Record<string, any> = {};
@@ -121,6 +122,9 @@ export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
     if (businessType !== undefined) updates.businessType = businessType;
     if (bookingCategories !== undefined) updates.bookingCategories = bookingCategories;
     if (defaultBookingCategory !== undefined) updates.defaultBookingCategory = defaultBookingCategory;
+    if (typeof gstLineLevelDiscountAllocation === 'boolean') {
+      updates.gstLineLevelDiscountAllocation = gstLineLevelDiscountAllocation;
+    }
 
     if (autoCloseSettings && typeof autoCloseSettings === 'object') {
       if (typeof autoCloseSettings.autoCloseEnabled === 'boolean') {
