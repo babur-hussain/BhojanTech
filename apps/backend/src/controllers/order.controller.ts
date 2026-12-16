@@ -5,7 +5,7 @@ import { KOT } from '../models/KOT';
 import { Invoice } from '../models/Invoice';
 import { MenuItem } from '../models/MenuItem';
 import { MenuCategory } from '../models/MenuCategory';
-import { io } from '../index';
+import { emitToRoom } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { clearAnalyticsCache } from './analytics.controller';
@@ -163,8 +163,8 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     await table.save();
     await clearAnalyticsCache(restaurantId);
 
-    io.to(`restaurant_${restaurantId}_branch_${branchId}`).emit('table_update', { type: 'ORDER_STARTED', table });
-    io.to(`restaurant_${restaurantId}_branch_${branchId}`).emit('order_update', { type: 'NEW_ORDER', order });
+    emitToRoom(`restaurant_${restaurantId}_branch_${branchId}`, 'table_update', { type: 'ORDER_STARTED', table });
+    emitToRoom(`restaurant_${restaurantId}_branch_${branchId}`, 'order_update', { type: 'NEW_ORDER', order });
 
     return res.status(201).json(order);
   } catch (error) {
@@ -198,7 +198,7 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
     await order.save();
     await clearAnalyticsCache(req.user!.restaurantId);
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`).emit('order_update', { type: 'ITEMS_ADDED', order });
+    emitToRoom(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`, 'order_update', { type: 'ITEMS_ADDED', order });
 
     return res.json(order);
   } catch (error) {
@@ -222,7 +222,7 @@ export const completeOrder = async (req: AuthRequest, res: Response) => {
       ? `restaurant_${req.user!.restaurantId}_branch_${order.branchId}`
       : `restaurant_${req.user!.restaurantId}`;
       
-    io.to(room).emit('order_update', { type: 'ORDER_COMPLETED', orderId: order._id });
+    emitToRoom(room, 'order_update', { type: 'ORDER_COMPLETED', orderId: order._id });
     
     return res.json(order);
   } catch (error) {
@@ -273,9 +273,9 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
       ? `restaurant_${req.user!.restaurantId}_branch_${order.branchId}`
       : `restaurant_${req.user!.restaurantId}`;
 
-    io.to(room).emit('order_update', { type: 'ORDER_CANCELLED', orderId: order._id, order });
+    emitToRoom(room, 'order_update', { type: 'ORDER_CANCELLED', orderId: order._id, order });
     if (order.isOnlineOrder && order.externalOrderId) {
-      io.to(room).emit('delivery_order_cancelled', { externalOrderId: order.externalOrderId, orderId: order._id });
+      emitToRoom(room, 'delivery_order_cancelled', { externalOrderId: order.externalOrderId, orderId: order._id });
     }
 
     return res.json({ success: true, order });
@@ -369,7 +369,7 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
         const room = branchId
           ? `restaurant_${restaurantId}_branch_${branchId}`
           : `restaurant_${restaurantId}`;
-        io.to(room).emit('kot_created', newKOT);
+        emitToRoom(room, 'kot_created', newKOT);
       }
 
       await clearAnalyticsCache(restaurantId);
@@ -377,7 +377,7 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
       const room = branchId
         ? `restaurant_${restaurantId}_branch_${branchId}`
         : `restaurant_${restaurantId}`;
-      io.to(room).emit('order_update', { type: 'NEW_ORDER', order });
+      emitToRoom(room, 'order_update', { type: 'NEW_ORDER', order });
 
       return { statusCode: 201, body: order };
     });
@@ -437,8 +437,8 @@ export const generateKOT = async (req: AuthRequest, res: Response) => {
       }),
     });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`).emit('kot_created', kot);
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`).emit('order_update', { type: 'KOT_SENT', order });
+    emitToRoom(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`, 'kot_created', kot);
+    emitToRoom(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`, 'order_update', { type: 'KOT_SENT', order });
 
     return res.status(201).json(kot);
   } catch (error) {

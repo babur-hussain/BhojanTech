@@ -6,7 +6,7 @@ import { Restaurant, IAutoCloseSettings } from '../models/Restaurant';
 import { DEFAULT_AUTO_CLOSE_SETTINGS } from '../controllers/restaurant.controller';
 import { clearAnalyticsCache } from '../controllers/analytics.controller';
 import { getISTDateParts } from '../utils/istDate';
-import { io } from '../index';
+import { emitToRoom } from '../utils/socket';
 
 function parseHHmm(val: unknown, fallbackHH: number, fallbackMM: number): { hh: number; mm: number } {
   if (typeof val === 'string') {
@@ -131,7 +131,7 @@ export async function sweepRestaurantOpenOrders(
 
   for (const ord of staleOrders) {
     const room = getRoom(ridStr, ord.branchId);
-    io.to(room).emit('order_update', {
+    emitToRoom(room, 'order_update', {
       type: 'ORDER_COMPLETED',
       orderId: ord._id,
       branchId: ord.branchId,
@@ -142,13 +142,13 @@ export async function sweepRestaurantOpenOrders(
     }
   }
   for (const room of Array.from(freedTableRooms)) {
-    io.to(room).emit('table_update', { type: 'TABLE_FREED' });
+    emitToRoom(room, 'table_update', { type: 'TABLE_FREED' });
   }
 
   if (openKots.length <= 25) {
     for (const kot of openKots) {
       const room = getRoom(ridStr, kot.branchId);
-      io.to(room).emit('kot_update', {
+      emitToRoom(room, 'kot_update', {
         type: 'KOT_COMPLETED',
         kotId: kot._id,
         branchId: kot.branchId,
@@ -160,7 +160,7 @@ export async function sweepRestaurantOpenOrders(
       affectedKotRooms.add(getRoom(ridStr, kot.branchId));
     }
     for (const room of Array.from(affectedKotRooms)) {
-      io.to(room).emit('kot_update', { type: 'KOT_REFRESH' });
+      emitToRoom(room, 'kot_update', { type: 'KOT_REFRESH' });
     }
   }
 

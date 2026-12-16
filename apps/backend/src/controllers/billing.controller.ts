@@ -14,7 +14,7 @@ import { MenuCategory } from '../models/MenuCategory';
 import { KOT } from '../models/KOT';
 import { buildLineItems, computeGSTBreakup, generateInvoiceNumber } from '../utils/gst';
 import { amountInWords } from '../utils/numberToWords';
-import { io } from '../index';
+import { emitToRoom } from '../utils/socket';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { getISTDateISO, getISTDayRange } from '../utils/istDate';
 import { clearAnalyticsCache } from './analytics.controller';
@@ -442,10 +442,10 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
     await clearAnalyticsCache(restaurantId);
 
     // Notify Waiter/Customer via Socket.io
-    io.to(`restaurant_${restaurantId}_branch_${req.user!.branchId}`).emit('order_update', { type: 'BILL_GENERATED', order });
-    io.to(`restaurant_${restaurantId}_branch_${req.user!.branchId}`).emit('bill_requested', { tableNumber: order.tableNumber, orderId: order._id });
+    emitToRoom(`restaurant_${restaurantId}_branch_${req.user!.branchId}`, 'order_update', { type: 'BILL_GENERATED', order });
+    emitToRoom(`restaurant_${restaurantId}_branch_${req.user!.branchId}`, 'bill_requested', { tableNumber: order.tableNumber, orderId: order._id });
     
-    io.to(`order_${order._id}`).emit('order_update', { type: 'BILL_GENERATED', order });
+    emitToRoom(`order_${order._id}`, 'order_update', { type: 'BILL_GENERATED', order });
 
     return res.json({ message: 'Bill generated successfully', order });
   } catch (err) {
@@ -990,13 +990,13 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     const emitRoom = emitBranchId
       ? `restaurant_${restaurantId}_branch_${emitBranchId}`
       : `restaurant_${restaurantId}`;
-    io.to(emitRoom).emit('table_update', {
+    emitToRoom(emitRoom, 'table_update', {
       type: 'TABLE_FREED', tableNumber: order.tableNumber,
     });
-    io.to(emitRoom).emit('order_update', {
+    emitToRoom(emitRoom, 'order_update', {
       type: 'ORDER_COMPLETED', orderId: order._id, branchId: emitBranchId,
     });
-    io.to(`order_${order._id}`).emit('order_update', {
+    emitToRoom(`order_${order._id}`, 'order_update', {
       type: 'ORDER_COMPLETED', orderId: order._id,
     });
 
@@ -1598,11 +1598,11 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
             items: kotItems,
             status: 'PENDING',
           });
-          io.to(room).emit('kot_created', newKOT);
+          emitToRoom(room, 'kot_created', newKOT);
         }
       }
 
-      io.to(room).emit('order_update', {
+      emitToRoom(room, 'order_update', {
         type: 'ORDER_COMPLETED',
         orderId: order._id,
         branchId: order.branchId,
