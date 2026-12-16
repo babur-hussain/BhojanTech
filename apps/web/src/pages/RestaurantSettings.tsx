@@ -78,8 +78,10 @@ export default function RestaurantSettings() {
     checking: qzChecking,
     printers,
     discovering,
+    kitchenPrinter,
     checkStatus,
     discoverPrinters,
+    setKitchenPrinter,
   } = useQZTray();
 
   useEffect(() => {
@@ -115,6 +117,9 @@ export default function RestaurantSettings() {
             finalSweepTime: data.autoCloseSettings?.finalSweepTime || '03:00',
           },
         });
+        try {
+          if (data.printerName) localStorage.setItem('qz_receipt_printer', data.printerName);
+        } catch { /* ignore */ }
 
         const lData = resLoyalty.data?.settings;
         if (lData) {
@@ -174,6 +179,14 @@ export default function RestaurantSettings() {
         api.patch('/restaurant/info', form),
         api.put('/loyalty/settings', loyaltyForm)
       ]);
+      try {
+        if (form.printerName.trim()) {
+          localStorage.setItem('qz_receipt_printer', form.printerName.trim());
+        } else {
+          localStorage.removeItem('qz_receipt_printer');
+        }
+      } catch { /* ignore */ }
+      setKitchenPrinter(kitchenPrinter.trim());
       showToast('success', 'Settings saved successfully!');
     } catch (err: any) {
       showToast('error', err?.response?.data?.error || 'Failed to save settings');
@@ -502,9 +515,9 @@ export default function RestaurantSettings() {
 
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block text-sm font-semibold text-gray-700">Target Printer Name</label>
-                      <button type="button" onClick={discoverPrinters} disabled={discovering || qzStatus !== 'connected'} className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1">
-                        <RefreshCw size={12} className={discovering ? 'animate-spin' : ''} /> Refresh List
+                      <label className="block text-sm font-semibold text-gray-700">Receipt Printer Name (Billing & POS)</label>
+                      <button type="button" onClick={discoverPrinters} disabled={discovering} className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 disabled:opacity-60">
+                        <RefreshCw size={12} className={discovering ? 'animate-spin' : ''} /> {discovering ? 'Discovering…' : 'Discover / Refresh List'}
                       </button>
                     </div>
                     {printers.length > 0 && (
@@ -523,6 +536,33 @@ export default function RestaurantSettings() {
                       placeholder="e.g. EPSON TM-T88V"
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon outline-none"
                     />
+                  </div>
+
+                  <div className="pt-4 border-t border-gray-100">
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="block text-sm font-semibold text-gray-700">Kitchen Printer Name (KDS Auto-Print KOTs)</label>
+                      <span className="text-[11px] font-semibold text-gray-400">Saved per terminal</span>
+                    </div>
+                    {printers.length > 0 && (
+                      <select
+                        value={kitchenPrinter}
+                        onChange={e => setKitchenPrinter(e.target.value)}
+                        className="w-full mb-3 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon bg-gray-50 outline-none"
+                      >
+                        <option value="">— select kitchen printer (optional) —</option>
+                        {printers.map(p => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    )}
+                    <input
+                      type="text"
+                      value={kitchenPrinter}
+                      onChange={e => setKitchenPrinter(e.target.value)}
+                      placeholder="e.g. KOT-Printer-80mm (leave blank to disable KDS auto-print)"
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon outline-none"
+                    />
+                    <p className="text-xs text-gray-400 mt-1.5">
+                      When set, new KOTs arriving on the Kitchen Display automatically print on this printer via QZ Tray.
+                    </p>
                   </div>
                 </div>
               </div>
