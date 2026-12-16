@@ -48,6 +48,10 @@
 	<string>Camera is used to scan QR codes on tables and inventory items.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Location access is used to support restaurant operations and nearby services.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

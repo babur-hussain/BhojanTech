@@ -1,7 +1,6 @@
 import {
     getAuth,
     onAuthStateChanged,
-    signInWithPhoneNumber,
     signInWithEmailAndPassword,
     createUserWithEmailAndPassword,
     sendPasswordResetEmail,
@@ -39,9 +38,11 @@ interface LoginResponse {
 let _activeAuthFlow = false;
 
 /**
- * Sends the Firebase ID token to the backend and stores the resulting session.
+ * Exchanges the Firebase ID token for a backend session and returns a commit callback.
  */
-async function authenticateWithBackend(firebaseUser: FirebaseAuthTypes.User) {
+async function exchangeFirebaseUserForSession(
+    firebaseUser: FirebaseAuthTypes.User,
+): Promise<() => void> {
     const idToken = await getIdToken(firebaseUser);
     const result = await api<LoginResponse>(Endpoints.AUTH_LOGIN, {
         method: 'POST',
@@ -53,8 +54,18 @@ async function authenticateWithBackend(firebaseUser: FirebaseAuthTypes.User) {
         phoneNumber: result.user.phoneNumber || firebaseUser.phoneNumber || undefined,
         name: result.user.name || firebaseUser.displayName || undefined,
     };
-    const { setAuth } = useAuthStore.getState();
-    setAuth(enrichedUser, result.accessToken, result.refreshToken);
+    return () => {
+        const { setAuth } = useAuthStore.getState();
+        setAuth(enrichedUser, result.accessToken, result.refreshToken);
+    };
+}
+
+/**
+ * Sends the Firebase ID token to the backend and immediately stores the resulting session.
+ */
+async function authenticateWithBackend(firebaseUser: FirebaseAuthTypes.User) {
+    const commitSession = await exchangeFirebaseUserForSession(firebaseUser);
+    commitSession();
 }
 
 /**
@@ -112,14 +123,20 @@ export function useAuth() {
     } = useAuthStore();
 
     // ─── Phone OTP ──────────────────────────────────────────────────────────
-    const sendOTP = async (phoneNumber: string): Promise<FirebaseAuthTypes.ConfirmationResult> => {
+    const sendOTP = async (
+        phoneNumber: string,
+        forceResend = false,
+    ): Promise<FirebaseAuthTypes.ConfirmationResult> => {
         setLoading(true);
         try {
             const digits = phoneNumber.replace(/\D/g, '');
             const formattedPhone = phoneNumber.trim().startsWith('+')
                 ? phoneNumber.trim()
                 : `+91${digits}`;
-            const confirmation = await signInWithPhoneNumber(getAuth(), formattedPhone);
+            const confirmation = await getAuth().signInWithPhoneNumber(
+                formattedPhone,
+                forceResend,
+            );
             return confirmation;
         } finally {
             setLoading(false);
@@ -129,16 +146,35 @@ export function useAuth() {
     const verifyOTP = async (
         confirmation: FirebaseAuthTypes.ConfirmationResult,
         otp: string,
-    ) => {
+        options?: { deferCommit?: boolean },
+    ): Promise<{ commit: () => void }> => {
         setLoading(true);
         _activeAuthFlow = true;
+        let deferred = false;
         try {
             const credential = await confirmation.confirm(otp.trim());
             if (!credential?.user) throw new Error('OTP verification failed');
-            await authenticateWithBackend(credential.user);
+            const commitSession = await exchangeFirebaseUserForSession(credential.user);
+            if (options?.deferCommit) {
+                deferred = true;
+                setLoading(false);
+                return {
+                    commit: () => {
+                        try {
+                            commitSession();
+                        } finally {
+                            _activeAuthFlow = false;
+                        }
+                    },
+                };
+            }
+            commitSession();
+            return { commit: () => {} };
         } finally {
-            _activeAuthFlow = false;
-            setLoading(false);
+            if (!deferred) {
+                _activeAuthFlow = false;
+                setLoading(false);
+            }
         }
     };
 

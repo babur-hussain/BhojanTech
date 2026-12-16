@@ -1,87 +1,166 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-    View,
+    ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
-    StyleSheet,
-    Alert,
-    ActivityIndicator,
-    ScrollView,
-    KeyboardAvoidingView,
-    Platform,
+    View,
 } from 'react-native';
 import { FirebaseAuthTypes } from '@react-native-firebase/auth';
 import { isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
-import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
-import { isValidIndianPhone, isValidOTP, isValidEmail } from '../../utils/validators';
+import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import OtpVerificationCard, {
+    OtpErrorInfo,
+    OtpPhase,
+} from '../../components/OtpVerificationCard';
 import { useAuth } from '../../hooks/useAuth';
+import { isValidEmail, isValidIndianPhone, isValidOTP } from '../../utils/validators';
 
 type Step = 'PHONE' | 'OTP' | 'EMAIL' | 'EMAIL_SIGNUP';
 type AuthAction = 'otp' | 'email' | 'google' | null;
+type FocusField = 'phone' | 'email' | 'password' | null;
 
-/**
- * Maps Firebase Auth & Google Sign-In error codes to user-friendly messages.
- */
+const OBSIDIAN = '#161618';
+const SAFFRON = '#EA580C';
+const CANVAS = '#F6F6F4';
+const HAIRLINE = 'rgba(17, 24, 39, 0.08)';
+
+function haptic(type: 'selection' | 'impactLight' | 'notificationSuccess' = 'selection') {
+    ReactNativeHapticFeedback.trigger(type, {
+        enableVibrateFallback: false,
+        ignoreAndroidSystemSettings: false,
+    });
+}
+
+/** Maps Firebase Auth & Google Sign-In error codes to concise user-friendly messages. */
 function friendlyError(err: any): string {
     if (isErrorWithCode(err)) {
         switch (err.code) {
             case statusCodes.PLAY_SERVICES_NOT_AVAILABLE:
-                return 'Google Play Services is not available or outdated on this device.';
+                return 'Google Play Services is unavailable or needs an update.';
             case statusCodes.IN_PROGRESS:
-                return 'Sign-In is already in progress.';
+                return 'Sign-in is already in progress.';
             case '10':
             case 'DEVELOPER_ERROR':
-                return 'Google Sign-In configuration error (SHA-1 fingerprint or Web Client ID mismatch in Firebase).';
+                return 'Google Sign-In configuration mismatch (check SHA-1 & Web Client ID).';
         }
     }
 
     const code = err?.code || '';
     switch (code) {
         case 'auth/invalid-phone-number':
-            return 'Invalid phone number format. Please check and try again.';
+            return 'Enter a valid 10-digit Indian mobile number.';
         case 'auth/too-many-requests':
-            return 'Too many attempts. Please wait a few minutes and try again.';
+            return 'Too many attempts. Wait a few minutes before retrying.';
         case 'auth/invalid-verification-code':
-            return 'The OTP you entered is incorrect. Please try again.';
+            return 'Incorrect verification code. Please check and try again.';
         case 'auth/session-expired':
-            return 'OTP has expired. Please request a new one.';
+            return 'Verification code expired. Request a fresh OTP.';
         case 'auth/app-not-authorized':
         case 'auth/missing-client-identifier':
-            return 'This app is not authorized for Firebase Phone Auth. Ensure SHA-1/SHA-256 fingerprints are added in Firebase Console.';
+            return 'Phone authentication is not authorized for this build fingerprint.';
         case 'auth/invalid-email':
             return 'Please enter a valid email address.';
         case 'auth/user-disabled':
-            return 'This account has been disabled. Contact support.';
+            return 'This account has been deactivated. Contact your owner.';
         case 'auth/user-not-found':
-            return 'No account found with this email. Try signing up.';
+            return 'No account found with this email. Switch to Sign Up.';
         case 'auth/wrong-password':
         case 'auth/invalid-credential':
             return 'Incorrect email or password.';
         case 'auth/email-already-in-use':
-            return 'This email is already registered. Try logging in instead.';
+            return 'An account already exists with this email. Sign in instead.';
         case 'auth/account-exists-with-different-credential':
-            return 'An account already exists with this email using a different sign-in method.';
+            return 'This email uses another sign-in method (try Google or OTP).';
         case 'auth/weak-password':
-            return 'Password is too weak. Use at least 6 characters.';
+            return 'Choose a password with at least 6 characters.';
         case 'auth/network-request-failed':
-            return 'Network error. Please check your internet connection.';
+            return 'No internet connection. Check your network and retry.';
         case 'auth/operation-not-allowed':
-            return 'This sign-in method is not enabled in Firebase Console.';
+            return 'This sign-in method is currently disabled in Firebase.';
         default:
-            return err?.message || 'Something went wrong. Please try again.';
+            return err?.message || 'Unable to sign in. Please try again.';
     }
 }
 
+/** Precision-drawn geometric RestaurantOS dining-cloche emblem (zero emojis). */
+function BrandEmblem() {
+    return (
+        <View style={styles.emblemBox}>
+            <View style={styles.clocheKnob} />
+            <View style={styles.clocheDome} />
+            <View style={styles.clocheTray} />
+        </View>
+    );
+}
+
+/** Clean geometric lock mark for footer trust line. */
+function MicroLockIcon() {
+    return (
+        <View style={styles.lockWrap}>
+            <View style={styles.lockShackle} />
+            <View style={styles.lockBody} />
+        </View>
+    );
+}
+
 export default function LoginScreen() {
-    const [step, setStep] = React.useState<Step>('PHONE');
-    const [phone, setPhone] = React.useState('');
-    const [otp, setOtp] = React.useState('');
-    const [email, setEmail] = React.useState('');
-    const [password, setPassword] = React.useState('');
-    const [confirmResult, setConfirmResult] = React.useState<FirebaseAuthTypes.ConfirmationResult | null>(null);
-    const [resendCooldown, setResendCooldown] = React.useState(0);
-    const [activeAction, setActiveAction] = React.useState<AuthAction>(null);
+    const insets = useSafeAreaInsets();
+
+    const [step, setStep] = useState<Step>('PHONE');
+    const [phone, setPhone] = useState('');
+    const [otp, setOtp] = useState('');
+    const [otpPhase, setOtpPhase] = useState<OtpPhase>('typing');
+    const [otpError, setOtpError] = useState<OtpErrorInfo | null>(null);
+    const [attemptsLeft, setAttemptsLeft] = useState(3);
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
+    const [focusedField, setFocusedField] = useState<FocusField>(null);
+    const [banner, setBanner] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+    const [confirmResult, setConfirmResult] =
+        useState<FirebaseAuthTypes.ConfirmationResult | null>(null);
+    const [resendCooldown, setResendCooldown] = useState(0);
+    const [activeAction, setActiveAction] = useState<AuthAction>(null);
+
+    const pendingCommitRef = useRef<(() => void) | null>(null);
+    const errorResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const continueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearOtpTimers = useCallback(() => {
+        if (errorResetTimerRef.current) {
+            clearTimeout(errorResetTimerRef.current);
+            errorResetTimerRef.current = null;
+        }
+        if (continueTimerRef.current) {
+            clearTimeout(continueTimerRef.current);
+            continueTimerRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            clearOtpTimers();
+            if (pendingCommitRef.current) {
+                const commit = pendingCommitRef.current;
+                pendingCommitRef.current = null;
+                commit();
+            }
+        };
+    }, [clearOtpTimers]);
+
+    const commitVerifiedSession = useCallback(() => {
+        clearOtpTimers();
+        const commit = pendingCommitRef.current;
+        pendingCommitRef.current = null;
+        commit?.();
+    }, [clearOtpTimers]);
 
     const {
         isLoading,
@@ -93,104 +172,143 @@ export default function LoginScreen() {
         loginWithGoogle,
     } = useAuth();
 
-    React.useEffect(() => {
+    useEffect(() => {
         if (resendCooldown <= 0) return;
         const timer = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
         return () => clearTimeout(timer);
     }, [resendCooldown]);
 
+    const switchStep = (next: Step) => {
+        haptic('selection');
+        setBanner(null);
+        setFocusedField(null);
+        setStep(next);
+    };
+
     // ─── Phone OTP ──────────────────────────────────────────────────────────
-    const handleSendOTP = async () => {
-        if (!isValidIndianPhone(phone)) {
-            Alert.alert('Invalid Number', 'Please enter a valid 10-digit Indian mobile number.');
+    const handleSendOTP = async (forceResend = false) => {
+        setBanner(null);
+        clearOtpTimers();
+        const cleaned = phone.replace(/\D/g, '');
+        if (!isValidIndianPhone(cleaned)) {
+            setBanner({
+                kind: 'error',
+                text: 'Enter a valid 10-digit Indian mobile number (starts with 6–9).',
+            });
             return;
         }
         setActiveAction('otp');
         try {
-            const confirmation = await sendOTP(phone);
+            const confirmation = await sendOTP(cleaned, forceResend);
+            haptic('notificationSuccess');
             setConfirmResult(confirmation);
             setOtp('');
+            setOtpPhase('typing');
+            setOtpError(null);
+            setAttemptsLeft(3);
+            pendingCommitRef.current = null;
             setResendCooldown(30);
             setStep('OTP');
         } catch (err: any) {
-            Alert.alert('Error', friendlyError(err));
+            setBanner({ kind: 'error', text: friendlyError(err) });
         } finally {
             setActiveAction(null);
         }
     };
 
     const handleVerifyOTP = async (otpCode?: string) => {
+        setBanner(null);
+        clearOtpTimers();
         const code = (otpCode ?? otp).trim();
         if (!isValidOTP(code)) {
-            Alert.alert('Invalid OTP', 'Please enter the 6-digit OTP.');
+            setOtpError({
+                code: '',
+                message: 'Enter the 6-digit code sent to your mobile',
+            });
             return;
         }
         if (!confirmResult) {
-            Alert.alert('Error', 'No OTP session found. Please request a new OTP.');
+            setBanner({ kind: 'error', text: 'OTP session expired. Request a new code.' });
             setStep('PHONE');
             return;
         }
         setActiveAction('otp');
+        setOtpPhase('checking');
+        setOtpError(null);
         try {
-            await verifyOTP(confirmResult, code);
-            // On success, auth store updates and RootNavigator switches automatically
+            const { commit } = await verifyOTP(confirmResult, code, { deferCommit: true });
+            pendingCommitRef.current = commit;
+            haptic('notificationSuccess');
+            setOtpPhase('verified');
+            continueTimerRef.current = setTimeout(() => {
+                commitVerifiedSession();
+            }, 1800);
         } catch (err: any) {
-            Alert.alert('Verification Failed', friendlyError(err));
+            const isMismatch = err?.code === 'auth/invalid-verification-code';
+            const nextAttempts = isMismatch ? Math.max(0, attemptsLeft - 1) : attemptsLeft;
+            if (isMismatch) {
+                setAttemptsLeft(nextAttempts);
+            }
+            setOtpPhase('error');
+            setOtpError({
+                code: isMismatch ? code : '',
+                message: isMismatch ? "didn't match" : friendlyError(err),
+                attemptsLeft: isMismatch ? nextAttempts : undefined,
+            });
+            errorResetTimerRef.current = setTimeout(() => {
+                setOtp('');
+                setOtpPhase('typing');
+            }, 900);
         } finally {
             setActiveAction(null);
         }
     };
 
     // ─── Email / Password ───────────────────────────────────────────────────
-    const handleEmailLogin = async () => {
+    const handleEmailAuth = async () => {
+        setBanner(null);
         if (!isValidEmail(email)) {
-            Alert.alert('Invalid Email', 'Please enter a valid email address.');
+            setBanner({ kind: 'error', text: 'Please enter a valid email address.' });
             return;
         }
         if (!password || password.length < 6) {
-            Alert.alert('Weak Password', 'Password must be at least 6 characters.');
+            setBanner({ kind: 'error', text: 'Password must be at least 6 characters.' });
             return;
         }
         setActiveAction('email');
         try {
-            await loginWithEmail(email, password);
+            if (step === 'EMAIL_SIGNUP') {
+                await signUpWithEmail(email, password);
+            } else {
+                await loginWithEmail(email, password);
+            }
+            haptic('notificationSuccess');
         } catch (err: any) {
-            Alert.alert('Login Failed', friendlyError(err));
-        } finally {
-            setActiveAction(null);
-        }
-    };
-
-    const handleEmailSignup = async () => {
-        if (!isValidEmail(email)) {
-            Alert.alert('Invalid Email', 'Please enter a valid email address.');
-            return;
-        }
-        if (!password || password.length < 6) {
-            Alert.alert('Weak Password', 'Password must be at least 6 characters.');
-            return;
-        }
-        setActiveAction('email');
-        try {
-            await signUpWithEmail(email, password);
-        } catch (err: any) {
-            Alert.alert('Sign Up Failed', friendlyError(err));
+            setBanner({ kind: 'error', text: friendlyError(err) });
         } finally {
             setActiveAction(null);
         }
     };
 
     const handleForgotPassword = async () => {
+        setBanner(null);
         if (!isValidEmail(email)) {
-            Alert.alert('Enter Email', 'Please enter your email address above to receive a password reset link.');
+            setBanner({
+                kind: 'error',
+                text: 'Enter your email address first so we know where to send the reset link.',
+            });
             return;
         }
         setActiveAction('email');
         try {
             await resetPassword(email);
-            Alert.alert('Reset Link Sent', `Check ${email.trim()} for instructions to reset your password.`);
+            haptic('notificationSuccess');
+            setBanner({
+                kind: 'success',
+                text: `Password reset instructions sent to ${email.trim()}.`,
+            });
         } catch (err: any) {
-            Alert.alert('Reset Failed', friendlyError(err));
+            setBanner({ kind: 'error', text: friendlyError(err) });
         } finally {
             setActiveAction(null);
         }
@@ -198,264 +316,425 @@ export default function LoginScreen() {
 
     // ─── Google ─────────────────────────────────────────────────────────────
     const handleGoogleLogin = async () => {
+        setBanner(null);
         setActiveAction('google');
         try {
             await loginWithGoogle();
+            haptic('notificationSuccess');
         } catch (err: any) {
-            if (
-                isErrorWithCode(err) &&
-                err.code === statusCodes.SIGN_IN_CANCELLED
-            ) {
+            if (isErrorWithCode(err) && err.code === statusCodes.SIGN_IN_CANCELLED) {
                 return;
             }
             if (err?.code === 'SIGN_IN_CANCELLED' || err?.code === '12501') return;
-            Alert.alert('Google Sign-In Failed', friendlyError(err));
+            setBanner({ kind: 'error', text: friendlyError(err) });
         } finally {
             setActiveAction(null);
         }
     };
 
-    // ─── Render ─────────────────────────────────────────────────────────────
+    const isEmailFlow = step === 'EMAIL' || step === 'EMAIL_SIGNUP';
+
+    const cardTitle =
+        step === 'OTP'
+            ? 'Verify mobile number'
+            : step === 'EMAIL_SIGNUP'
+              ? 'Create workspace account'
+              : 'Sign in to workspace';
+
+    const cardSubtitle =
+        step === 'OTP'
+            ? `Enter the 6-digit code sent to +91 ${phone}`
+            : step === 'EMAIL_SIGNUP'
+              ? 'Set up an email & password for counter and dashboard access.'
+              : 'Use mobile OTP, email, or Google to access POS & live orders.';
+
     return (
         <KeyboardAvoidingView
-            style={styles.flex}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.root}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
+            <StatusBar barStyle="dark-content" backgroundColor={CANVAS} />
+
+            {/* Subtle architectural top canvas accent */}
+            <View style={styles.canvasBand} pointerEvents="none" />
+
             <ScrollView
-                style={styles.flex}
-                contentContainerStyle={styles.container}
+                style={styles.root}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    {
+                        paddingTop: Math.max(insets.top + 20, 44),
+                        paddingBottom: Math.max(insets.bottom + 24, 32),
+                    },
+                ]}
                 keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
             >
-                <View style={styles.header}>
-                    <Text style={styles.title}>🍛</Text>
-                    <Text style={styles.appName}>BhojanTech</Text>
-                    <Text style={styles.subtitle}>Indian Restaurant Management</Text>
+                {/* ── Brand Header ───────────────────────────────────────── */}
+                <View style={styles.brandSection}>
+                    <View style={styles.statusPill}>
+                        <View style={styles.statusDot} />
+                        <Text style={styles.statusPillText}>RESTOOS · CLOUD POS</Text>
+                    </View>
+
+                    <View style={styles.brandRow}>
+                        <BrandEmblem />
+                        <View>
+                            <Text style={styles.brandName}>RestaurantOS</Text>
+                            <Text style={styles.brandTagline}>
+                                Billing, Kitchen &amp; Outlets in Sync
+                            </Text>
+                        </View>
+                    </View>
                 </View>
 
+                {/* ── Main Auth Card ─────────────────────────────────────── */}
                 <View style={styles.card}>
-                    {/* ── PHONE STEP ────────────────────────────────────────── */}
-                    {step === 'PHONE' && (
+                    {step !== 'OTP' && (
                         <>
-                            <Text style={styles.label}>Mobile Number</Text>
-                            <View style={styles.phoneRow}>
-                                <View style={styles.prefix}>
-                                    <Text style={styles.prefixText}>+91</Text>
-                                </View>
-                                <TextInput
-                                    style={styles.phoneInput}
-                                    placeholder="98765 43210"
-                                    placeholderTextColor={Colors.gray400}
-                                    keyboardType="phone-pad"
-                                    maxLength={10}
-                                    value={phone}
-                                    onChangeText={setPhone}
-                                    editable={!isLoading}
-                                />
-                            </View>
-                            <TouchableOpacity
-                                style={[styles.button, isLoading && styles.buttonDisabled]}
-                                onPress={handleSendOTP}
-                                disabled={isLoading}
-                            >
-                                {isLoading && activeAction === 'otp' ? (
-                                    <ActivityIndicator color={Colors.white} />
-                                ) : (
-                                    <Text style={styles.buttonText}>Send OTP</Text>
-                                )}
-                            </TouchableOpacity>
-
-                            <View style={styles.dividerContainer}>
-                                <View style={styles.dividerLine} />
-                                <Text style={styles.dividerText}>OR</Text>
-                                <View style={styles.dividerLine} />
-                            </View>
-
-                            <TouchableOpacity
-                                style={[styles.outlineButton, isLoading && styles.buttonDisabled]}
-                                onPress={() => setStep('EMAIL')}
-                                disabled={isLoading}
-                            >
-                                <Text style={styles.outlineButtonIcon}>✉️</Text>
-                                <Text style={styles.outlineButtonText}>Continue with Email</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.googleButton, isLoading && styles.buttonDisabled]}
-                                onPress={handleGoogleLogin}
-                                disabled={isLoading}
-                            >
-                                {isLoading && activeAction === 'google' ? (
-                                    <ActivityIndicator color={Colors.white} />
-                                ) : (
-                                    <>
-                                        <Text style={styles.googleButtonIcon}>G</Text>
-                                        <Text style={styles.googleButtonText}>Continue with Google</Text>
-                                    </>
-                                )}
-                            </TouchableOpacity>
+                            <Text style={styles.cardTitle}>{cardTitle}</Text>
+                            <Text style={styles.cardSubtitle}>{cardSubtitle}</Text>
                         </>
                     )}
 
-                    {/* ── OTP STEP ─────────────────────────────────────────── */}
-                    {step === 'OTP' && (
-                        <>
-                            <Text style={styles.label}>Enter OTP</Text>
-                            <Text style={styles.sentTo}>Sent to +91 {phone}</Text>
-                            <TextInput
-                                style={styles.otpInput}
-                                placeholder="• • • • • •"
-                                placeholderTextColor={Colors.gray400}
-                                keyboardType="number-pad"
-                                maxLength={6}
-                                value={otp}
-                                onChangeText={(text) => {
-                                    const cleaned = text.replace(/\D/g, '');
-                                    setOtp(cleaned);
-                                    if (cleaned.length === 6 && !isLoading) {
-                                        handleVerifyOTP(cleaned);
-                                    }
-                                }}
-                                autoFocus
-                                editable={!isLoading}
-                            />
+                    {/* Segmented Mode Switcher (Phone OTP | Email) */}
+                    {step !== 'OTP' && (
+                        <View style={styles.segmentTrack}>
                             <TouchableOpacity
-                                style={[styles.button, isLoading && styles.buttonDisabled]}
-                                onPress={() => handleVerifyOTP()}
+                                style={[
+                                    styles.segmentPill,
+                                    step === 'PHONE' && styles.segmentPillActive,
+                                ]}
+                                onPress={() => switchStep('PHONE')}
                                 disabled={isLoading}
+                                activeOpacity={0.85}
                             >
-                                {isLoading && activeAction === 'otp' ? (
-                                    <ActivityIndicator color={Colors.white} />
-                                ) : (
-                                    <Text style={styles.buttonText}>Verify & Login</Text>
-                                )}
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={handleSendOTP}
-                                disabled={isLoading || resendCooldown > 0}
-                            >
-                                <Text style={[styles.switchAuth, resendCooldown > 0 && styles.disabledLink]}>
-                                    {resendCooldown > 0
-                                        ? `Resend OTP in ${resendCooldown}s`
-                                        : 'Resend OTP'}
+                                <Text
+                                    style={[
+                                        styles.segmentText,
+                                        step === 'PHONE' && styles.segmentTextActive,
+                                    ]}
+                                >
+                                    Mobile OTP
                                 </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
-                                onPress={() => { setStep('PHONE'); setOtp(''); setConfirmResult(null); }}
+                                style={[
+                                    styles.segmentPill,
+                                    isEmailFlow && styles.segmentPillActive,
+                                ]}
+                                onPress={() => switchStep('EMAIL')}
                                 disabled={isLoading}
+                                activeOpacity={0.85}
                             >
-                                <Text style={styles.changeNumber}>Change Number</Text>
+                                <Text
+                                    style={[
+                                        styles.segmentText,
+                                        isEmailFlow && styles.segmentTextActive,
+                                    ]}
+                                >
+                                    Email &amp; Password
+                                </Text>
                             </TouchableOpacity>
-                        </>
+                        </View>
                     )}
 
-                    {/* ── EMAIL LOGIN STEP ─────────────────────────────────── */}
-                    {step === 'EMAIL' && (
-                        <>
-                            <Text style={styles.label}>Email Address</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="hello@example.com"
-                                placeholderTextColor={Colors.gray400}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                                autoCorrect={false}
-                                value={email}
-                                onChangeText={setEmail}
-                                editable={!isLoading}
+                    {/* Inline Feedback Banner */}
+                    {banner && (
+                        <View
+                            style={[
+                                styles.banner,
+                                banner.kind === 'error' ? styles.bannerError : styles.bannerSuccess,
+                            ]}
+                        >
+                            <View
+                                style={[
+                                    styles.bannerDot,
+                                    {
+                                        backgroundColor:
+                                            banner.kind === 'error' ? '#DC2626' : '#16A34A',
+                                    },
+                                ]}
                             />
-                            <Text style={[styles.label, { marginTop: Spacing.md }]}>Password</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="••••••••"
-                                placeholderTextColor={Colors.gray400}
-                                secureTextEntry
-                                value={password}
-                                onChangeText={setPassword}
-                                editable={!isLoading}
-                            />
-                            <TouchableOpacity
-                                onPress={handleForgotPassword}
-                                disabled={isLoading}
+                            <Text
+                                style={[
+                                    styles.bannerText,
+                                    {
+                                        color: banner.kind === 'error' ? '#991B1B' : '#166534',
+                                    },
+                                ]}
                             >
-                                <Text style={styles.forgotLink}>Forgot Password?</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[styles.button, { marginTop: Spacing.lg }, isLoading && styles.buttonDisabled]}
-                                onPress={handleEmailLogin}
-                                disabled={isLoading}
-                            >
-                                {isLoading && activeAction === 'email' ? (
-                                    <ActivityIndicator color={Colors.white} />
-                                ) : (
-                                    <Text style={styles.buttonText}>Login</Text>
-                                )}
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => setStep('EMAIL_SIGNUP')}
-                                disabled={isLoading}
-                            >
-                                <Text style={styles.switchAuth}>Don't have an account? Sign Up</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => setStep('PHONE')}
-                                disabled={isLoading}
-                            >
-                                <Text style={styles.changeNumber}>Back to Other Options</Text>
-                            </TouchableOpacity>
-                        </>
+                                {banner.text}
+                            </Text>
+                        </View>
                     )}
 
-                    {/* ── EMAIL SIGNUP STEP ────────────────────────────────── */}
-                    {step === 'EMAIL_SIGNUP' && (
-                        <>
-                            <Text style={styles.label}>Create Account</Text>
-                            <Text style={styles.sentTo}>Enter your email and choose a password</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="hello@example.com"
-                                placeholderTextColor={Colors.gray400}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                                autoCorrect={false}
-                                value={email}
-                                onChangeText={setEmail}
-                                editable={!isLoading}
-                            />
-                            <Text style={[styles.label, { marginTop: Spacing.md }]}>Password</Text>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Min 6 characters"
-                                placeholderTextColor={Colors.gray400}
-                                secureTextEntry
-                                value={password}
-                                onChangeText={setPassword}
-                                editable={!isLoading}
-                            />
-                            <TouchableOpacity
-                                style={[styles.button, { marginTop: Spacing.lg }, isLoading && styles.buttonDisabled]}
-                                onPress={handleEmailSignup}
-                                disabled={isLoading}
+                    {/* ── STEP 1: PHONE NUMBER ───────────────────────────── */}
+                    {step === 'PHONE' && (
+                        <View>
+                            <Text style={styles.fieldLabel}>Mobile Number</Text>
+                            <View
+                                style={[
+                                    styles.phoneWrap,
+                                    focusedField === 'phone' && styles.inputFocused,
+                                ]}
                             >
-                                {isLoading && activeAction === 'email' ? (
-                                    <ActivityIndicator color={Colors.white} />
+                                <View style={styles.countryTag}>
+                                    <View style={styles.flagMini}>
+                                        <View style={[styles.flagBar, { backgroundColor: '#FF9933' }]} />
+                                        <View style={[styles.flagBar, { backgroundColor: '#FFFFFF' }]} />
+                                        <View style={[styles.flagBar, { backgroundColor: '#138808' }]} />
+                                    </View>
+                                    <Text style={styles.countryCode}>+91</Text>
+                                </View>
+                                <View style={styles.countryDivider} />
+                                <TextInput
+                                    style={styles.phoneInput}
+                                    placeholder="98765 43210"
+                                    placeholderTextColor="#9CA3AF"
+                                    keyboardType="phone-pad"
+                                    maxLength={10}
+                                    value={phone}
+                                    onChangeText={(t) => {
+                                        setBanner(null);
+                                        setPhone(t.replace(/\D/g, ''));
+                                    }}
+                                    onFocus={() => setFocusedField('phone')}
+                                    onBlur={() => setFocusedField(null)}
+                                    editable={!isLoading}
+                                    returnKeyType="done"
+                                    onSubmitEditing={() => handleSendOTP(false)}
+                                />
+                            </View>
+
+                            <TouchableOpacity
+                                style={[styles.primaryBtn, isLoading && styles.btnDisabled]}
+                                onPress={() => handleSendOTP(false)}
+                                disabled={isLoading}
+                                activeOpacity={0.88}
+                            >
+                                {isLoading && activeAction === 'otp' ? (
+                                    <ActivityIndicator color="#FFFFFF" />
                                 ) : (
-                                    <Text style={styles.buttonText}>Create Account</Text>
+                                    <Text style={styles.primaryBtnText}>Send Verification Code</Text>
                                 )}
                             </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => setStep('EMAIL')}
-                                disabled={isLoading}
+                        </View>
+                    )}
+
+                    {/* ── STEP 2: 6-DIGIT OTP VERIFICATION ───────────────── */}
+                    {step === 'OTP' && (
+                        <OtpVerificationCard
+                            phoneDigits={phone}
+                            otp={otp}
+                            phase={otpPhase}
+                            errorInfo={otpError}
+                            resendCooldown={resendCooldown}
+                            onChangeOtp={(nextCode) => {
+                                if (otpPhase === 'error') {
+                                    clearOtpTimers();
+                                    setOtpPhase('typing');
+                                }
+                                setOtpError(null);
+                                setOtp(nextCode);
+                            }}
+                            onSubmitCode={(code) => handleVerifyOTP(code)}
+                            onResend={() => handleSendOTP(true)}
+                            onChangeNumber={() => {
+                                clearOtpTimers();
+                                setOtp('');
+                                setOtpError(null);
+                                setOtpPhase('typing');
+                                setConfirmResult(null);
+                                switchStep('PHONE');
+                            }}
+                            onContinue={commitVerifiedSession}
+                        />
+                    )}
+
+                    {/* ── STEP 3: EMAIL SIGN IN / SIGN UP ────────────────── */}
+                    {isEmailFlow && (
+                        <View>
+                            {/* Clean Sign In / Sign Up inline mode switch */}
+                            <View style={styles.authModeRow}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.authModeChip,
+                                        step === 'EMAIL' && styles.authModeChipActive,
+                                    ]}
+                                    onPress={() => switchStep('EMAIL')}
+                                    disabled={isLoading}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.authModeText,
+                                            step === 'EMAIL' && styles.authModeTextActive,
+                                        ]}
+                                    >
+                                        Existing Account
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.authModeChip,
+                                        step === 'EMAIL_SIGNUP' && styles.authModeChipActive,
+                                    ]}
+                                    onPress={() => switchStep('EMAIL_SIGNUP')}
+                                    disabled={isLoading}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.authModeText,
+                                            step === 'EMAIL_SIGNUP' && styles.authModeTextActive,
+                                        ]}
+                                    >
+                                        Create Account
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            <Text style={styles.fieldLabel}>Work Email</Text>
+                            <View
+                                style={[
+                                    styles.inputShell,
+                                    focusedField === 'email' && styles.inputFocused,
+                                ]}
                             >
-                                <Text style={styles.switchAuth}>Already have an account? Login</Text>
+                                <TextInput
+                                    style={styles.textInput}
+                                    placeholder="owner@restaurant.com"
+                                    placeholderTextColor="#9CA3AF"
+                                    keyboardType="email-address"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    textContentType="emailAddress"
+                                    value={email}
+                                    onChangeText={(v) => {
+                                        setBanner(null);
+                                        setEmail(v);
+                                    }}
+                                    onFocus={() => setFocusedField('email')}
+                                    onBlur={() => setFocusedField(null)}
+                                    editable={!isLoading}
+                                />
+                            </View>
+
+                            <View style={styles.passwordHeader}>
+                                <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>Password</Text>
+                                {step === 'EMAIL' && (
+                                    <TouchableOpacity
+                                        onPress={handleForgotPassword}
+                                        disabled={isLoading}
+                                    >
+                                        <Text style={styles.inlineLink}>Forgot password?</Text>
+                                    </TouchableOpacity>
+                                )}
+                            </View>
+                            <View
+                                style={[
+                                    styles.inputShell,
+                                    styles.passwordRow,
+                                    focusedField === 'password' && styles.inputFocused,
+                                ]}
+                            >
+                                <TextInput
+                                    style={[styles.textInput, { flex: 1 }]}
+                                    placeholder={
+                                        step === 'EMAIL_SIGNUP'
+                                            ? 'Minimum 6 characters'
+                                            : 'Enter your password'
+                                    }
+                                    placeholderTextColor="#9CA3AF"
+                                    secureTextEntry={!showPassword}
+                                    textContentType={
+                                        step === 'EMAIL_SIGNUP' ? 'newPassword' : 'password'
+                                    }
+                                    value={password}
+                                    onChangeText={(v) => {
+                                        setBanner(null);
+                                        setPassword(v);
+                                    }}
+                                    onFocus={() => setFocusedField('password')}
+                                    onBlur={() => setFocusedField(null)}
+                                    editable={!isLoading}
+                                    returnKeyType="done"
+                                    onSubmitEditing={handleEmailAuth}
+                                />
+                                <TouchableOpacity
+                                    style={styles.eyeToggle}
+                                    onPress={() => {
+                                        haptic('selection');
+                                        setShowPassword((s) => !s);
+                                    }}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                >
+                                    <Text style={styles.eyeToggleText}>
+                                        {showPassword ? 'Hide' : 'Show'}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            <TouchableOpacity
+                                style={[
+                                    styles.primaryBtn,
+                                    { marginTop: 18 },
+                                    isLoading && styles.btnDisabled,
+                                ]}
+                                onPress={handleEmailAuth}
+                                disabled={isLoading}
+                                activeOpacity={0.88}
+                            >
+                                {isLoading && activeAction === 'email' ? (
+                                    <ActivityIndicator color="#FFFFFF" />
+                                ) : (
+                                    <Text style={styles.primaryBtnText}>
+                                        {step === 'EMAIL_SIGNUP'
+                                            ? 'Create Account'
+                                            : 'Sign In with Email'}
+                                    </Text>
+                                )}
                             </TouchableOpacity>
+                        </View>
+                    )}
+
+                    {/* ── Google Sign-In Section ─────────────────────────── */}
+                    {step !== 'OTP' && (
+                        <>
+                            <View style={styles.dividerRow}>
+                                <View style={styles.dividerLine} />
+                                <Text style={styles.dividerLabel}>or continue with</Text>
+                                <View style={styles.dividerLine} />
+                            </View>
+
                             <TouchableOpacity
-                                onPress={() => setStep('PHONE')}
+                                style={[styles.googleBtn, isLoading && styles.btnDisabled]}
+                                onPress={handleGoogleLogin}
                                 disabled={isLoading}
+                                activeOpacity={0.85}
                             >
-                                <Text style={styles.changeNumber}>Back to Other Options</Text>
+                                {isLoading && activeAction === 'google' ? (
+                                    <ActivityIndicator color={OBSIDIAN} />
+                                ) : (
+                                    <View style={styles.googleInner}>
+                                        <View style={styles.googleBadge}>
+                                            <Text style={styles.googleG}>G</Text>
+                                        </View>
+                                        <Text style={styles.googleBtnText}>
+                                            Continue with Google
+                                        </Text>
+                                    </View>
+                                )}
                             </TouchableOpacity>
                         </>
                     )}
+                </View>
+
+                {/* ── Footer Trust Line ──────────────────────────────────── */}
+                <View style={styles.footerRow}>
+                    <MicroLockIcon />
+                    <Text style={styles.footerText}>
+                        Encrypted session · Synced live with RestoOS Web
+                    </Text>
                 </View>
             </ScrollView>
         </KeyboardAvoidingView>
@@ -463,120 +742,438 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-    flex: { flex: 1 },
-    container: {
+    root: {
+        flex: 1,
+        backgroundColor: CANVAS,
+    },
+    canvasBand: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 220,
+        backgroundColor: '#EFECE6',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(17, 24, 39, 0.05)',
+    },
+    scrollContent: {
         flexGrow: 1,
-        backgroundColor: Colors.cream,
         justifyContent: 'center',
-        paddingHorizontal: Spacing.xxl,
-        paddingVertical: Spacing.xxxl,
+        paddingHorizontal: 20,
     },
-    header: { alignItems: 'center', marginBottom: Spacing.xxl },
-    title: { fontSize: 52 },
-    appName: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.maroon, marginTop: Spacing.xs, letterSpacing: -0.6 },
-    subtitle: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: Spacing.xxs, fontWeight: '500' },
+
+    // Brand Header
+    brandSection: {
+        marginBottom: 22,
+        paddingHorizontal: 2,
+    },
+    statusPill: {
+        alignSelf: 'flex-start',
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: HAIRLINE,
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        marginBottom: 14,
+        gap: 6,
+    },
+    statusDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 4,
+        backgroundColor: '#16A34A',
+    },
+    statusPillText: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: '#4B5563',
+    },
+    brandRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+    },
+    emblemBox: {
+        width: 52,
+        height: 52,
+        borderRadius: 15,
+        backgroundColor: OBSIDIAN,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.14,
+        shadowRadius: 12,
+        elevation: 5,
+    },
+    clocheKnob: {
+        width: 6,
+        height: 4,
+        borderRadius: 3,
+        backgroundColor: SAFFRON,
+        marginBottom: 1,
+    },
+    clocheDome: {
+        width: 24,
+        height: 12,
+        borderTopLeftRadius: 12,
+        borderTopRightRadius: 12,
+        backgroundColor: '#FFFFFF',
+    },
+    clocheTray: {
+        width: 28,
+        height: 2.5,
+        borderRadius: 2,
+        backgroundColor: SAFFRON,
+        marginTop: 2.5,
+    },
+    brandName: {
+        fontSize: 25,
+        fontWeight: '800',
+        color: '#111827',
+        letterSpacing: -0.7,
+    },
+    brandTagline: {
+        fontSize: 13,
+        fontWeight: '500',
+        color: '#6B7280',
+        marginTop: 1,
+    },
+
+    // Card
     card: {
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xxl,
-        padding: Spacing.xxl,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 24,
+        padding: 22,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
-        ...Shadows.card,
+        borderColor: HAIRLINE,
+        shadowColor: '#111827',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.06,
+        shadowRadius: 24,
+        elevation: 4,
     },
-    label: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textSecondary, marginBottom: Spacing.sm, textTransform: 'uppercase', letterSpacing: 0.4 },
-    phoneRow: { flexDirection: 'row', marginBottom: Spacing.lg },
-    prefix: {
-        backgroundColor: Colors.cream,
-        borderRadius: Radius.lg,
+    cardTitle: {
+        fontSize: 20,
+        fontWeight: '800',
+        color: '#111827',
+        letterSpacing: -0.4,
+    },
+    cardSubtitle: {
+        fontSize: 13,
+        lineHeight: 19,
+        color: '#6B7280',
+        marginTop: 4,
+        marginBottom: 18,
+    },
+
+    // Segmented Switcher
+    segmentTrack: {
+        flexDirection: 'row',
+        backgroundColor: '#F3F4F6',
+        borderRadius: 14,
+        padding: 4,
+        marginBottom: 18,
+    },
+    segmentPill: {
+        flex: 1,
+        paddingVertical: 9,
+        borderRadius: 11,
+        alignItems: 'center',
         justifyContent: 'center',
-        paddingHorizontal: Spacing.lg,
-        marginRight: Spacing.sm,
-        borderWidth: 1,
-        borderColor: Colors.borderLight,
     },
-    prefixText: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary },
+    segmentPillActive: {
+        backgroundColor: '#FFFFFF',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.07,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+    segmentText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#6B7280',
+    },
+    segmentTextActive: {
+        color: '#111827',
+        fontWeight: '700',
+    },
+
+    // Inline Feedback Banner
+    banner: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 9,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderRadius: 12,
+        borderWidth: 1,
+        marginBottom: 16,
+    },
+    bannerError: {
+        backgroundColor: '#FEF2F2',
+        borderColor: '#FECACA',
+    },
+    bannerSuccess: {
+        backgroundColor: '#F0FDF4',
+        borderColor: '#BBF7D0',
+    },
+    bannerDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 4,
+        marginTop: 5,
+    },
+    bannerText: {
+        flex: 1,
+        fontSize: 12.5,
+        lineHeight: 18,
+        fontWeight: '600',
+    },
+
+    // Inputs
+    fieldLabel: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#374151',
+        letterSpacing: 0.3,
+        marginBottom: 7,
+    },
+    phoneWrap: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#F9FAFB',
+        borderRadius: 14,
+        borderWidth: 1.5,
+        borderColor: '#E5E7EB',
+        height: 54,
+        marginBottom: 16,
+        overflow: 'hidden',
+    },
+    countryTag: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 14,
+        gap: 7,
+        height: '100%',
+    },
+    flagMini: {
+        width: 16,
+        height: 11,
+        borderRadius: 2,
+        overflow: 'hidden',
+        borderWidth: 0.5,
+        borderColor: 'rgba(0,0,0,0.12)',
+    },
+    flagBar: {
+        flex: 1,
+    },
+    countryCode: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#111827',
+    },
+    countryDivider: {
+        width: 1,
+        height: 24,
+        backgroundColor: '#E5E7EB',
+    },
     phoneInput: {
         flex: 1,
-        backgroundColor: Colors.cream,
-        borderRadius: Radius.lg,
-        paddingHorizontal: Spacing.lg,
-        paddingVertical: Spacing.md,
-        fontSize: FontSize.lg,
-        color: Colors.textPrimary,
-        letterSpacing: 1.5,
-        borderWidth: 1,
-        borderColor: Colors.borderLight,
+        paddingHorizontal: 14,
+        fontSize: 17,
+        fontWeight: '600',
+        color: '#111827',
+        letterSpacing: 1.2,
         fontVariant: ['tabular-nums'],
     },
-    otpInput: {
-        backgroundColor: Colors.cream,
-        borderRadius: Radius.lg,
-        paddingHorizontal: Spacing.lg,
-        paddingVertical: Spacing.lg,
-        fontSize: FontSize.xxl,
-        color: Colors.textPrimary,
-        letterSpacing: 8,
-        textAlign: 'center',
-        marginBottom: Spacing.lg,
-        borderWidth: 1,
-        borderColor: Colors.borderLight,
-        fontVariant: ['tabular-nums'],
-    },
-    sentTo: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.lg },
-    button: {
-        backgroundColor: Colors.saffron,
-        borderRadius: Radius.lg,
-        paddingVertical: Spacing.lg,
-        alignItems: 'center',
+    inputShell: {
+        backgroundColor: '#F9FAFB',
+        borderRadius: 14,
+        borderWidth: 1.5,
+        borderColor: '#E5E7EB',
+        minHeight: 52,
         justifyContent: 'center',
-        minHeight: 50,
-        ...Shadows.sm,
     },
-    buttonDisabled: { opacity: 0.6 },
-    buttonText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '700' },
-    changeNumber: { color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.md, fontWeight: '600', fontSize: FontSize.sm },
-    switchAuth: { color: Colors.maroon, textAlign: 'center', marginTop: Spacing.lg, fontWeight: '600' },
-    forgotLink: { color: Colors.saffronDark, textAlign: 'right', marginTop: Spacing.sm, fontSize: FontSize.sm, fontWeight: '600' },
-    disabledLink: { color: Colors.gray400 },
-    dividerContainer: { flexDirection: 'row', alignItems: 'center', marginVertical: Spacing.xl },
-    dividerLine: { flex: 1, height: 1, backgroundColor: Colors.borderLight },
-    dividerText: { marginHorizontal: Spacing.md, color: Colors.textMuted, fontWeight: '600', fontSize: FontSize.xs },
-    outlineButton: {
+    inputFocused: {
+        backgroundColor: '#FFFFFF',
+        borderColor: OBSIDIAN,
+    },
+    textInput: {
+        paddingHorizontal: 14,
+        paddingVertical: 13,
+        fontSize: 15,
+        fontWeight: '500',
+        color: '#111827',
+    },
+    passwordHeader: {
         flexDirection: 'row',
-        borderWidth: 1,
-        borderColor: Colors.borderMedium,
-        borderRadius: Radius.lg,
-        paddingVertical: Spacing.md,
-        minHeight: 50,
         alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: Colors.surfaceSubtle,
-        marginBottom: Spacing.md,
+        justifyContent: 'space-between',
+        marginTop: 14,
+        marginBottom: 7,
     },
-    outlineButtonIcon: { fontSize: FontSize.lg, marginRight: Spacing.sm },
-    outlineButtonText: { color: Colors.textPrimary, fontSize: FontSize.md, fontWeight: '600' },
-    googleButton: {
+    passwordRow: {
         flexDirection: 'row',
+        alignItems: 'center',
+        paddingRight: 10,
+    },
+    eyeToggle: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: '#EFEFEF',
+    },
+    eyeToggleText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#374151',
+    },
+    inlineLink: {
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: SAFFRON,
+    },
+
+    // Email sub-tabs
+    authModeRow: {
+        flexDirection: 'row',
+        gap: 8,
+        marginBottom: 16,
+    },
+    authModeChip: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 999,
         borderWidth: 1,
-        borderColor: Colors.textPrimary,
-        borderRadius: Radius.lg,
-        paddingVertical: Spacing.md,
+        borderColor: '#E5E7EB',
+        backgroundColor: '#FFFFFF',
+    },
+    authModeChipActive: {
+        backgroundColor: '#FFF7ED',
+        borderColor: '#FDBA74',
+    },
+    authModeText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#6B7280',
+    },
+    authModeTextActive: {
+        color: '#C2410C',
+        fontWeight: '700',
+    },
+
+    // Primary CTA
+    primaryBtn: {
+        backgroundColor: OBSIDIAN,
+        borderRadius: 14,
+        height: 52,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: Colors.textPrimary,
-        minHeight: 50,
-        ...Shadows.sm,
+        shadowColor: OBSIDIAN,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.16,
+        shadowRadius: 12,
+        elevation: 3,
     },
-    googleButtonIcon: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.white, marginRight: Spacing.sm },
-    googleButtonText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '600' },
-    input: {
-        backgroundColor: Colors.cream,
-        borderRadius: Radius.lg,
-        paddingHorizontal: Spacing.lg,
-        paddingVertical: Spacing.md,
-        fontSize: FontSize.md,
-        color: Colors.textPrimary,
-        borderWidth: 1,
-        borderColor: Colors.borderLight,
+    btnDisabled: {
+        opacity: 0.55,
+    },
+    primaryBtnText: {
+        color: '#FFFFFF',
+        fontSize: 15,
+        fontWeight: '700',
+        letterSpacing: 0.1,
+    },
+
+    // Divider & Google
+    dividerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: 18,
+    },
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: '#E5E7EB',
+    },
+    dividerLabel: {
+        paddingHorizontal: 12,
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#9CA3AF',
+    },
+    googleBtn: {
+        height: 52,
+        borderRadius: 14,
+        borderWidth: 1.5,
+        borderColor: '#E5E7EB',
+        backgroundColor: '#FFFFFF',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    googleInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    googleBadge: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: '#F3F4F6',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    googleG: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#111827',
+    },
+    googleBtnText: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#111827',
+    },
+
+    // Footer
+    footerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        marginTop: 22,
+    },
+    lockWrap: {
+        alignItems: 'center',
+        width: 11,
+        height: 12,
+        justifyContent: 'flex-end',
+    },
+    lockShackle: {
+        width: 7,
+        height: 5,
+        borderTopLeftRadius: 4,
+        borderTopRightRadius: 4,
+        borderWidth: 1.5,
+        borderBottomWidth: 0,
+        borderColor: '#9CA3AF',
+        marginBottom: -0.5,
+    },
+    lockBody: {
+        width: 10,
+        height: 7,
+        borderRadius: 2,
+        backgroundColor: '#9CA3AF',
+    },
+    footerText: {
+        fontSize: 12,
+        fontWeight: '500',
+        color: '#9CA3AF',
     },
 });
