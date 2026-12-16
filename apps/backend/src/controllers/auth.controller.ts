@@ -9,6 +9,7 @@ import jwt from 'jsonwebtoken';
 import { sendStaffInviteWA } from '../services/whatsappService';
 import { Customer } from '../models/Customer';
 import { hashToken } from '../utils/security';
+import { AuthRequest } from '../middleware/auth.middleware';
 
 export const login = async (req: Request, res: Response) => {
   try {
@@ -76,6 +77,7 @@ export const login = async (req: Request, res: Response) => {
         accessibleBranches: user.accessibleBranches?.map((b: any) => b.toString()) || [],
         name: user.name,
         selectedBranchId: user.selectedBranchId || null,
+        posSendToKitchen: Boolean(user.posSendToKitchen),
         permissions: user.permissions || [],
       },
       ...tokens,
@@ -319,11 +321,54 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
         restaurantId: user.restaurantId,
         name: user.name,
         selectedBranchId: user.selectedBranchId || null,
+        posSendToKitchen: Boolean(user.posSendToKitchen),
       },
     });
   } catch (error: any) {
     // Unexpected errors are server errors, not auth failures
     console.error('[refreshAccessToken] Unexpected error:', error?.message || error);
     return res.status(500).json({ error: 'Server error during token refresh' });
+  }
+};
+
+export const getPreferences = async (req: AuthRequest, res: Response) => {
+  try {
+    const user = await User.findById(req.user!.userId)
+      .select('selectedBranchId posSendToKitchen')
+      .lean();
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    return res.json({
+      selectedBranchId: user.selectedBranchId || null,
+      posSendToKitchen: Boolean(user.posSendToKitchen),
+    });
+  } catch (error) {
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
+export const updatePreferences = async (req: AuthRequest, res: Response) => {
+  try {
+    const { posSendToKitchen } = req.body || {};
+    const updates: Record<string, any> = {};
+    if (typeof posSendToKitchen === 'boolean') {
+      updates.posSendToKitchen = posSendToKitchen;
+    }
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: 'No valid preference fields provided' });
+    }
+    const user = await User.findByIdAndUpdate(
+      req.user!.userId,
+      { $set: updates },
+      { new: true }
+    )
+      .select('selectedBranchId posSendToKitchen')
+      .lean();
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    return res.json({
+      selectedBranchId: user.selectedBranchId || null,
+      posSendToKitchen: Boolean(user.posSendToKitchen),
+    });
+  } catch (error) {
+    return res.status(500).json({ error: 'Server error' });
   }
 };

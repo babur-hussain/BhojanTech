@@ -12,6 +12,7 @@ interface AuthUser {
   branchId?: string;
   accessibleBranches?: string[];
   selectedBranchId?: string | null;
+  posSendToKitchen?: boolean;
   name?: string;
   permissions?: Permission[];
 }

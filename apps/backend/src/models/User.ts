@@ -14,6 +14,8 @@ export interface IUser extends Document {
   selectedBranchId?: string;
   name?: string;
   isActive: boolean;
+  /** Persistent POS toggle: whether direct invoices also push a KOT to Kitchen Display. */
+  posSendToKitchen?: boolean;
   /** FCM push tokens — one per device (web + mobile). Max 10 stored per user. */
   fcmTokens?: string[];
   permissions?: Permission[];
@@ -30,6 +32,7 @@ const UserSchema: Schema = new Schema(
     accessibleBranches: [{ type: Schema.Types.ObjectId, ref: 'Branch' }],
     permissions: { type: [String], default: [] },
     selectedBranchId: { type: String, default: null },
+    posSendToKitchen: { type: Boolean, default: false },
     name: { type: String },
     isActive: { type: Boolean, default: true },
     fcmTokens: { type: [String], default: [] },

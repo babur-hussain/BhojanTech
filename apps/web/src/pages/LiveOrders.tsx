@@ -357,6 +357,7 @@ export default function LiveOrders() {
       }
 
       if (type === 'NEW_ORDER' && order) {
+        if (order.status === 'COMPLETED' || order.status === 'CANCELLED') return;
         setOrders(prev => {
           if (prev.some(o => o._id === order._id)) return prev;
           return [order, ...prev];

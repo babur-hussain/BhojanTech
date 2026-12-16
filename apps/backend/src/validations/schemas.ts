@@ -120,6 +120,7 @@ export const finalizeBillSchema = z.object({
     redeemPoints: z.number().int().min(0).optional(),
     customerPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
     customerName: z.string().max(100).optional(),
+    sendToKitchen: z.boolean().optional(),
   }),
 });
 

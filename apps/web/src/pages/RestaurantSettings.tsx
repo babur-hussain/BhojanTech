@@ -1,9 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { api, getMediaUrl } from '../utils/api';
 import { UpiQrCode } from '../components/UpiQrCode';
-import { Save, Store, CreditCard, FileText, MapPin, Loader2, CheckCircle, AlertCircle, QrCode, Printer, Wifi, WifiOff, RefreshCw, Settings, BookOpen, Plus, X, Award, Upload, Trash2 } from 'lucide-react';
+import { Save, Store, CreditCard, FileText, MapPin, Loader2, CheckCircle, AlertCircle, QrCode, Printer, Wifi, WifiOff, RefreshCw, Settings, BookOpen, Plus, X, Award, Upload, Trash2, Clock } from 'lucide-react';
 import { useQZTray } from '../hooks/useQZTray';
 import { printTestReceipt } from '../utils/thermalPrint';
+
+interface AutoCloseSettings {
+  autoCloseEnabled: boolean;
+  storeCloseTime: string;
+  firstSweepMinAgeHours: number;
+  finalSweepTime: string;
+}
 
 interface RestaurantForm {
   name: string;
@@ -17,11 +24,20 @@ interface RestaurantForm {
   businessType: string;
   bookingCategories: string[];
   defaultBookingCategory: string;
+  autoCloseSettings: AutoCloseSettings;
 }
+
+const DEFAULT_AUTO_CLOSE: AutoCloseSettings = {
+  autoCloseEnabled: true,
+  storeCloseTime: '00:00',
+  firstSweepMinAgeHours: 2,
+  finalSweepTime: '03:00',
+};
 
 const INITIAL: RestaurantForm = { 
   name: '', address: '', contactNumber: '', gstin: '', fssaiNumber: '', logoUrl: '', upiId: '', printerName: '',
-  businessType: 'Bakery', bookingCategories: ['Cake Pre-order', 'Sweets Box'], defaultBookingCategory: 'Cake Pre-order'
+  businessType: 'Bakery', bookingCategories: ['Cake Pre-order', 'Sweets Box'], defaultBookingCategory: 'Cake Pre-order',
+  autoCloseSettings: DEFAULT_AUTO_CLOSE,
 };
 
 interface LoyaltyForm {
@@ -50,7 +66,7 @@ export default function RestaurantSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<'general' | 'compliance' | 'payments' | 'bookings' | 'loyalty'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'compliance' | 'payments' | 'bookings' | 'operations' | 'loyalty'>('general');
   const [newCategory, setNewCategory] = useState('');
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
@@ -92,6 +108,12 @@ export default function RestaurantSettings() {
           businessType: data.businessType || 'Bakery',
           bookingCategories: data.bookingCategories?.length ? data.bookingCategories : ['Cake Pre-order', 'Sweets Box'],
           defaultBookingCategory: data.defaultBookingCategory || 'Cake Pre-order',
+          autoCloseSettings: {
+            autoCloseEnabled: data.autoCloseSettings?.autoCloseEnabled ?? true,
+            storeCloseTime: data.autoCloseSettings?.storeCloseTime || '00:00',
+            firstSweepMinAgeHours: data.autoCloseSettings?.firstSweepMinAgeHours ?? 2,
+            finalSweepTime: data.autoCloseSettings?.finalSweepTime || '03:00',
+          },
         });
 
         const lData = resLoyalty.data?.settings;
@@ -218,6 +240,7 @@ export default function RestaurantSettings() {
     { id: 'compliance', label: 'Compliance', icon: <FileText size={18} /> },
     { id: 'payments', label: 'Payments & Printing', icon: <CreditCard size={18} /> },
     { id: 'bookings', label: 'Bookings & Modules', icon: <BookOpen size={18} /> },
+    { id: 'operations', label: 'Order Auto-Close', icon: <Clock size={18} /> },
     { id: 'loyalty', label: 'Loyalty & CRM', icon: <Award size={18} /> },
   ] as const;
 
@@ -553,6 +576,123 @@ export default function RestaurantSettings() {
                       <option key={cat} value={cat}>{cat}</option>
                     ))}
                   </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Order Auto-Close & EOD Sweep Tab */}
+          <div className={activeTab === 'operations' ? 'block' : 'hidden'}>
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b bg-gray-50 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-bold text-gray-800 text-lg">End-of-Day Open Order Auto-Close</h2>
+                  <p className="text-xs text-gray-500">
+                    Automatically close lingering open orders at store closing / midnight and clean up late-night orders in IST.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      autoCloseSettings: {
+                        ...f.autoCloseSettings,
+                        autoCloseEnabled: !f.autoCloseSettings.autoCloseEnabled,
+                      },
+                    }))
+                  }
+                  className={`w-12 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    form.autoCloseSettings.autoCloseEnabled ? 'bg-green-500' : 'bg-gray-300'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 bg-white rounded-full shadow-sm transition-transform ${
+                      form.autoCloseSettings.autoCloseEnabled ? 'translate-x-6' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className={`p-6 space-y-6 ${!form.autoCloseSettings.autoCloseEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                      Store Close / Midnight Sweep (IST)
+                    </label>
+                    <input
+                      type="time"
+                      value={form.autoCloseSettings.storeCloseTime}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          autoCloseSettings: {
+                            ...f.autoCloseSettings,
+                            storeCloseTime: e.target.value || '00:00',
+                          },
+                        }))
+                      }
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon outline-none"
+                    />
+                    <p className="text-xs text-gray-400 mt-1.5">Default 00:00 (12:00 AM midnight)</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                      Minimum Order Age at First Sweep (Hours)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={24}
+                      step={0.5}
+                      value={form.autoCloseSettings.firstSweepMinAgeHours}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          autoCloseSettings: {
+                            ...f.autoCloseSettings,
+                            firstSweepMinAgeHours: Math.max(0, Math.min(24, Number(e.target.value) || 0)),
+                          },
+                        }))
+                      }
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon outline-none"
+                    />
+                    <p className="text-xs text-gray-400 mt-1.5">Default 2 hrs (newer orders stay open)</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                      Final Late-Night Cleanup Time (IST)
+                    </label>
+                    <input
+                      type="time"
+                      value={form.autoCloseSettings.finalSweepTime}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          autoCloseSettings: {
+                            ...f.autoCloseSettings,
+                            finalSweepTime: e.target.value || '03:00',
+                          },
+                        }))
+                      }
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon outline-none"
+                    />
+                    <p className="text-xs text-gray-400 mt-1.5">Default 03:00 (3:00 AM closes all)</p>
+                  </div>
+                </div>
+
+                <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-4 text-xs text-amber-900 space-y-1">
+                  <p className="font-bold">How your current schedule works:</p>
+                  <p>
+                    1. At <strong>{form.autoCloseSettings.storeCloseTime} IST</strong>, any open order older than{' '}
+                    <strong>{form.autoCloseSettings.firstSweepMinAgeHours} hour(s)</strong> is closed automatically, its table is freed, and pending KOTs clear from Kitchen Display.
+                  </p>
+                  <p>
+                    2. Orders younger than <strong>{form.autoCloseSettings.firstSweepMinAgeHours} hour(s)</strong> stay open for late-night service and are automatically closed at{' '}
+                    <strong>{form.autoCloseSettings.finalSweepTime} IST</strong>.
+                  </p>
                 </div>
               </div>
             </div>

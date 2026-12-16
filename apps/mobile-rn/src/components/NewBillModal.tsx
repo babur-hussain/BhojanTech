@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
     ActivityIndicator,
     Alert,
@@ -294,6 +295,60 @@ export default function NewBillModal({
     const [showCheckoutSheet, setShowCheckoutSheet] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const inFlightRef = useRef(false);
+
+    // Persistent "Send to Kitchen" preference (saved per device + synced to user profile)
+    const kitchenPrefKey = `@bhojantech/pos_send_to_kitchen_${user?.id || 'default'}`;
+    const [sendToKitchen, setSendToKitchen] = useState<boolean>(() =>
+        Boolean(user?.posSendToKitchen),
+    );
+
+    useEffect(() => {
+        let active = true;
+        (async () => {
+            try {
+                const stored = await AsyncStorage.getItem(kitchenPrefKey);
+                if (active && stored !== null) {
+                    setSendToKitchen(stored === 'true');
+                }
+            } catch { /* ignore */ }
+            if (visible) {
+                try {
+                    const prefs = await api<{ posSendToKitchen?: boolean }>(
+                        Endpoints.AUTH_PREFERENCES,
+                    );
+                    if (active && typeof prefs?.posSendToKitchen === 'boolean') {
+                        setSendToKitchen(prefs.posSendToKitchen);
+                        await AsyncStorage.setItem(
+                            kitchenPrefKey,
+                            String(prefs.posSendToKitchen),
+                        );
+                        useAuthStore
+                            .getState()
+                            .updateUserPreferences({ posSendToKitchen: prefs.posSendToKitchen });
+                    }
+                } catch { /* offline / transient */ }
+            }
+        })();
+        return () => {
+            active = false;
+        };
+    }, [visible, kitchenPrefKey]);
+
+    const handleToggleSendToKitchen = useCallback(
+        async (next: boolean) => {
+            haptic('selection');
+            setSendToKitchen(next);
+            try {
+                await AsyncStorage.setItem(kitchenPrefKey, String(next));
+            } catch { /* ignore */ }
+            useAuthStore.getState().updateUserPreferences({ posSendToKitchen: next });
+            api(Endpoints.AUTH_PREFERENCES, {
+                method: 'PUT',
+                body: { posSendToKitchen: next },
+            }).catch(() => { /* ignore if offline */ });
+        },
+        [kitchenPrefKey],
+    );
 
     // Customer CRM autocomplete
     const [suggestions, setSuggestions] = useState<CRMCustomer[]>([]);
@@ -876,6 +931,7 @@ export default function NewBillModal({
                         method: 'POST',
                         body: {
                             orderType: 'TAKEAWAY',
+                            sendToKitchen: settleNow ? sendToKitchen : true,
                             items: menuPayload,
                             retailItems: retailPayload,
                             ...(cleanPhone ? { customerPhone: cleanPhone } : {}),
@@ -2396,6 +2452,50 @@ export default function NewBillModal({
                                     </View>
                                 </View>
 
+                                {/* Send to Kitchen Toggle (persisted forever per device & user) */}
+                                {!activeTab.editingInvoiceId && (
+                                    <View style={styles.waRow}>
+                                        <View style={{ flex: 1, paddingRight: 10 }}>
+                                            <View style={styles.kdsLabelRow}>
+                                                <Text style={styles.waLabel}>Send to Kitchen (KDS)</Text>
+                                                <View
+                                                    style={[
+                                                        styles.kdsStateBadge,
+                                                        sendToKitchen
+                                                            ? styles.kdsStateBadgeOn
+                                                            : styles.kdsStateBadgeOff,
+                                                    ]}
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            styles.kdsStateTxt,
+                                                            sendToKitchen
+                                                                ? styles.kdsStateTxtOn
+                                                                : styles.kdsStateTxtOff,
+                                                        ]}
+                                                    >
+                                                        {sendToKitchen ? 'ON' : 'OFF'}
+                                                    </Text>
+                                                </View>
+                                            </View>
+                                            <Text style={styles.kdsSubLabel}>
+                                                {sendToKitchen
+                                                    ? 'Direct invoices will push KOT to kitchen display'
+                                                    : 'Direct invoices skip kitchen display'}
+                                            </Text>
+                                        </View>
+                                        <Switch
+                                            value={sendToKitchen}
+                                            onValueChange={handleToggleSendToKitchen}
+                                            trackColor={{
+                                                false: Colors.gray300,
+                                                true: Colors.saffron,
+                                            }}
+                                            style={styles.waSwitch}
+                                        />
+                                    </View>
+                                )}
+
                                 {/* WhatsApp Receipt Toggle */}
                                 <View style={styles.waRow}>
                                     <Text style={styles.waLabel}>Send WhatsApp Receipt</Text>
@@ -3360,6 +3460,18 @@ const styles = StyleSheet.create({
         transform: [{ scaleX: 0.9 }, { scaleY: 0.9 }],
     },
     waLabel: { fontSize: 13, fontWeight: '600', color: Colors.textPrimary },
+    kdsLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    kdsSubLabel: { fontSize: 11, color: Colors.textMuted, marginTop: 2 },
+    kdsStateBadge: {
+        paddingHorizontal: 6,
+        paddingVertical: 1.5,
+        borderRadius: 6,
+    },
+    kdsStateBadgeOn: { backgroundColor: '#FFF7ED' },
+    kdsStateBadgeOff: { backgroundColor: '#F3F4F6' },
+    kdsStateTxt: { fontSize: 10, fontWeight: '800' },
+    kdsStateTxtOn: { color: Colors.saffronDark },
+    kdsStateTxtOff: { color: Colors.textMuted },
 
     payGrid: { flexDirection: 'row', gap: 6, marginTop: 6, marginBottom: Spacing.sm },
     payBtn: {

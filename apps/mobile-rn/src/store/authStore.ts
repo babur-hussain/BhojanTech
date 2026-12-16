@@ -17,6 +17,7 @@ export interface AuthUser {
     email?: string;
     phoneNumber?: string;
     selectedBranchId?: string | null;
+    posSendToKitchen?: boolean;
     permissions?: string[];
 }
 
@@ -39,6 +40,7 @@ interface AuthState {
     logout: () => void;
     setLoading: (loading: boolean) => void;
     setInitializing: (initializing: boolean) => void;
+    updateUserPreferences: (partial: Partial<AuthUser>) => void;
 
     // Helpers
     isOwnerOrManager: () => boolean;
@@ -158,6 +160,17 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
         setLoading: (loading) => set({ isLoading: loading }),
         setInitializing: (initializing) => set({ isInitializing: initializing }),
+        updateUserPreferences: (partial) => {
+            const current = get().user;
+            if (!current) return;
+            const merged = { ...current, ...partial };
+            const token = get().token;
+            const refreshToken = get().refreshToken;
+            if (token) {
+                persistSession({ user: merged, token, refreshToken });
+            }
+            set({ user: merged });
+        },
 
         isOwnerOrManager: () => {
             const role = get().user?.role;

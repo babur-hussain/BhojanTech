@@ -10,6 +10,8 @@ import { InvoiceSequence } from '../models/InvoiceSequence';
 import { Branch } from '../models/Branch';
 import { Restaurant } from '../models/Restaurant';
 import { MenuItem } from '../models/MenuItem';
+import { MenuCategory } from '../models/MenuCategory';
+import { KOT } from '../models/KOT';
 import { buildLineItems, computeGSTBreakup, generateInvoiceNumber } from '../utils/gst';
 import { amountInWords } from '../utils/numberToWords';
 import { io } from '../index';
@@ -141,7 +143,12 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
 
     // Resolve tier config for discount preview
     const tierConfig = resolveTier(customer.totalSpend, settings.tiers);
-    const lastOrder = await Order.findOne({ restaurantId, customerPhone: phone, status: 'PAID' })
+    const lastOrder = await Order.findOne({
+      restaurantId,
+      customerPhone: phone,
+      status: { $in: ['PAID', 'COMPLETED'] },
+      paymentStatus: 'PAID',
+    })
       .sort({ createdAt: -1 })
       .select('items createdAt');
 
@@ -250,6 +257,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       customerName,
       customerDob,
       sendWhatsApp = true,
+      sendToKitchen = false,
       redeemPoints: pointsToRedeem,
       applyTierDiscount: shouldApplyTierDiscount = false, // only apply tier discount when explicitly requested
       razorpayOrderId,
@@ -273,13 +281,16 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Customer mobile number and name are required' });
     }
 
-    // If already PAID, return the most-recent invoice immediately (idempotent re-print)
-    if (order.status === 'PAID') {
+    // If already settled (PAID or COMPLETED with PAID paymentStatus), return the most-recent invoice idempotently
+    if (order.status === 'PAID' || (order.status === 'COMPLETED' && order.paymentStatus === 'PAID')) {
       const existingInvoice = await Invoice.findOne({ orderId: order._id }).sort({ createdAt: -1 });
       if (existingInvoice) {
         return res.status(200).json({ invoice: existingInvoice });
       }
-      // Edge case: PAID but no invoice found — fall through to create one
+      // Edge case: paid flag set without invoice — fall through only if status is PAID
+    }
+    if (order.status === 'COMPLETED') {
+      return res.status(400).json({ error: 'Order is already closed' });
     }
 
     // Enrich items
@@ -502,7 +513,8 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       }
 
       // Update order & table status inside the same transaction
-      order.status = 'PAID';
+      order.status = 'COMPLETED';
+      order.paymentStatus = 'PAID';
       if (customerPhone) {
         order.customerPhone = customerPhone;
         if (customerName) order.customerName = customerName;
@@ -595,10 +607,10 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       type: 'TABLE_FREED', tableNumber: order.tableNumber,
     });
     io.to(emitRoom).emit('order_update', {
-      type: 'ORDER_PAID', orderId: order._id,
+      type: 'ORDER_COMPLETED', orderId: order._id, branchId: emitBranchId,
     });
     io.to(`order_${order._id}`).emit('order_update', {
-      type: 'ORDER_PAID', orderId: order._id,
+      type: 'ORDER_COMPLETED', orderId: order._id,
     });
 
     // Send Invoice via WhatsApp if customerPhone is present
@@ -767,6 +779,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       customerName,
       customerDob,
       sendWhatsApp = true,
+      sendToKitchen = false,
       redeemPoints: pointsToRedeem,
       applyTierDiscount: shouldApplyTierDiscount = false, // only apply tier discount when explicitly requested
     } = req.body;
@@ -788,7 +801,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       restaurantId!,
       branchId,
       items,
-      { allowCustomItems: true, defaultSentToKitchen: true }
+      { allowCustomItems: true, defaultSentToKitchen: Boolean(sendToKitchen) }
     );
     const totalAmountINR = +formattedItems
       .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
@@ -863,7 +876,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
           waiterName: req.user!.name || 'Staff',
           items: formattedItems,
           totalAmountINR,
-          status: 'PAID',
+          status: 'COMPLETED',
           customerName,
           customerPhone,
           paymentMode,
@@ -973,7 +986,55 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
     const room = branchId
       ? `restaurant_${restaurantId}_branch_${branchId}`
       : `restaurant_${restaurantId}`;
-    io.to(room).emit('order_update', { type: 'NEW_ORDER', order });
+
+    // Only push a KOT to Kitchen Display if explicitly enabled by POS toggle
+    if (sendToKitchen) {
+      const menuItems = formattedItems.filter((item: any) => !item.isRetailItem && !!item.menuItemId);
+      if (menuItems.length > 0) {
+        const menuItemIds = menuItems
+          .map((i: any) => i.menuItemId)
+          .filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
+        const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } }).lean();
+        const categoryIds = dbMenuItems.map((m) => m.categoryId);
+        const categories = await MenuCategory.find({ _id: { $in: categoryIds } }).lean();
+
+        const kotItems = menuItems.map((item: any) => {
+          const menuItem = dbMenuItems.find((m) => m._id.toString() === item.menuItemId.toString());
+          const category = categories.find((c) => c._id.toString() === menuItem?.categoryId?.toString());
+          return {
+            orderItemId: item._id,
+            menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId)
+              ? item.menuItemId
+              : new mongoose.Types.ObjectId(),
+            categoryId: menuItem?.categoryId || new mongoose.Types.ObjectId(),
+            station: category?.station || 'General',
+            name: item.name,
+            variantName: item.variantName,
+            quantity: item.quantity,
+            status: 'PENDING',
+          };
+        });
+
+        const newKOT = await KOT.create({
+          restaurantId: order.restaurantId,
+          branchId: order.branchId,
+          orderId: order._id,
+          tableNumber: 'TAKEAWAY',
+          waiterName: order.waiterName,
+          isOnlineOrder: false,
+          customerName: order.customerName,
+          items: kotItems,
+          status: 'PENDING',
+        });
+        io.to(room).emit('kot_created', newKOT);
+      }
+    }
+
+    io.to(room).emit('order_update', {
+      type: 'ORDER_COMPLETED',
+      orderId: order._id,
+      branchId: order.branchId,
+    });
 
     // Send Invoice via WhatsApp if customerPhone is present
     if (customerPhone && sendWhatsApp !== false && customerPhone !== '9999999999') {

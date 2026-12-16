@@ -9,6 +9,7 @@ import { io } from '../index';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { clearAnalyticsCache } from './analytics.controller';
+import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import mongoose from 'mongoose';
@@ -18,30 +19,15 @@ const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, 
 
 export const getActiveOrders = async (req: AuthRequest, res: Response) => {
   try {
-    const query = getBaseQuery(req);
-    // Include PAID orders so that Takeaway / Direct Invoices remain on LiveOrders until COMPLETED
-    query.status = { $in: ['OPEN', 'BILLED', 'PAID'] };
-
-    // Auto-close stale orders older than 24 hours (1 day)
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const staleQuery = { ...query, createdAt: { $lte: twentyFourHoursAgo } };
-    
-    const staleOrders = await Order.find(staleQuery).select('_id').lean();
-    if (staleOrders.length > 0) {
-      const staleOrderIds = staleOrders.map(o => o._id);
-      
-      // Mark them all as COMPLETED
-      await Order.updateMany(
-        { _id: { $in: staleOrderIds } },
-        { $set: { status: 'COMPLETED' } }
-      );
-      
-      // Free up any tables that were occupied by these stale orders
-      await Table.updateMany(
-        { currentOrderId: { $in: staleOrderIds } },
-        { $set: { status: 'AVAILABLE', currentOrderId: null, seatedAt: null } }
-      );
+    // Enforce configurable end-of-day auto-close rules immediately on read
+    if (req.user?.restaurantId) {
+      await sweepRestaurantOpenOrders(req.user.restaurantId).catch((err) => {
+        console.warn('[getActiveOrders] Auto-close sweep skipped:', (err as Error)?.message || err);
+      });
     }
+
+    const query = getBaseQuery(req);
+    query.status = { $in: ['OPEN', 'BILLED', 'PAID'] };
 
     const orders = await Order.find(query).sort({ createdAt: -1 }).lean();
     return res.json(orders);
@@ -283,7 +269,8 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
 
 export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
   try {
-    const { items, customerName, customerPhone } = req.body;
+    const { items, customerName, customerPhone, sendToKitchen } = req.body;
+    const shouldSendToKitchen = sendToKitchen !== false;
     const restaurantId = req.user!.restaurantId;
     const branchId = getCreateBranchId(req); // undefined is OK for OWNER role
 
@@ -302,7 +289,7 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
       restaurantId!,
       branchId?.toString(),
       [...menuItemsInput, ...retailItemsInput],
-      { allowCustomItems: true, defaultSentToKitchen: true }
+      { allowCustomItems: true, defaultSentToKitchen: shouldSendToKitchen }
     );
 
     const totalAmountINR = +formattedItems
@@ -324,9 +311,9 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
       isOnlineOrder: false,
     });
 
-    // Create KOT only for real menu items (not retail/placeholder items)
+    // Create KOT only for real menu items and only when sendToKitchen is enabled
     const menuItems = formattedItems.filter((item: any) => !!item.menuItemId);
-    if (menuItems.length > 0) {
+    if (shouldSendToKitchen && menuItems.length > 0) {
       const menuItemIds = menuItems.map((i: any) => i.menuItemId).filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
       
       const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } });

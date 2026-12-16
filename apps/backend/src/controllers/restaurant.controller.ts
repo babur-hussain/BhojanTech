@@ -4,6 +4,15 @@ import { Branch } from '../models/Branch';
 import { User } from '../models/User';
 import { AuthRequest } from '../middleware/auth.middleware';
 
+const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export const DEFAULT_AUTO_CLOSE_SETTINGS = {
+  autoCloseEnabled: true,
+  storeCloseTime: '00:00',
+  firstSweepMinAgeHours: 2,
+  finalSweepTime: '03:00',
+};
+
 export const createRestaurant = async (req: Request, res: Response) => {
   try {
     const { name, address, gstin, fssaiNumber, city, pincode, phone } = req.body;
@@ -58,7 +67,13 @@ export const getRestaurantInfo = async (req: AuthRequest, res: Response) => {
   try {
     const restaurant = await Restaurant.findById(req.user!.restaurantId).lean();
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
-    return res.json(restaurant);
+    return res.json({
+      ...restaurant,
+      autoCloseSettings: {
+        ...DEFAULT_AUTO_CLOSE_SETTINGS,
+        ...((restaurant as any).autoCloseSettings || {}),
+      },
+    });
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
   }
@@ -88,14 +103,66 @@ export const getRestaurantPrintInfo = async (req: AuthRequest, res: Response) =>
 
 export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
   try {
-    const { name, address, contactNumber, gstin, fssaiNumber, logoUrl, upiId, printerName, businessType, bookingCategories, defaultBookingCategory } = req.body;
+    const {
+      name, address, contactNumber, gstin, fssaiNumber, logoUrl, upiId,
+      printerName, businessType, bookingCategories, defaultBookingCategory,
+      autoCloseSettings,
+    } = req.body;
+
+    const updates: Record<string, any> = {};
+    if (name !== undefined) updates.name = name;
+    if (address !== undefined) updates.address = address;
+    if (contactNumber !== undefined) updates.contactNumber = contactNumber;
+    if (gstin !== undefined) updates.gstin = gstin;
+    if (fssaiNumber !== undefined) updates.fssaiNumber = fssaiNumber;
+    if (logoUrl !== undefined) updates.logoUrl = logoUrl;
+    if (upiId !== undefined) updates.upiId = upiId;
+    if (printerName !== undefined) updates.printerName = printerName;
+    if (businessType !== undefined) updates.businessType = businessType;
+    if (bookingCategories !== undefined) updates.bookingCategories = bookingCategories;
+    if (defaultBookingCategory !== undefined) updates.defaultBookingCategory = defaultBookingCategory;
+
+    if (autoCloseSettings && typeof autoCloseSettings === 'object') {
+      if (typeof autoCloseSettings.autoCloseEnabled === 'boolean') {
+        updates['autoCloseSettings.autoCloseEnabled'] = autoCloseSettings.autoCloseEnabled;
+      }
+      if (typeof autoCloseSettings.storeCloseTime === 'string') {
+        if (!HHMM_REGEX.test(autoCloseSettings.storeCloseTime)) {
+          return res.status(400).json({ error: 'storeCloseTime must be in HH:mm (24h) format' });
+        }
+        updates['autoCloseSettings.storeCloseTime'] = autoCloseSettings.storeCloseTime;
+      }
+      if (typeof autoCloseSettings.finalSweepTime === 'string') {
+        if (!HHMM_REGEX.test(autoCloseSettings.finalSweepTime)) {
+          return res.status(400).json({ error: 'finalSweepTime must be in HH:mm (24h) format' });
+        }
+        updates['autoCloseSettings.finalSweepTime'] = autoCloseSettings.finalSweepTime;
+      }
+      if (autoCloseSettings.firstSweepMinAgeHours !== undefined) {
+        const hrs = Number(autoCloseSettings.firstSweepMinAgeHours);
+        if (!Number.isFinite(hrs) || hrs < 0 || hrs > 24) {
+          return res.status(400).json({ error: 'firstSweepMinAgeHours must be between 0 and 24' });
+        }
+        updates['autoCloseSettings.firstSweepMinAgeHours'] = +hrs.toFixed(2);
+      }
+    }
+
     const restaurant = await Restaurant.findByIdAndUpdate(
       req.user!.restaurantId,
-      { $set: { name, address, contactNumber, gstin, fssaiNumber, logoUrl, upiId, printerName, businessType, bookingCategories, defaultBookingCategory } },
+      { $set: updates },
       { new: true, runValidators: true }
     ).lean();
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
-    return res.json({ message: 'Restaurant updated successfully', restaurant });
+    return res.json({
+      message: 'Restaurant updated successfully',
+      restaurant: {
+        ...restaurant,
+        autoCloseSettings: {
+          ...DEFAULT_AUTO_CLOSE_SETTINGS,
+          ...((restaurant as any).autoCloseSettings || {}),
+        },
+      },
+    });
   } catch (error) {
     console.error('Error updating restaurant:', error);
     return res.status(500).json({ error: 'Server error' });

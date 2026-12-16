@@ -3,10 +3,22 @@ import { Restaurant } from '../models/Restaurant';
 import { AIInsight } from '../models/AIModels';
 import { buildRestaurantContext, generateDailyInsights } from '../services/claude.service';
 import { computeAndCacheAggregatedStats } from '../services/aggregationService';
+import { runAutoCloseSweepAllRestaurants } from '../services/autoCloseOrders.service';
 import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
 
 export const initCronJobs = () => {
+  // Run every minute to enforce per-restaurant Store Close / Midnight (>2h) & Final 3AM sweeps cleanly in IST
+  cron.schedule(
+    '* * * * *',
+    async () => {
+      await withRedisLock('auto_close_orders', 50, async () => {
+        await runAutoCloseSweepAllRestaurants();
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
   // Run every 5 minutes for caching real-time dashboards (single worker via Redis lock)
   cron.schedule('*/5 * * * *', async () => {
     await withRedisLock('agg_stats', 240, async () => {

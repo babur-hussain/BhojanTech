@@ -16,6 +16,7 @@ import {
   List,
   Tag,
   Split,
+  ChefHat,
 } from 'lucide-react';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
@@ -23,6 +24,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import CameraScanner from '../components/CameraScanner';
 import { useBranchStore } from '../store/branchStore';
+import { useAuth } from '../context/AuthContext';
 import { toast } from '../utils/feedback';
 
 interface CartItem {
@@ -68,11 +70,60 @@ const createEmptyTab = (): POSTab => ({
 });
 
 const POS_VIEW_MODE_KEY = 'resto_pos_view_mode';
+const POS_SEND_TO_KITCHEN_KEY = 'resto_pos_send_to_kitchen';
 
 export default function DirectPOS() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const editInvoiceId = searchParams.get('edit');
+  const { user } = useAuth();
+  const kitchenPrefKey = `${POS_SEND_TO_KITCHEN_KEY}_${user?.id || 'default'}`;
+
+  const [sendToKitchen, setSendToKitchen] = useState<boolean>(() => {
+    try {
+      const scoped = localStorage.getItem(`${POS_SEND_TO_KITCHEN_KEY}_${user?.id || 'default'}`);
+      if (scoped !== null) return scoped === 'true';
+      const fallback = localStorage.getItem(POS_SEND_TO_KITCHEN_KEY);
+      if (fallback !== null) return fallback === 'true';
+    } catch { /* ignore */ }
+    return Boolean(user?.posSendToKitchen);
+  });
+
+  useEffect(() => {
+    if (typeof user?.posSendToKitchen === 'boolean') {
+      try {
+        if (localStorage.getItem(kitchenPrefKey) === null) {
+          setSendToKitchen(user.posSendToKitchen);
+          localStorage.setItem(kitchenPrefKey, String(user.posSendToKitchen));
+        }
+      } catch { /* ignore */ }
+    }
+    api
+      .get('/auth/preferences')
+      .then((res) => {
+        if (typeof res.data?.posSendToKitchen === 'boolean') {
+          setSendToKitchen(res.data.posSendToKitchen);
+          try {
+            localStorage.setItem(kitchenPrefKey, String(res.data.posSendToKitchen));
+            localStorage.setItem(POS_SEND_TO_KITCHEN_KEY, String(res.data.posSendToKitchen));
+          } catch { /* ignore */ }
+        }
+      })
+      .catch(() => { /* offline / transient */ });
+  }, [user?.id]);
+
+  const toggleSendToKitchen = useCallback(() => {
+    setSendToKitchen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(kitchenPrefKey, String(next));
+        localStorage.setItem(POS_SEND_TO_KITCHEN_KEY, String(next));
+      } catch { /* ignore */ }
+      api.put('/auth/preferences', { posSendToKitchen: next }).catch(() => { /* offline */ });
+      toast.success(next ? 'Send to Kitchen: ON (saved)' : 'Send to Kitchen: OFF (saved)');
+      return next;
+    });
+  }, [kitchenPrefKey]);
 
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -461,6 +512,7 @@ export default function DirectPOS() {
       } else {
         const res = await api.post('/orders/takeaway', {
           orderType: 'TAKEAWAY',
+          sendToKitchen,
           items: menuCartItems.map((c) => ({
             menuItemId: c.id,
             name: c.name,
@@ -537,6 +589,7 @@ export default function DirectPOS() {
     customerName,
     customerDob,
     sendWhatsApp,
+    sendToKitchen,
     tabs,
     activeTab?.id,
     navigate,
@@ -1423,6 +1476,42 @@ export default function DirectPOS() {
                 <span>₹{payableTotal}</span>
               </div>
             </div>
+
+            {/* Send to Kitchen Toggle (persisted forever per user & device) */}
+            {!editInvoiceId && (
+              <div className="flex items-center justify-between px-1 py-0.5 rounded-lg">
+                <div className="min-w-0 pr-2">
+                  <span className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                    <ChefHat size={15} className={sendToKitchen ? 'text-orange-600' : 'text-gray-400'} />
+                    Send to Kitchen (KDS)
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                        sendToKitchen ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      {sendToKitchen ? 'ON' : 'OFF'}
+                    </span>
+                  </span>
+                  <p className="text-[10px] text-gray-400 leading-tight mt-0.5">
+                    {sendToKitchen ? 'Invoices push KOT to kitchen display' : 'Direct invoices skip kitchen display'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleSendToKitchen}
+                  aria-label="Toggle Send to Kitchen"
+                  className={`w-10 h-5 rounded-full p-0.5 shrink-0 transition-colors duration-200 ${
+                    sendToKitchen ? 'bg-orange-500' : 'bg-gray-300'
+                  }`}
+                >
+                  <div
+                    className={`w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200 ${
+                      sendToKitchen ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
 
             {/* WhatsApp Receipt Toggle */}
             <div className="flex items-center justify-between px-1">

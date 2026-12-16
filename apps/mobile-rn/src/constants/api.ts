@@ -20,6 +20,7 @@ export const Endpoints = {
     AUTH_LOGIN: '/api/auth/login',
     AUTH_LOGOUT: '/api/auth/logout',
     AUTH_REFRESH: '/api/auth/refresh',
+    AUTH_PREFERENCES: '/api/auth/preferences',
     AUTH_INVITE_STAFF: '/api/auth/invite-staff',
 
     // Restaurant & Branches
