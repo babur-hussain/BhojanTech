@@ -108,6 +108,11 @@ export default function LoyaltyPage() {
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d');
   const [overview, setOverview] = useState<any>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [incidents, setIncidents] = useState<any[]>([]);
+  const [resolvingIncident, setResolvingIncident] = useState<any>(null);
+  const [resolveAction, setResolveAction] = useState<'WRITTEN_OFF' | 'RECOVERED'>('WRITTEN_OFF');
+  const [resolveNote, setResolveNote] = useState('');
+  const [resolvingSubmitting, setResolvingSubmitting] = useState(false);
 
   // Shared metadata
   const [branches, setBranches] = useState<any[]>([]);
@@ -155,12 +160,40 @@ export default function LoyaltyPage() {
   const fetchOverview = async (r = range) => {
     setLoadingOverview(true);
     try {
-      const res = await api.get(`/loyalty/overview?range=${r}`);
+      const [res, incRes] = await Promise.all([
+        api.get(`/loyalty/overview?range=${r}`),
+        api.get('/loyalty/incidents?status=OPEN').catch(() => ({ data: { incidents: [] } })),
+      ]);
       setOverview(res.data);
+      setIncidents(incRes.data?.incidents || []);
     } catch {
       showToast('Failed to load loyalty overview', 'error');
     } finally {
       setLoadingOverview(false);
+    }
+  };
+
+  const handleResolveIncident = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolvingIncident) return;
+    if (resolveNote.trim().length < 5) {
+      showToast('Resolution note must be at least 5 characters', 'error');
+      return;
+    }
+    setResolvingSubmitting(true);
+    try {
+      await api.post(`/loyalty/incidents/${resolvingIncident._id}/resolve`, {
+        action: resolveAction,
+        resolutionNote: resolveNote.trim(),
+      });
+      showToast('Incident resolved', 'success');
+      setResolvingIncident(null);
+      setResolveNote('');
+      fetchOverview(range);
+    } catch (err: any) {
+      showToast(err?.response?.data?.error || 'Failed to resolve incident', 'error');
+    } finally {
+      setResolvingSubmitting(false);
     }
   };
 
@@ -587,6 +620,43 @@ export default function LoyaltyPage() {
                       ))}
                     </tbody>
                   </table>
+                )}
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-xl p-5">
+                <h3 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+                  <AlertTriangle size={16} className={incidents.length > 0 ? 'text-red-600' : 'text-gray-400'} />
+                  Open Incidents ({incidents.length})
+                </h3>
+                {incidents.length === 0 ? (
+                  <p className="text-sm text-gray-500">No open loyalty or coupon incidents.</p>
+                ) : (
+                  <div className="divide-y">
+                    {incidents.map((inc: any) => (
+                      <div key={inc._id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-sm">
+                          <div className="font-semibold text-gray-900">
+                            {inc.kind === 'COUPON_OVERRUN' ? 'Coupon Overrun' : 'Points Shortfall'} —{' '}
+                            {inc.customerId?.name || 'Customer'} ({inc.customerId?.phone || inc.orderId?.slice(-6)})
+                          </div>
+                          <div className="text-xs text-gray-500 mt-0.5">
+                            {inc.shortfallPoints > 0 ? `${inc.shortfallPoints} pts · ` : ''}₹{inc.shortfallINR} •{' '}
+                            {inc.notes || 'Recorded on late webhook capture'}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setResolvingIncident(inc);
+                            setResolveAction('WRITTEN_OFF');
+                            setResolveNote('');
+                          }}
+                          className="px-3 py-1.5 bg-maroon text-white rounded-lg text-xs font-bold shrink-0 hover:bg-maroon/90"
+                        >
+                          Resolve
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </>
@@ -1538,6 +1608,56 @@ export default function LoyaltyPage() {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {resolvingIncident && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleResolveIncident} className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4">
+            <div className="flex justify-between items-center border-b pb-3">
+              <h3 className="text-base font-black text-gray-900">Resolve Incident</h3>
+              <button type="button" onClick={() => setResolvingIncident(null)} className="text-gray-400 hover:text-gray-700">
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Action</label>
+              <select
+                value={resolveAction}
+                onChange={(e) => setResolveAction(e.target.value as 'WRITTEN_OFF' | 'RECOVERED')}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              >
+                <option value="WRITTEN_OFF">WRITTEN_OFF (Accept Cost)</option>
+                <option value="RECOVERED">RECOVERED (Manually Recovered)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Resolution Note (min 5 chars) *</label>
+              <textarea
+                rows={3}
+                value={resolveNote}
+                onChange={(e) => setResolveNote(e.target.value)}
+                placeholder="Explain how this incident was resolved..."
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResolvingIncident(null)}
+                className="px-4 py-2 border rounded-xl text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={resolvingSubmitting}
+                className="px-4 py-2 bg-maroon text-white rounded-xl text-sm font-bold disabled:opacity-50"
+              >
+                {resolvingSubmitting ? 'Saving...' : 'Mark Resolved'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

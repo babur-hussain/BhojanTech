@@ -280,6 +280,11 @@ export const loyaltyAdjustBodySchema = z.object({
   idempotencyKey: z.string().trim().min(4, 'idempotencyKey is required').max(128),
 });
 
+export const loyaltyIncidentResolveSchema = z.object({
+  resolutionNote: z.string().trim().min(5, 'Resolution note must be at least 5 characters').max(500),
+  action: z.enum(['WRITTEN_OFF', 'RECOVERED']),
+});
+
 export const customerQuoteBodySchema = z.object({
   branchId: z.string().optional(),
   orderType: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']).optional().default('DELIVERY'),

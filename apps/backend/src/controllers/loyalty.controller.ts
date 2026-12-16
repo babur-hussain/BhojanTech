@@ -24,6 +24,7 @@ import { LoyaltyIncident } from '../models/LoyaltyIncident';
 import { Invoice } from '../models/Invoice';
 import {
     loyaltyAdjustBodySchema,
+    loyaltyIncidentResolveSchema,
     loyaltyRuleBodySchema,
     loyaltySettingsBodySchema,
     loyaltySimulateBodySchema,
@@ -593,6 +594,64 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                 expired: d.expired,
             })),
         });
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const listLoyaltyIncidents = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId as string;
+        const statusParam = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
+        const filter: Record<string, any> = { restaurantId };
+        if (statusParam === 'OPEN' || statusParam === 'RESOLVED') {
+            filter.status = statusParam;
+        }
+        const incidents = await LoyaltyIncident.find(filter)
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .populate('customerId', 'name phone')
+            .lean();
+        return res.json({ incidents });
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const resolveLoyaltyIncident = async (req: AuthRequest, res: Response) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'Invalid incident id' });
+        }
+        const parsed = loyaltyIncidentResolveSchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid resolve payload',
+                details: parsed.error.issues,
+            });
+        }
+        const restaurantId = req.user!.restaurantId as string;
+        const incident = await LoyaltyIncident.findOneAndUpdate(
+            { _id: id, restaurantId, status: 'OPEN' },
+            {
+                $set: {
+                    status: 'RESOLVED',
+                    resolutionNote: parsed.data.resolutionNote,
+                    action: parsed.data.action,
+                    resolvedAt: new Date(),
+                    resolvedBy: req.user!.userId,
+                },
+            },
+            { new: true }
+        );
+        if (!incident) {
+            const exists = await LoyaltyIncident.exists({ _id: id, restaurantId });
+            return res.status(exists ? 400 : 404).json({
+                error: exists ? 'Incident is already resolved' : 'Incident not found',
+            });
+        }
+        return res.json({ incident });
     } catch {
         return res.status(500).json({ error: 'Server error' });
     }
