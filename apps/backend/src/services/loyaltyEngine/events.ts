@@ -151,6 +151,66 @@ export type LoyaltyDomainEvent =
           grantType: 'BONUS_POINTS' | 'VOUCHER';
           points?: number;
           voucherId?: string;
+      }
+    | {
+          type: 'WALLET_TOPUP_SUCCEEDED';
+          restaurantId: string;
+          customerId: string;
+          walletId: string;
+          topupId: string;
+          amountPaise: number;
+          bonusPaise: number;
+          method: string;
+      }
+    | {
+          type: 'WALLET_SPENT';
+          restaurantId: string;
+          customerId: string;
+          walletId: string;
+          orderId: string;
+          amountPaise: number;
+          channel: string;
+      }
+    | {
+          type: 'WALLET_REFUNDED';
+          restaurantId: string;
+          customerId: string;
+          walletId: string;
+          refundRequestId: string;
+          amountPaise: number;
+          payoutMode: string;
+      }
+    | {
+          type: 'GIFTCARD_ISSUED';
+          restaurantId: string;
+          giftCardId: string;
+          faceValuePaise: number;
+          channel: string;
+          recipientPhoneLast4?: string;
+      }
+    | {
+          type: 'GIFTCARD_REDEEMED';
+          restaurantId: string;
+          customerId: string;
+          giftCardId: string;
+          walletId: string;
+          faceValuePaise: number;
+      }
+    | {
+          type: 'GIFTCARD_EXPIRING';
+          restaurantId: string;
+          giftCardId: string;
+          faceValuePaise: number;
+          expiresAt: string;
+      }
+    | {
+          type: 'WALLET_BONUS_EXPIRING';
+          restaurantId: string;
+          customerId: string;
+          walletId: string;
+          lotId: string;
+          remainingPaise: number;
+          expiresAt: string;
       };
 
 const LOYALTY_QUEUE_NAME = 'loyalty-events';
@@ -279,6 +339,12 @@ export function startLoyaltyEventWorker(): Worker | null {
                         await releaseOrReverseVoucher({
                             restaurantId,
                             orderId,
+                        }).catch(() => {});
+                        const { releaseHold: releaseWalletHold } = await import('../walletService');
+                        await releaseWalletHold({
+                            restaurantId,
+                            orderId,
+                            newStatus: 'EXPIRED',
                         }).catch(() => {});
                     }
                     return;
