@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
 import jwt from 'jsonwebtoken';
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-key-for-unit-tests-only-32c';
@@ -160,5 +162,59 @@ test('Phase 3 Hardening Suite (Task 0)', async (t) => {
     const rounded = Math.round(rawTotal);
     const roundOff = +(rounded - rawTotal).toFixed(2);
     assert.equal(rounded + roundOff, 328);
+  });
+
+  await t.test('0c: CI workflow & .nvmrc alignment are valid, and live Redis auth/rate-limit checks work when REDIS_URL is reachable', async () => {
+    const ciPath = path.resolve(process.cwd(), '../../.github/workflows/ci.yml');
+    const nvmrcPath = path.resolve(process.cwd(), '../../.nvmrc');
+    assert.equal(fs.existsSync(ciPath), true);
+    assert.equal(fs.existsSync(nvmrcPath), true);
+    const ciContent = fs.readFileSync(ciPath, 'utf8');
+    assert.ok(ciContent.includes('node-version-file: \'.nvmrc\''));
+    assert.ok(ciContent.includes('redis:7'));
+    assert.ok(ciContent.includes('REDIS_URL: redis://localhost:6379'));
+    assert.ok(ciContent.includes('@restaurant/backend test'));
+    assert.ok(ciContent.includes('@restaurant/web'));
+    assert.ok(ciContent.includes('customer-web'));
+
+    // When CI/env has Redis running, also exercise real Redis blacklist + RedisRateLimitStore
+    if (process.env.REDIS_URL) {
+      let redisLive = false;
+      try {
+        await Promise.race([
+          redis.ping(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 500)),
+        ]);
+        redisLive = redis.status === 'ready';
+      } catch {
+        redisLive = false;
+      }
+      if (redisLive) {
+        const { hashToken } = await import('../dist/utils/security.js');
+        const revoked = jwt.sign(
+          { userId: 'u-rev', role: 'WAITER', restaurantId: 'r1', branchId: 'b1' },
+          process.env.JWT_SECRET,
+          { issuer: 'bhojantech-api', audience: 'bhojantech-web' }
+        );
+        await redis.setex(`bl_${hashToken(revoked)}`, 30, 'true');
+        const res = mockRes();
+        let nextCalled = false;
+        await requireAuth({ headers: { authorization: `Bearer ${revoked}` } }, res, () => {
+          nextCalled = true;
+        });
+        assert.equal(res.statusCode, 401);
+        assert.equal(nextCalled, false);
+        await redis.del(`bl_${hashToken(revoked)}`);
+
+        const liveStore = new RedisRateLimitStore('rl:ci-live-test');
+        liveStore.init({ windowMs: 10_000 });
+        await liveStore.resetKey('k1');
+        const r1 = await liveStore.increment('k1');
+        const r2 = await liveStore.increment('k1');
+        assert.equal(r1.totalHits, 1);
+        assert.equal(r2.totalHits, 2);
+        await liveStore.resetKey('k1');
+      }
+    }
   });
 });

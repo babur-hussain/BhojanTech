@@ -8,6 +8,7 @@
     "start": "node dist/index.js",
     "lint": "eslint \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/check-node-version.mjs",
     "test": "tsc && node --test tests/*.test.mjs"
   },
   "dependencies": {
