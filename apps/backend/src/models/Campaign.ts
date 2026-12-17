@@ -11,7 +11,23 @@ export interface ICampaign extends Document {
     offerType: CampaignOfferType;
     offerValue: number;          // points bonus amount, flat discount INR, or 0 for free item
     freeItemName?: string;
-    message: string;             // SMS message text
+    message?: string;            // SMS message text (optional for WhatsApp-only template campaigns)
+    channel?: 'WHATSAPP' | 'SMS' | 'BOTH';
+    templateKey?: string;
+    language?: 'en' | 'hi';
+    variableMapping?: Record<string, string>;
+    holdoutPercent?: number;
+    eligibilitySummary?: {
+        totalSegment: number;
+        eligible: number;
+        noConsent: number;
+        suppressed: number;
+        capped: number;
+        noTemplate: number;
+        holdout: number;
+    };
+    respondedCount?: number;
+    attributedRevenueINR?: number;
     expiresAt: Date;
     status: CampaignStatus;
     totalRecipients: number;
@@ -33,7 +49,15 @@ const CampaignSchema: Schema = new Schema(
         offerType: { type: String, enum: ['POINTS_BONUS', 'FLAT_DISCOUNT', 'FREE_ITEM'], required: true },
         offerValue: { type: Number, default: 0 },
         freeItemName: { type: String },
-        message: { type: String, required: true },
+        message: { type: String, default: '' },
+        channel: { type: String, enum: ['WHATSAPP', 'SMS', 'BOTH'], default: 'WHATSAPP' },
+        templateKey: { type: String },
+        language: { type: String, enum: ['en', 'hi'], default: 'en' },
+        variableMapping: { type: Schema.Types.Mixed, default: {} },
+        holdoutPercent: { type: Number, min: 0, max: 50 },
+        eligibilitySummary: { type: Schema.Types.Mixed },
+        respondedCount: { type: Number, default: 0 },
+        attributedRevenueINR: { type: Number, default: 0 },
         expiresAt: { type: Date, required: true },
         status: { type: String, enum: ['DRAFT', 'SENT', 'COMPLETED'], default: 'DRAFT' },
         totalRecipients: { type: Number, default: 0 },

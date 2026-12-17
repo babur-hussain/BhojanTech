@@ -103,7 +103,7 @@ export const sendCampaign = async (req: AuthRequest, res: Response) => {
         let smsResult = { sent: 0, failed: 0 };
         if (settings.msg91AuthKey) {
             const phones = customers.map((c) => c.phone);
-            smsResult = await sendBulkSMS(phones, campaign.message, {
+            smsResult = await sendBulkSMS(phones, campaign.message || '', {
                 authKey: settings.msg91AuthKey,
                 senderId: settings.msg91SenderId,
                 language: settings.smsLanguage,
@@ -121,7 +121,7 @@ export const sendCampaign = async (req: AuthRequest, res: Response) => {
         const restaurantName = (restaurant as any)?.name || 'Your Restaurant';
         const waCustomers = customers.filter((c: any) => c.whatsappOptIn !== false);
         const waPromises = waCustomers.map(c =>
-            sendCampaignWA(c.phone, restaurantName, campaign.message, 'limited time')
+            sendCampaignWA(c.phone, restaurantName, campaign.message || '', 'limited time')
                 .catch(err => console.error(`[Campaign WA] Failed for ${c.phone}: ${err.message}`))
         );
         // Run in batches of 10 to respect rate limits
