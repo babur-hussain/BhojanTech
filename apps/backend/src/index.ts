@@ -275,6 +275,7 @@ app.use('/api/v1/public', publicRoutes);
 import { initCronJobs } from './utils/cronJobs';
 import { startLoyaltyEventWorker } from './services/loyaltyEngine/events';
 import { startAwardsWorker } from './services/rewardEngine/awardsQueue';
+import { isJourneysKillSwitchEnabled, startMessagingWorkers } from './services/messaging';
 import './services/menuSync.service'; // Start Bull Queue Worker for single item
 import './workers/menuSync.worker'; // Start Bull Queue Worker for full menu sync
 // Routes
@@ -327,11 +328,19 @@ import customerLedgerRoutes from './routes/customerLedger.routes';
 app.use('/api/customer-ledger', customerLedgerRoutes);
 import whatsappWebhookRoutes from './routes/whatsapp.routes';
 app.use('/api/whatsapp', whatsappWebhookRoutes);
+import messagingRoutes from './routes/messaging.routes';
+app.use('/api/messaging', messagingRoutes);
+import publicUnsubscribeRoutes from './routes/publicUnsubscribe.routes';
+app.use('/api/public', publicUnsubscribeRoutes);
+import customerPreferencesRoutes from './routes/customerPreferences.routes';
+app.use('/api/customer/preferences', customerPreferencesRoutes);
 
 // Initialize scheduled tasks
 initCronJobs();
 startLoyaltyEventWorker();
 startAwardsWorker();
+startMessagingWorkers();
+console.log(`[Messaging] Startup kill switch JOURNEYS_ENABLED=${isJourneysKillSwitchEnabled()}`);
 import healthRoutes from './routes/health.routes';
 
 // ... other imports and setup ...

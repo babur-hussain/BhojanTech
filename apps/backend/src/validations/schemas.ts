@@ -66,6 +66,14 @@ export const generateKOTSchema = z.object({
 
 // ─── Online Order Schemas ─────────────────────────────────────────────────────
 
+const consentPayloadSchema = z.object({
+  whatsappMarketing: z.boolean().optional(),
+  whatsappLoyaltyUpdates: z.boolean().optional(),
+  smsMarketing: z.boolean().optional(),
+  smsLoyaltyUpdates: z.boolean().optional(),
+  preferredLanguage: z.enum(['en', 'hi']).optional(),
+}).optional();
+
 export const createOnlineOrderSchema = z.object({
   body: z.object({
     restaurantId: z.string().min(1, 'Restaurant ID is required'),
@@ -86,6 +94,7 @@ export const createOnlineOrderSchema = z.object({
     couponCode: z.string().trim().max(32).optional(),
     voucherCode: z.string().trim().max(32).optional(),
     walletAmountINR: z.number().min(0).optional(),
+    consent: consentPayloadSchema,
   }),
 });
 
@@ -103,6 +112,7 @@ export const verifyOTPSchema = z.object({
     phone: z.string().regex(/^[6-9]\d{9}$/),
     restaurantId: z.string().min(1),
     otp: z.string().length(6, 'OTP must be 6 digits'),
+    consent: consentPayloadSchema,
   }),
 });
 
@@ -131,6 +141,7 @@ export const finalizeBillSchema = z.object({
     voucherCode: z.string().trim().max(32).optional(),
     removeAutoCoupon: z.boolean().optional(),
     sendToKitchen: z.boolean().optional(),
+    consent: consentPayloadSchema,
   }),
 });
 

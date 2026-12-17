@@ -101,7 +101,28 @@ export const verifyCustomerOTP = async (req: Request, res: Response) => {
         // Clear OTP
         customer.otp = undefined;
         customer.otpExpiresAt = undefined;
+        if (req.body?.consent?.preferredLanguage === 'en' || req.body?.consent?.preferredLanguage === 'hi') {
+            customer.preferredLanguage = req.body.consent.preferredLanguage;
+        }
         await customer.save();
+
+        if (req.body?.consent && typeof req.body.consent === 'object') {
+            try {
+                const { recordConsentChangesBatch } = await import('../services/messaging');
+                await recordConsentChangesBatch({
+                    restaurantId,
+                    customer,
+                    whatsappMarketing: req.body.consent.whatsappMarketing,
+                    whatsappLoyaltyUpdates: req.body.consent.whatsappLoyaltyUpdates,
+                    smsMarketing: req.body.consent.smsMarketing,
+                    smsLoyaltyUpdates: req.body.consent.smsLoyaltyUpdates,
+                    source: 'CUSTOMER_WEB',
+                    onlyOnChange: true,
+                });
+            } catch (consentErr) {
+                console.error('[Consent] Customer OTP consent capture failed:', consentErr);
+            }
+        }
 
         const JWT_SECRET = process.env.JWT_SECRET;
         if (!JWT_SECRET) {

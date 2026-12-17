@@ -8,6 +8,9 @@ import { Wallet } from '../models/Wallet';
 import { computeWalletBalances, getOrInitWalletSettings, paiseToInr } from '../services/walletService';
 import { resolveSegment } from '../services/loyaltyService';
 import { escapeRegex } from '../utils/security';
+import { CustomerConsent } from '../models/CustomerConsent';
+import { MessageSuppression } from '../models/MessageSuppression';
+import { recordConsentChangesBatch, suppressPhone } from '../services/messaging';
 
 // ─── Lookup by phone (for billing screen) ────────────────────────────────────
 
@@ -493,5 +496,102 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
     } catch (err) {
         console.error(err);
         return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const getCustomerConsentLedger = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId!;
+        const customer = await Customer.findOne({ _id: req.params.id, restaurantId })
+            .select('_id name consentState smsOptIn whatsappOptIn preferredLanguage phoneHash')
+            .lean();
+        if (!customer) return res.status(404).json({ error: 'Customer not found' });
+
+        const [entries, suppressions] = await Promise.all([
+            CustomerConsent.find({ restaurantId, customerId: customer._id })
+                .sort({ at: -1 })
+                .limit(50)
+                .lean(),
+            customer.phoneHash
+                ? MessageSuppression.find({ restaurantId, phoneHash: customer.phoneHash }).lean()
+                : [],
+        ]);
+
+        return res.json({
+            consentState: (customer as any).consentState || {},
+            legacyFlags: {
+                smsOptIn: Boolean((customer as any).smsOptIn),
+                whatsappOptIn: Boolean((customer as any).whatsappOptIn),
+            },
+            preferredLanguage: (customer as any).preferredLanguage || 'en',
+            entries,
+            suppressions,
+        });
+    } catch (err: any) {
+        return res.status(500).json({ error: err.message });
+    }
+};
+
+export const updateCustomerConsent = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId!;
+        const customer = await Customer.findOne({ _id: req.params.id, restaurantId });
+        if (!customer) return res.status(404).json({ error: 'Customer not found' });
+
+        const {
+            whatsappMarketing,
+            whatsappLoyaltyUpdates,
+            smsMarketing,
+            smsLoyaltyUpdates,
+            preferredLanguage,
+            source,
+        } = req.body || {};
+
+        if (preferredLanguage === 'en' || preferredLanguage === 'hi') {
+            customer.preferredLanguage = preferredLanguage;
+            await customer.save();
+        }
+
+        const safeSource = source === 'POS' ? 'POS' : 'ADMIN';
+        await recordConsentChangesBatch({
+            restaurantId,
+            customer,
+            whatsappMarketing,
+            whatsappLoyaltyUpdates,
+            smsMarketing,
+            smsLoyaltyUpdates,
+            source: safeSource,
+            capturedByUserId: req.user!.userId,
+            onlyOnChange: false,
+        });
+
+        const hash = customer.phoneHash || computePhoneHash(customer.phone || '');
+        if (hash) {
+            const refreshed = await Customer.findById(customer._id).select('consentState').lean();
+            const wa = (refreshed as any)?.consentState?.WHATSAPP || {};
+            if (wa.MARKETING === 'GRANTED' || wa.LOYALTY_UPDATES === 'GRANTED') {
+                await MessageSuppression.deleteOne({
+                    restaurantId,
+                    phoneHash: hash,
+                    channel: 'WHATSAPP',
+                    reason: 'OPT_OUT',
+                });
+            } else if (whatsappMarketing === false && whatsappLoyaltyUpdates === false) {
+                await suppressPhone({
+                    restaurantId,
+                    phoneHash: hash,
+                    channel: 'WHATSAPP',
+                    reason: 'OPT_OUT',
+                    note: `Withdrawn by staff (${safeSource})`,
+                });
+            }
+        }
+
+        const updated = await Customer.findById(customer._id)
+            .select('consentState smsOptIn whatsappOptIn preferredLanguage')
+            .lean();
+        return res.json({ customer: updated });
+    } catch (err: any) {
+        return res.status(500).json({ error: err.message });
     }
 };

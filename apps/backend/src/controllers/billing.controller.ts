@@ -19,6 +19,7 @@ import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { getISTDateISO, getISTDayRange } from '../utils/istDate';
 import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
+import { recordConsentChangesBatch } from '../services/messaging';
 import {
   compensateRedemptionDebit,
   getOrInitSettings,
@@ -1485,6 +1486,31 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    if (customerPhone && req.body?.consent && typeof req.body.consent === 'object') {
+      try {
+        const custForConsent = await Customer.findByPhone(restaurantId, customerPhone);
+        if (custForConsent) {
+          if (req.body.consent.preferredLanguage === 'en' || req.body.consent.preferredLanguage === 'hi') {
+            custForConsent.preferredLanguage = req.body.consent.preferredLanguage;
+            await custForConsent.save();
+          }
+          await recordConsentChangesBatch({
+            restaurantId: restaurantId as any,
+            customer: custForConsent,
+            whatsappMarketing: req.body.consent.whatsappMarketing,
+            whatsappLoyaltyUpdates: req.body.consent.whatsappLoyaltyUpdates,
+            smsMarketing: req.body.consent.smsMarketing,
+            smsLoyaltyUpdates: req.body.consent.smsLoyaltyUpdates,
+            source: 'POS',
+            capturedByUserId: req.user!.userId,
+            onlyOnChange: true,
+          });
+        }
+      } catch (consentErr) {
+        console.error('[Consent] POS consent capture failed:', consentErr);
+      }
+    }
+
     // Emit real-time events
     await clearAnalyticsCache(restaurantId);
     const emitBranchId = effectiveBranchId;
@@ -2167,6 +2193,31 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
           };
         } catch (loyaltyErr) {
           console.error('[Loyalty] Error processing loyalty:', loyaltyErr);
+        }
+      }
+
+      if (customerPhone && req.body?.consent && typeof req.body.consent === 'object') {
+        try {
+          const custForConsent = await Customer.findByPhone(restaurantId, customerPhone);
+          if (custForConsent) {
+            if (req.body.consent.preferredLanguage === 'en' || req.body.consent.preferredLanguage === 'hi') {
+              custForConsent.preferredLanguage = req.body.consent.preferredLanguage;
+              await custForConsent.save();
+            }
+            await recordConsentChangesBatch({
+              restaurantId: restaurantId as any,
+              customer: custForConsent,
+              whatsappMarketing: req.body.consent.whatsappMarketing,
+              whatsappLoyaltyUpdates: req.body.consent.whatsappLoyaltyUpdates,
+              smsMarketing: req.body.consent.smsMarketing,
+              smsLoyaltyUpdates: req.body.consent.smsLoyaltyUpdates,
+              source: 'POS',
+              capturedByUserId: req.user!.userId,
+              onlyOnChange: true,
+            });
+          }
+        } catch (consentErr) {
+          console.error('[Consent] Direct POS consent capture failed:', consentErr);
         }
       }
 

@@ -679,6 +679,27 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 customer.lastVisitDate = new Date();
                 await customer.save();
             }
+            if (customer && req.body?.consent && typeof req.body.consent === 'object') {
+                try {
+                    const { recordConsentChangesBatch } = await import('../services/messaging');
+                    if (req.body.consent.preferredLanguage === 'en' || req.body.consent.preferredLanguage === 'hi') {
+                        customer.preferredLanguage = req.body.consent.preferredLanguage;
+                        await customer.save();
+                    }
+                    await recordConsentChangesBatch({
+                        restaurantId: restaurantId.toString(),
+                        customer,
+                        whatsappMarketing: req.body.consent.whatsappMarketing,
+                        whatsappLoyaltyUpdates: req.body.consent.whatsappLoyaltyUpdates,
+                        smsMarketing: req.body.consent.smsMarketing,
+                        smsLoyaltyUpdates: req.body.consent.smsLoyaltyUpdates,
+                        source: tableId ? 'QR_ORDER' : 'CUSTOMER_WEB',
+                        onlyOnChange: true,
+                    });
+                } catch (consentErr) {
+                    console.error('[Consent] Online order consent capture failed:', consentErr);
+                }
+            }
         }
 
         if (paymentMode === 'WALLET') {
