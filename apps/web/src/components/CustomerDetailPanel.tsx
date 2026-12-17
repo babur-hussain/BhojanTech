@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { 
   X, User, Phone, Mail, Calendar, Crown, Star, 
   ShoppingBag, Award, Clock, Receipt, IndianRupee,
-  Activity, MapPin, ChevronRight, Hash
+  Activity, MapPin, ChevronRight, Hash, ShieldCheck
 } from 'lucide-react';
 
 interface CustomerDetailPanelProps {
@@ -17,8 +17,18 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'orders' | 'loyalty'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'loyalty' | 'consent'>('orders');
   const [loyaltyDetails, setLoyaltyDetails] = useState<any>(null);
+  const [consentData, setConsentData] = useState<any>(null);
+  const [showConsentModal, setShowConsentModal] = useState(false);
+  const [consentDraft, setConsentDraft] = useState({
+    whatsappMarketing: false,
+    whatsappLoyaltyUpdates: false,
+    smsMarketing: false,
+    smsLoyaltyUpdates: false,
+    preferredLanguage: 'en' as 'en' | 'hi',
+  });
+  const [consentSaving, setConsentSaving] = useState(false);
   const [showAdjust, setShowAdjust] = useState(false);
   const [adjPoints, setAdjPoints] = useState('');
   const [adjReason, setAdjReason] = useState('');
@@ -37,12 +47,14 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
     try {
       setLoading(true);
       setError('');
-      const [custRes, loyRes] = await Promise.all([
+      const [custRes, loyRes, conRes] = await Promise.all([
         api.get(`/customers/${customerId}`),
         api.get(`/loyalty/${customerId}/transactions`).catch(() => ({ data: null })),
+        api.get(`/customers/${customerId}/consent`).catch(() => ({ data: null })),
       ]);
       setData(custRes.data);
       setLoyaltyDetails(loyRes.data);
+      setConsentData(conRes.data);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to load details');
     } finally {
@@ -56,13 +68,15 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
       try {
         setLoading(true);
         setError('');
-        const [custRes, loyRes] = await Promise.all([
+        const [custRes, loyRes, conRes] = await Promise.all([
           api.get(`/customers/${customerId}`),
           api.get(`/loyalty/${customerId}/transactions`).catch(() => ({ data: null })),
+          api.get(`/customers/${customerId}/consent`).catch(() => ({ data: null })),
         ]);
         if (isMounted) {
           setData(custRes.data);
           setLoyaltyDetails(loyRes.data);
+          setConsentData(conRes.data);
         }
       } catch (err: any) {
         if (isMounted) setError(err.response?.data?.error || 'Failed to load details');
@@ -273,6 +287,16 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 }`}
               >
                 <Award size={16} /> Points Ledger
+              </button>
+              <button
+                onClick={() => setActiveTab('consent')}
+                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+                  activeTab === 'consent'
+                    ? 'border-maroon text-maroon'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <ShieldCheck size={16} /> Consent Ledger
               </button>
               <button
                 onClick={() => { onClose(); navigate(`/customer-ledger/${customerId}`); }}
@@ -511,10 +535,155 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 </div>
               )}
 
+              {activeTab === 'consent' && (
+                <div className="space-y-4">
+                  <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center justify-between">
+                    <div className="text-xs space-y-1">
+                      <div className="font-bold text-gray-900">
+                        WhatsApp Marketing: {consentData?.consentState?.WHATSAPP?.MARKETING || 'NOT RECORDED'}
+                      </div>
+                      <div className="text-gray-600">
+                        WhatsApp Loyalty Updates: <b>{consentData?.consentState?.WHATSAPP?.LOYALTY_UPDATES || 'NOT RECORDED'}</b> · Lang: <b>{(consentData?.preferredLanguage || 'en').toUpperCase()}</b>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const wa = consentData?.consentState?.WHATSAPP || {};
+                        const sms = consentData?.consentState?.SMS || {};
+                        setConsentDraft({
+                          whatsappMarketing: wa.MARKETING === 'GRANTED',
+                          whatsappLoyaltyUpdates: wa.LOYALTY_UPDATES === 'GRANTED',
+                          smsMarketing: sms.MARKETING === 'GRANTED',
+                          smsLoyaltyUpdates: sms.LOYALTY_UPDATES === 'GRANTED',
+                          preferredLanguage: consentData?.preferredLanguage === 'hi' ? 'hi' : 'en',
+                        });
+                        setShowConsentModal(true);
+                      }}
+                      className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold"
+                    >
+                      Update Consent
+                    </button>
+                  </div>
+
+                  {consentData?.suppressions?.length > 0 && (
+                    <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800">
+                      <b>Active Suppressions:</b> {consentData.suppressions.map((s: any) => `${s.channel} (${s.reason})`).join(', ')}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold uppercase text-gray-500">Immutable Consent History</div>
+                    {(consentData?.entries || []).length === 0 ? (
+                      <div className="text-center text-gray-500 py-6 bg-white rounded-xl border border-dashed text-xs">
+                        No consent ledger entries recorded yet.
+                      </div>
+                    ) : (
+                      (consentData?.entries || []).map((entry: any) => (
+                        <div key={entry._id} className="bg-white border rounded-xl p-3 text-xs flex justify-between items-center">
+                          <div>
+                            <span className="font-bold">{entry.channel} · {entry.purpose}</span>
+                            <div className="text-gray-500">
+                              Source: {entry.source} · Notice {entry.noticeVersion}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              entry.status === 'GRANTED' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                            }`}>
+                              {entry.status}
+                            </span>
+                            <div className="text-[10px] text-gray-400 mt-0.5">
+                              {new Date(entry.at).toLocaleString()}
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
             </div>
           </>
         ) : null}
       </div>
+
+      {showConsentModal && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setConsentSaving(true);
+              try {
+                await api.post(`/customers/${customerId}/consent`, { ...consentDraft, source: 'ADMIN' });
+                setShowConsentModal(false);
+                await loadCustomer();
+              } finally {
+                setConsentSaving(false);
+              }
+            }}
+            className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl text-xs"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-gray-900">Update Customer Consent</h3>
+              <button type="button" onClick={() => setShowConsentModal(false)} className="text-gray-400">
+                <X size={18} />
+              </button>
+            </div>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={consentDraft.whatsappLoyaltyUpdates}
+                onChange={(e) => setConsentDraft({ ...consentDraft, whatsappLoyaltyUpdates: e.target.checked })}
+              />
+              <span>WhatsApp: Loyalty Updates</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={consentDraft.whatsappMarketing}
+                onChange={(e) => setConsentDraft({ ...consentDraft, whatsappMarketing: e.target.checked })}
+              />
+              <span>WhatsApp: Marketing &amp; Offers</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={consentDraft.smsLoyaltyUpdates}
+                onChange={(e) => setConsentDraft({ ...consentDraft, smsLoyaltyUpdates: e.target.checked })}
+              />
+              <span>SMS: Loyalty Updates</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={consentDraft.smsMarketing}
+                onChange={(e) => setConsentDraft({ ...consentDraft, smsMarketing: e.target.checked })}
+              />
+              <span>SMS: Marketing &amp; Offers</span>
+            </label>
+            <div>
+              <label className="block font-semibold mb-1">Preferred Language</label>
+              <select
+                value={consentDraft.preferredLanguage}
+                onChange={(e) => setConsentDraft({ ...consentDraft, preferredLanguage: e.target.value as any })}
+                className="w-full border rounded-lg px-2 py-1.5"
+              >
+                <option value="en">English (en)</option>
+                <option value="hi">Hindi (hi)</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowConsentModal(false)} className="px-4 py-2 border rounded-lg">
+                Cancel
+              </button>
+              <button type="submit" disabled={consentSaving} className="px-4 py-2 bg-maroon text-white rounded-lg font-bold">
+                {consentSaving ? 'Saving...' : 'Save Consent'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {showGift && (
         <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">

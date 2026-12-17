@@ -1,278 +1,490 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../utils/api';
-import { Target, Users, Megaphone, Plus, Percent, Gift, TrendingUp, X } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { useBranchStore } from '../store/branchStore';
-import { toast, confirmDialog } from '../utils/feedback';
+import { toast } from '../utils/feedback';
+import {
+  AlertCircle,
+  BarChart2,
+  CheckCircle,
+  Gift,
+  Megaphone,
+  MessageSquare,
+  Plus,
+  Send,
+  Users,
+} from 'lucide-react';
+
+interface CampaignItem {
+  _id: string;
+  name: string;
+  targetSegment: string;
+  offerType: string;
+  offerValue: number;
+  freeItemName?: string;
+  message?: string;
+  channel?: 'WHATSAPP' | 'SMS' | 'BOTH';
+  templateKey?: string;
+  language?: 'en' | 'hi';
+  holdoutPercent?: number;
+  status: 'DRAFT' | 'SENT' | 'COMPLETED';
+  totalRecipients: number;
+  totalResponded: number;
+  revenueGenerated: number;
+  sentAt?: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+const SEGMENTS = [
+  { value: 'ALL', label: 'All Customers' },
+  { value: 'VIP', label: 'VIP Champions' },
+  { value: 'REGULAR', label: 'Regular Guests' },
+  { value: 'OCCASIONAL', label: 'Occasional Visitors' },
+  { value: 'LAPSED', label: 'Lapsed (30+ days)' },
+  { value: 'NEW', label: 'New Customers' },
+];
 
 export default function Campaigns() {
-    const { user } = useAuth();
-    const { selectedBranchId } = useBranchStore();
-    const [campaigns, setCampaigns] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const [selectedCampaign, setSelectedCampaign] = useState<any | null>(null);
+  const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showCreate, setShowCreate] = useState(false);
 
-    const [modalOpen, setModalOpen] = useState(false);
-    const [formData, setFormData] = useState({ name: '', targetSegment: 'ALL', offerType: 'POINTS_BONUS', offerValue: 100, freeItemName: '', message: 'Hi! Claim your 100 bonus points.' });
-    const [audienceSize, setAudienceSize] = useState<number | null>(null);
+  const [name, setName] = useState('');
+  const [channel, setChannel] = useState<'WHATSAPP' | 'SMS'>('WHATSAPP');
+  const [templateKey, setTemplateKey] = useState('CAMPAIGN_GENERIC');
+  const [language, setLanguage] = useState<'en' | 'hi'>('en');
+  const [targetSegment, setTargetSegment] = useState('LAPSED');
+  const [offerType, setOfferType] = useState('FLAT_DISCOUNT');
+  const [offerValue, setOfferValue] = useState(100);
+  const [freeItemName, setFreeItemName] = useState('');
+  const [offerText, setOfferText] = useState('₹100 OFF on your next order above ₹499!');
+  const [couponCode, setCouponCode] = useState('COMEBACK100');
+  const [holdoutPercent, setHoldoutPercent] = useState(10);
+  const [smsBody, setSmsBody] = useState('');
+  const [previewData, setPreviewData] = useState<any>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [selectedStats, setSelectedStats] = useState<any>(null);
 
-    useEffect(() => {
-        fetchCampaigns();
-    }, [selectedBranchId]);
+  const fetchCampaigns = async () => {
+    setLoading(true);
+    try {
+      const [cRes, tRes] = await Promise.all([
+        api.get('/campaigns'),
+        api.get('/messaging/templates').catch(() => ({ data: { templates: [] } })),
+      ]);
+      setCampaigns(cRes.data.campaigns || []);
+      setTemplates(tRes.data.templates || []);
+    } catch {
+      toast.error('Failed to load campaigns');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    useEffect(() => {
-        if (modalOpen) {
-            previewAudience();
-        }
-    }, [formData.targetSegment, modalOpen]);
+  useEffect(() => {
+    fetchCampaigns();
+  }, []);
 
-    const fetchCampaigns = async () => {
-        try {
-            setError('');
-            setLoading(true);
-            const res = await api.get('/campaigns');
-            setCampaigns(Array.isArray(res.data) ? res.data : (res.data?.campaigns || []));
-        } catch (err: any) {
-            console.error(err);
-            setError(err?.response?.data?.error || 'Failed to load campaigns.');
-        } finally {
-            setLoading(false);
-        }
-    };
+  useEffect(() => {
+    if (!showCreate) return;
+    api
+      .get(
+        `/campaigns/preview-audience?segment=${targetSegment}&channel=${channel}&templateKey=${templateKey}&language=${language}`
+      )
+      .then((res: any) => setPreviewData(res.data))
+      .catch(() => setPreviewData(null));
+  }, [targetSegment, channel, templateKey, language, showCreate]);
 
-    const previewAudience = async () => {
-        try {
-            const res = await api.get(`/campaigns/preview-audience/${formData.targetSegment}`);
-            setAudienceSize(res.data.audienceSize);
-        } catch (e) {
-            console.error('Failed to preview audience', e);
-            setAudienceSize(null);
-        }
-    };
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return toast.error('Campaign name is required');
+    if (channel === 'SMS' && !smsBody.trim()) {
+      return toast.error('SMS message text (registered DLT template) is required');
+    }
+    setSubmitting(true);
+    try {
+      await api.post('/campaigns', {
+        name,
+        channel,
+        templateKey: channel === 'WHATSAPP' ? templateKey : undefined,
+        language,
+        variableMapping: { offerText, couponCode },
+        targetSegment,
+        offerType,
+        offerValue: Number(offerValue),
+        freeItemName,
+        holdoutPercent: Number(holdoutPercent),
+        message: channel === 'SMS' ? smsBody : offerText,
+        expiresAt: new Date(Date.now() + 14 * 86400_000).toISOString(),
+      });
+      toast.success('Campaign created!');
+      setShowCreate(false);
+      setName('');
+      fetchCampaigns();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Failed to create campaign');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-    const handleCreate = async (e: React.FormEvent) => {
-        e.preventDefault();
-        try {
-            await api.post('/campaigns', { ...formData, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) });
-            setModalOpen(false);
-            toast.success('Campaign draft saved!');
-            fetchCampaigns();
-        } catch (e: any) {
-            console.error(e);
-            toast.error(e?.response?.data?.error || 'Failed to create campaign');
-        }
-    };
+  const handleSend = async (id: string) => {
+    if (!confirm('Queue this campaign for delivery through compliant messaging workers?')) return;
+    setSendingId(id);
+    try {
+      const res = await api.post(`/campaigns/${id}/send`);
+      toast.success(`Campaign queued for ${res.data.totalTargeted} eligible customers!`);
+      fetchCampaigns();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Failed to send campaign');
+    } finally {
+      setSendingId(null);
+    }
+  };
 
-    const sendCampaign = async (id: string) => {
-        const ok = await confirmDialog('Are you sure you want to broadcast this campaign via SMS/WhatsApp?', {
-            title: 'Broadcast Campaign',
-            confirmText: 'Broadcast Now',
-        });
-        if (!ok) return;
-        try {
-            await api.post(`/campaigns/${id}/send`, {});
-            toast.success('Campaign broadcast queued!');
-            fetchCampaigns();
-        } catch (e: any) {
-            console.error(e);
-            toast.error(e?.response?.data?.error || 'Failed to send campaign');
-        }
-    };
+  const viewStats = async (id: string) => {
+    try {
+      const res = await api.get(`/campaigns/${id}/stats`);
+      setSelectedStats(res.data);
+    } catch {
+      toast.error('Failed to load campaign stats');
+    }
+  };
 
-    return (
-        <div className="space-y-6 max-w-7xl mx-auto">
-            <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-gray-900">Marketing Campaigns</h1>
-                    <p className="text-gray-500 text-sm">Target segments with SMS and WhatsApp offers.</p>
-                </div>
-                <button onClick={() => setModalOpen(true)} className="flex items-center gap-2 px-4 py-2 bg-maroon text-white rounded-lg text-sm font-semibold hover:bg-opacity-90 shadow">
-                    <Plus size={16} /> Create Campaign
-                </button>
-            </div>
-
-            {error && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between text-sm text-red-700">
-                    <span>{error}</span>
-                    <button type="button" onClick={fetchCampaigns} className="px-3 py-1.5 bg-red-600 text-white rounded-lg font-semibold">Retry</button>
-                </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {loading ? (
-                    <p className="text-gray-500">Loading campaigns...</p>
-                ) : campaigns.length === 0 ? (
-                    <div className="col-span-full text-center py-12 bg-white rounded-xl border border-dashed border-gray-300">
-                        <Megaphone size={48} className="mx-auto text-gray-300 mb-4" />
-                        <h3 className="text-lg font-bold text-gray-900">No campaigns yet</h3>
-                        <p className="text-gray-500 text-sm mt-1">Create your first campaign to boost retention.</p>
-                    </div>
-                ) : campaigns.map(c => (
-                    <div key={c._id} className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm flex flex-col hover:shadow-md transition-shadow">
-                        <div className="p-4 border-b border-gray-100 flex justify-between items-start">
-                            <div>
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-widest ${c.status === 'SENT' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
-                                    }`}>
-                                    {c.status}
-                                </span>
-                                <h3 className="font-bold text-gray-900 mt-2 line-clamp-1">{c.name}</h3>
-                                <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
-                                    <Target size={12} /> Segment: {c.targetSegment}
-                                </p>
-                            </div>
-                            <div className="p-2 bg-orange-50 rounded-lg">
-                                {c.offerType === 'POINTS_BONUS' ? <Gift size={20} className="text-saffron" /> : <Percent size={20} className="text-saffron" />}
-                            </div>
-                        </div>
-                        <div className="p-4 flex-1 bg-gray-50">
-                            <p className="text-sm font-medium text-gray-600 mb-1">Message Preview:</p>
-                            <div className="bg-white p-3 rounded-lg border border-gray-200 text-sm text-gray-800 whitespace-pre-wrap shadow-inner relative">
-                                {c.message}
-                                <div className="absolute top-2 right-2 flex space-x-1">
-                                    <div className="w-1.5 h-1.5 rounded-full bg-gray-300"></div><div className="w-1.5 h-1.5 rounded-full bg-gray-300"></div><div className="w-1.5 h-1.5 rounded-full bg-gray-300"></div>
-                                </div>
-                            </div>
-                        </div>
-                        {c.status === 'DRAFT' ? (
-                            <div className="p-4 border-t border-gray-100 bg-white">
-                                <button onClick={() => sendCampaign(c._id)} className="w-full py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg text-sm flex justify-center items-center gap-2">
-                                    <Megaphone size={16} /> Broadcast Now
-                                </button>
-                            </div>
-                        ) : (
-                            <div className="p-4 border-t border-gray-100 bg-white grid grid-cols-2 gap-4 divide-x divide-gray-100 text-center">
-                                <div>
-                                    <p className="text-xs text-gray-500 mb-1">Recipients</p>
-                                    <p className="font-bold text-gray-900">{c.totalRecipients ?? 0}</p>
-                                </div>
-                                <div>
-                                    <p className="text-xs text-gray-500 mb-1">ROI Tracking</p>
-                                    <button
-                                        type="button"
-                                        onClick={() => setSelectedCampaign(c)}
-                                        className="text-sm font-bold text-maroon hover:underline inline-flex justify-center items-center gap-1"
-                                    >
-                                        View <TrendingUp size={14} />
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                ))}
-            </div>
-
-            {/* Modal */}
-            {modalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 mt-0">
-                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-                        <div className="px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-maroon to-red-900 text-white">
-                            <h2 className="text-xl font-bold">New Marketing Campaign</h2>
-                            <p className="text-white text-opacity-80 text-sm">Send targeted offers via SMS.</p>
-                        </div>
-                        <div className="p-6 overflow-y-auto flex-1">
-                            <form onSubmit={handleCreate} className="space-y-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Campaign Name</label>
-                                    <input required type="text" className="w-full border-gray-300 border rounded-lg p-2 text-sm focus:ring-saffron" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} placeholder="e.g. Lapsed Customer Win-back" />
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block text-sm font-medium text-gray-700 mb-1">Target Segment</label>
-                                        <select className="w-full border-gray-300 border rounded-lg p-2 text-sm text-maroon font-semibold" value={formData.targetSegment} onChange={e => setFormData({ ...formData, targetSegment: e.target.value })}>
-                                            <option value="ALL">All Customers</option>
-                                            <option value="VIP">VIP</option>
-                                            <option value="LAPSED">Lapsed</option>
-                                            <option value="NEW">New (First 7 Days)</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-gray-700 mb-1 bg-yellow-50 px-2 py-[2px] rounded text-yellow-800 inline-block font-semibold">Audience Size</label>
-                                        <div className="flex items-center gap-2 h-9">
-                                            <Users size={16} className="text-gray-400" />
-                                            <span className="font-black text-gray-900">{audienceSize !== null ? audienceSize : '...'}</span> customers
-                                        </div>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Offer Type</label>
-                                    <select className="w-full border-gray-300 border rounded-lg p-2 text-sm" value={formData.offerType} onChange={e => setFormData({ ...formData, offerType: e.target.value })}>
-                                        <option value="POINTS_BONUS">Bonus Points (Immediate Credit)</option>
-                                        <option value="FLAT_DISCOUNT">Flat Discount</option>
-                                        <option value="FREE_ITEM">Complimentary Item</option>
-                                    </select>
-                                </div>
-                                {formData.offerType === 'POINTS_BONUS' && (
-                                    <div>
-                                        <label className="block text-sm font-medium text-gray-700 mb-1">Bonus Points Value</label>
-                                        <input required type="number" className="w-full border-gray-300 border rounded-lg p-2 text-sm focus:ring-saffron" value={formData.offerValue} onChange={e => setFormData({ ...formData, offerValue: Number(e.target.value) })} />
-                                    </div>
-                                )}
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">SMS Message</label>
-                                    <textarea required rows={3} className="w-full border-gray-300 border rounded-lg p-2 text-sm focus:ring-saffron bg-gray-50" value={formData.message} onChange={e => setFormData({ ...formData, message: e.target.value })} />
-                                    <p className="text-xs text-gray-500 mt-1">{formData.message.length}/160 characters</p>
-                                </div>
-                            </form>
-                        </div>
-                        <div className="p-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3">
-                            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-gray-600 font-semibold hover:bg-gray-100 rounded-lg text-sm transition-colors">Cancel</button>
-                            <button onClick={handleCreate} className="px-6 py-2 bg-maroon text-white font-bold rounded-lg text-sm hover:bg-opacity-90 shadow">Save Draft</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Campaign Details / ROI Drawer Modal */}
-            {selectedCampaign && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setSelectedCampaign(null)}>
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
-                        <div className="px-6 py-4 bg-maroon text-white flex items-center justify-between">
-                            <div>
-                                <h3 className="font-bold text-lg">{selectedCampaign.name}</h3>
-                                <p className="text-xs text-white/80">Segment: {selectedCampaign.targetSegment} · Status: {selectedCampaign.status}</p>
-                            </div>
-                            <button type="button" onClick={() => setSelectedCampaign(null)} className="p-1 hover:bg-white/15 rounded-lg">
-                                <X size={18} />
-                            </button>
-                        </div>
-                        <div className="p-6 space-y-4">
-                            <div className="grid grid-cols-3 gap-3 text-center">
-                                <div className="bg-gray-50 rounded-xl p-3">
-                                    <p className="text-xs text-gray-500">Recipients</p>
-                                    <p className="text-xl font-black text-gray-900">{selectedCampaign.totalRecipients ?? 0}</p>
-                                </div>
-                                <div className="bg-green-50 rounded-xl p-3">
-                                    <p className="text-xs text-green-700">Responses</p>
-                                    <p className="text-xl font-black text-green-800">{selectedCampaign.respondedCount ?? 0}</p>
-                                </div>
-                                <div className="bg-amber-50 rounded-xl p-3">
-                                    <p className="text-xs text-amber-700">Revenue</p>
-                                    <p className="text-xl font-black text-amber-900">₹{(selectedCampaign.attributedRevenueINR ?? 0).toLocaleString('en-IN')}</p>
-                                </div>
-                            </div>
-                            <div>
-                                <p className="text-xs font-bold uppercase text-gray-400 mb-1">Offer Details</p>
-                                <p className="text-sm font-semibold text-gray-800">
-                                    {selectedCampaign.offerType}
-                                    {selectedCampaign.offerValue ? ` · ${selectedCampaign.offerValue}` : ''}
-                                </p>
-                            </div>
-                            <div>
-                                <p className="text-xs font-bold uppercase text-gray-400 mb-1">Message Copy</p>
-                                <p className="text-sm text-gray-700 bg-gray-50 p-3 rounded-lg border border-gray-200 whitespace-pre-wrap">
-                                    {selectedCampaign.message}
-                                </p>
-                            </div>
-                        </div>
-                        <div className="px-6 py-3 bg-gray-50 border-t flex justify-end">
-                            <button type="button" onClick={() => setSelectedCampaign(null)} className="px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-semibold">
-                                Close
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
+  return (
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <Megaphone className="w-6 h-6 text-maroon" /> Marketing Campaigns
+          </h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Template-governed WhatsApp &amp; DLT SMS broadcasts respecting consent, quiet hours &amp; caps.{' '}
+            <Link to="/marketing" className="text-maroon font-semibold underline">
+              Open Journeys &amp; Templates Hub
+            </Link>
+          </p>
         </div>
-    );
+        <button
+          onClick={() => setShowCreate(true)}
+          className="flex items-center gap-2 px-4 py-2.5 bg-maroon text-white rounded-xl font-bold text-sm hover:bg-maroon/90"
+        >
+          <Plus className="w-4 h-4" /> New Campaign
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="text-center py-12 text-gray-400">Loading campaigns...</div>
+      ) : campaigns.length === 0 ? (
+        <div className="bg-white rounded-2xl border p-12 text-center">
+          <Megaphone className="w-12 h-12 mx-auto text-gray-300 mb-3" />
+          <h3 className="font-bold text-gray-700 text-lg">No campaigns yet</h3>
+          <p className="text-gray-400 text-sm mt-1">
+            Create an approved-template WhatsApp or DLT SMS campaign with built-in holdout measurement.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {campaigns.map((c) => (
+            <div key={c._id} className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col justify-between space-y-4">
+              <div>
+                <div className="flex items-start justify-between mb-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-700">
+                    {c.channel || 'WHATSAPP'} · {c.targetSegment}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                      c.status === 'SENT'
+                        ? 'bg-green-100 text-green-700'
+                        : c.status === 'COMPLETED'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'bg-yellow-100 text-yellow-700'
+                    }`}
+                  >
+                    {c.status}
+                  </span>
+                </div>
+                <h3 className="font-bold text-gray-900 text-lg">{c.name}</h3>
+                <div className="text-xs text-maroon font-semibold mt-1 flex items-center gap-1">
+                  <Gift className="w-3.5 h-3.5" />
+                  {c.templateKey ? `Template: ${c.templateKey} (${c.language || 'en'})` : c.offerType}
+                </div>
+                {c.message && (
+                  <p className="text-xs text-gray-500 mt-2 bg-gray-50 rounded-lg p-2.5 line-clamp-3">
+                    {c.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-3 border-t text-center">
+                <div>
+                  <p className="text-xs text-gray-400">Eligible</p>
+                  <p className="font-bold text-sm">{c.totalRecipients}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400">Converted</p>
+                  <p className="font-bold text-sm text-green-600">{c.totalResponded}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400">Revenue</p>
+                  <p className="font-bold text-sm">₹{(c.revenueGenerated || 0).toLocaleString()}</p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                {c.status === 'DRAFT' ? (
+                  <button
+                    onClick={() => handleSend(c._id)}
+                    disabled={sendingId === c._id}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-maroon text-white rounded-xl text-xs font-bold hover:bg-maroon/90 disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {sendingId === c._id ? 'Queuing...' : 'Queue & Send'}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => viewStats(c._id)}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 border border-gray-300 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-50"
+                  >
+                    <BarChart2 className="w-3.5 h-3.5" /> Stats &amp; Holdout
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showCreate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl w-full max-w-lg p-6 space-y-4 my-8">
+            <h2 className="text-lg font-bold flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-maroon" /> Create Compliant Campaign
+            </h2>
+            <form onSubmit={handleCreate} className="space-y-4 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Campaign Name</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Weekend Comeback Offer"
+                  className="w-full border rounded-lg px-3 py-2"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Channel</label>
+                  <select
+                    value={channel}
+                    onChange={(e) => setChannel(e.target.value as any)}
+                    className="w-full border rounded-lg px-3 py-2"
+                  >
+                    <option value="WHATSAPP">WhatsApp (Approved Meta Template)</option>
+                    <option value="SMS">SMS (Approved DLT Text)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Target Segment</label>
+                  <select
+                    value={targetSegment}
+                    onChange={(e) => setTargetSegment(e.target.value)}
+                    className="w-full border rounded-lg px-3 py-2"
+                  >
+                    {SEGMENTS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {channel === 'WHATSAPP' ? (
+                <div className="space-y-3 bg-gray-50 p-3 rounded-xl">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Template Key</label>
+                      <select
+                        value={templateKey}
+                        onChange={(e) => setTemplateKey(e.target.value)}
+                        className="w-full border rounded-lg px-3 py-2 bg-white"
+                      >
+                        {templates.length > 0 ? (
+                          templates.map((t) => (
+                            <option key={t.key} value={t.key}>
+                              {t.name} ({t.key})
+                            </option>
+                          ))
+                        ) : (
+                          <option value="CAMPAIGN_GENERIC">CAMPAIGN_GENERIC</option>
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Language</label>
+                      <select
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value as any)}
+                        className="w-full border rounded-lg px-3 py-2 bg-white"
+                      >
+                        <option value="en">English</option>
+                        <option value="hi">Hindi</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Offer Variable</label>
+                      <input
+                        value={offerText}
+                        onChange={(e) => setOfferText(e.target.value)}
+                        className="w-full border rounded-lg px-3 py-2 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Coupon Variable</label>
+                      <input
+                        value={couponCode}
+                        onChange={(e) => setCouponCode(e.target.value)}
+                        className="w-full border rounded-lg px-3 py-2 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    SMS Text (must match registered DLT template)
+                  </label>
+                  <textarea
+                    value={smsBody}
+                    onChange={(e) => setSmsBody(e.target.value)}
+                    rows={3}
+                    className="w-full border rounded-lg px-3 py-2"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Offer Type</label>
+                  <select
+                    value={offerType}
+                    onChange={(e) => setOfferType(e.target.value)}
+                    className="w-full border rounded-lg px-2 py-2 text-xs"
+                  >
+                    <option value="FLAT_DISCOUNT">Flat Discount</option>
+                    <option value="POINTS_BONUS">Points Bonus</option>
+                    <option value="FREE_ITEM">Free Item</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Value</label>
+                  <input
+                    type="number"
+                    value={offerValue}
+                    onChange={(e) => setOfferValue(Number(e.target.value))}
+                    className="w-full border rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Holdout %</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={holdoutPercent}
+                    onChange={(e) => setHoldoutPercent(Number(e.target.value))}
+                    className="w-full border rounded-lg px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              {offerType === 'FREE_ITEM' && (
+                <input
+                  value={freeItemName}
+                  onChange={(e) => setFreeItemName(e.target.value)}
+                  placeholder="Free item name"
+                  className="w-full border rounded-lg px-3 py-2"
+                />
+              )}
+
+              {previewData && (
+                <div className="rounded-xl border p-3 text-xs space-y-1 bg-blue-50/70 border-blue-200">
+                  <div className="flex items-center justify-between font-bold text-blue-900">
+                    <span className="flex items-center gap-1">
+                      <Users size={14} /> Eligible Reach: {previewData.eligible} / {previewData.totalMatching}
+                    </span>
+                    {previewData.templateApproved ? (
+                      <span className="flex items-center gap-1 text-emerald-700">
+                        <CheckCircle size={13} /> Template Approved
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-red-600">
+                        <AlertCircle size={13} /> Template Not Approved
+                      </span>
+                    )}
+                  </div>
+                  {previewData.ineligible > 0 && (
+                    <div className="text-blue-800/80">
+                      Excluded: {Object.entries(previewData.ineligibleReasons || {})
+                        .map(([k, v]) => `${k}: ${v}`)
+                        .join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 border rounded-lg">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-5 py-2 bg-maroon text-white rounded-lg font-bold disabled:opacity-50"
+                >
+                  {submitting ? 'Creating...' : 'Save Draft'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {selectedStats && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg p-6 space-y-4 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold">{selectedStats.campaign?.name} — Stats &amp; Holdout</h3>
+              <button onClick={() => setSelectedStats(null)} className="text-gray-500">Close</button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="text-gray-500">Sent Group Conversions</div>
+                <div className="text-lg font-bold">
+                  {selectedStats.holdoutComparison?.sentConverted || 0} / {selectedStats.holdoutComparison?.sentGroupCount || 0}
+                </div>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="text-gray-500">Holdout Group Conversions</div>
+                <div className="text-lg font-bold">
+                  {selectedStats.holdoutComparison?.holdoutConverted || 0} / {selectedStats.holdoutComparison?.holdoutGroupCount || 0}
+                </div>
+              </div>
+            </div>
+            <div className="p-3 bg-emerald-50 rounded-lg font-semibold text-emerald-900">
+              Uplift:{' '}
+              {selectedStats.holdoutComparison?.upliftPercent === null
+                ? 'Insufficient data (<30 conversions)'
+                : `${selectedStats.holdoutComparison.upliftPercent}%`}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

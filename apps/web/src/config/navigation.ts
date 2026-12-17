@@ -27,6 +27,7 @@ import {
   Gift,
   Ticket,
   Wallet,
+  MessageSquare,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -173,6 +174,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.CAMPAIGN_VIEW],
         keywords: 'sms whatsapp offers promotions',
+      },
+      {
+        name: 'Marketing & Journeys',
+        to: '/marketing',
+        icon: MessageSquare,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE],
+        keywords: 'whatsapp journeys templates compliance consent logs',
       },
       {
         name: 'Customer Analytics',

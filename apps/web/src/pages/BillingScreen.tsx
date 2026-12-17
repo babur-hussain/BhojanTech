@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
+import {
+  ConsentCapture,
+  ConsentSelection,
+  DEFAULT_CONSENT_SELECTION,
+} from '../components/consent/ConsentCapture';
 import { useCouponBilling } from '../components/coupons/useCouponBilling';
 import { CouponPanel } from '../components/coupons/CouponPanel';
 import { useRewardBilling } from '../components/rewards/useRewardBilling';
@@ -85,6 +90,7 @@ export default function BillingScreen() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerDob, setCustomerDob] = useState('');
+  const [posConsent, setPosConsent] = useState<ConsentSelection>({ ...DEFAULT_CONSENT_SELECTION });
   const {
     customer,
     setCustomer,
@@ -678,6 +684,9 @@ export default function BillingScreen() {
       }
       if (redeemPoints && +redeemPoints > 0) body.redeemPoints = +redeemPoints;
       if (!customer && referralCode.trim()) body.referralCode = referralCode.trim().toUpperCase();
+      if (!customer && customerPhone.length === 10 && (posConsent.whatsappMarketing || posConsent.whatsappLoyaltyUpdates)) {
+        body.consent = posConsent;
+      }
       if (sendWhatsApp && customerPhone) body.whatsappNumber = customerPhone;
 
       const res = await api.post('/billing/pay', body);
@@ -873,8 +882,15 @@ export default function BillingScreen() {
                   setCustomerPhone('');
                   setCustomerName('');
                   setRedeemPoints('');
+                  setPosConsent({ ...DEFAULT_CONSENT_SELECTION });
                   resetWalletBilling();
                 }}
+              />
+              <ConsentCapture
+                visible={!customer && customerPhone.length === 10 && !customerLoading}
+                value={posConsent}
+                onChange={setPosConsent}
+                compact
               />
             </div>
           </div>

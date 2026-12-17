@@ -20,6 +20,11 @@ import {
 } from 'lucide-react';
 import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
+import {
+  ConsentCapture,
+  ConsentSelection,
+  DEFAULT_CONSENT_SELECTION,
+} from '../components/consent/ConsentCapture';
 import { useCouponBilling } from '../components/coupons/useCouponBilling';
 import { CouponPanel } from '../components/coupons/CouponPanel';
 import { useRewardBilling } from '../components/rewards/useRewardBilling';
@@ -217,6 +222,7 @@ export default function DirectPOS() {
 
   const [paying, setPaying] = useState(false);
   const inFlightRef = useRef(false);
+  const [posConsent, setPosConsent] = useState<ConsentSelection>({ ...DEFAULT_CONSENT_SELECTION });
   const [showWalletTopup, setShowWalletTopup] = useState(false);
   const canWalletTopup = Boolean(
     user?.role === 'OWNER' ||
@@ -705,6 +711,7 @@ export default function DirectPOS() {
           ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
           ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
           ...(appliedVoucher?.code ? { voucherCode: appliedVoucher.code, removeAutoCoupon: true } : appliedCoupon?.code ? { couponCode: appliedCoupon.code } : removeAutoCoupon ? { removeAutoCoupon: true } : {}),
+          ...(!customer && customerPhone.length === 10 && (posConsent.whatsappMarketing || posConsent.whatsappLoyaltyUpdates) ? { consent: posConsent } : {}),
           sendWhatsApp,
           sendToKitchen,
           idempotencyKey: activeTab.idempotencyKey,
@@ -987,8 +994,16 @@ export default function DirectPOS() {
             loyaltyError={loyaltyError}
             onClearCustomer={() => {
               resetLoyalty();
+              setPosConsent({ ...DEFAULT_CONSENT_SELECTION });
               updateActiveTab({ customerPhone: '', customerName: '' });
             }}
+          />
+
+          <ConsentCapture
+            visible={!customer && customerPhone.length === 10 && !custLoading}
+            value={posConsent}
+            onChange={setPosConsent}
+            compact
           />
 
           {/* Search + Layout Toggle + Scanner */}

@@ -46,6 +46,7 @@ const Customers = lazyRetry(() => import('./pages/Customers'));
 const CustomerLedger = lazyRetry(() => import('./pages/CustomerLedger'));
 const OutstandingReport = lazyRetry(() => import('./pages/OutstandingReport'));
 const Campaigns = lazyRetry(() => import('./pages/Campaigns'));
+const Messaging = lazyRetry(() => import('./pages/Messaging'));
 const CustomerAnalytics = lazyRetry(() => import('./pages/CustomerAnalytics'));
 const LoyaltyPage = lazyRetry(() => import('./pages/LoyaltyPage'));
 const RewardsPage = lazyRetry(() => import('./pages/RewardsPage'));
@@ -113,6 +114,7 @@ function App() {
               <Route path="customer-ledger/:customerId" element={pg([Permission.CUSTOMER_VIEW], <CustomerLedger />)} />
               <Route path="reports/outstanding" element={pg([Permission.CUSTOMER_VIEW], <OutstandingReport />)} />
               <Route path="campaigns" element={pg([Permission.CAMPAIGN_VIEW], <Campaigns />)} />
+              <Route path="marketing" element={pg([Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE], <Messaging />)} />
               <Route path="customer-analytics" element={pg([Permission.CUSTOMER_ANALYTICS_VIEW], <CustomerAnalytics />)} />
               <Route path="reports" element={pg([Permission.REPORTS_VIEW], <ReportsPage />)} />
               <Route path="delivery-orders" element={pg([Permission.ORDER_VIEW], <DeliveryOrdersLive />)} />
