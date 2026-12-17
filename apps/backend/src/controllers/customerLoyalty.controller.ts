@@ -12,6 +12,7 @@ import {
 } from '../services/loyaltyEngine';
 import { resolveTierPure } from '../services/loyaltyEngine/rules';
 import { resolveAndEvaluateCoupon } from '../services/couponEngine';
+import { resolveAndEvaluateVoucher } from '../services/rewardEngine';
 import { computeDiscountPipeline } from '../services/discountPipeline';
 import { customerQuoteBodySchema } from '../validations/schemas';
 
@@ -241,8 +242,14 @@ export const quoteCustomerLoyalty = async (
         const grandTotalINR =
             d.grandTotalINR ?? Math.max(0, +(subtotalINR - discountsINR + taxINR).toFixed(2));
         const now = new Date();
+        if (d.couponCode && d.voucherCode) {
+            return res.status(400).json({
+                error: 'Only one coupon or voucher can be applied per order',
+                code: 'OFFER_SLOT_EXCLUSIVE',
+            });
+        }
 
-        const [settings, customer, couponRes] = await Promise.all([
+        const [settings, customer, couponRes, voucherRes] = await Promise.all([
             getOrInitSettings(restaurantId),
             Customer.findOne({ _id: customerId, restaurantId }).select('loyaltyPoints heldPoints').lean(),
             d.couponCode
@@ -251,6 +258,20 @@ export const quoteCustomerLoyalty = async (
                       code: d.couponCode,
                       orderContext: {
                           branchId: d.branchId,
+                          channel: 'ONLINE',
+                          orderType: d.orderType,
+                          subtotalINR,
+                          lines: lines.map((l) => ({ ...l })),
+                      },
+                      customerId,
+                      now,
+                  })
+                : Promise.resolve(null),
+            d.voucherCode
+                ? resolveAndEvaluateVoucher({
+                      restaurantId,
+                      code: d.voucherCode,
+                      orderContext: {
                           channel: 'ONLINE',
                           orderType: d.orderType,
                           subtotalINR,
@@ -278,6 +299,15 @@ export const quoteCustomerLoyalty = async (
                       stacking: couponRes.coupon?.stacking,
                   }
                 : null,
+            voucher: voucherRes?.voucher
+                ? {
+                      voucherId: voucherRes.voucher._id.toString(),
+                      code: voucherRes.resolvedCode,
+                      name: voucherRes.voucher.templateSnapshot?.name,
+                      templateKind: voucherRes.voucher.templateSnapshot?.kind,
+                      evaluation: voucherRes.evaluation,
+                  }
+                : null,
             tierDiscountPercent: 0,
             applyTierDiscount: false,
             requestedRedeemPoints: d.redeemPoints,
@@ -295,7 +325,7 @@ export const quoteCustomerLoyalty = async (
             orderType: d.orderType,
             lines,
             subtotalINR,
-            discountsINR: pipeline.couponDiscountINR + pipeline.manualDiscountINR,
+            discountsINR: pipeline.offerDiscountINR + pipeline.manualDiscountINR,
             taxINR,
             grandTotalINR: Math.max(0, +(grandTotalINR - pipeline.totalDiscountINR).toFixed(2)),
             requestedRedeemPoints: pipeline.redeemedPoints,
@@ -327,6 +357,18 @@ export const quoteCustomerLoyalty = async (
                       discountINR: pipeline.couponDiscountINR,
                       reasonCode: couponRes.evaluation.reasonCode,
                       reasonMessage: couponRes.evaluation.reasonMessage,
+                  }
+                : null,
+            voucher: voucherRes
+                ? {
+                      code: voucherRes.resolvedCode,
+                      name: voucherRes.voucher?.templateSnapshot?.name,
+                      templateKind: voucherRes.voucher?.templateSnapshot?.kind,
+                      eligible: voucherRes.evaluation.eligible,
+                      discountINR: pipeline.voucherDiscountINR,
+                      reasonCode: voucherRes.evaluation.reasonCode,
+                      reasonMessage: voucherRes.evaluation.reasonMessage,
+                      suggestedAddition: voucherRes.evaluation.suggestedAddition,
                   }
                 : null,
             pipeline,

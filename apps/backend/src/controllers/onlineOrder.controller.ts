@@ -33,6 +33,12 @@ import {
     reserveOrCommitCoupon,
     resolveAndEvaluateCoupon,
 } from '../services/couponEngine';
+import {
+    captureReservedVoucher,
+    releaseOrReverseVoucher,
+    reserveOrCommitVoucher,
+    resolveAndEvaluateVoucher,
+} from '../services/rewardEngine';
 import { computeDiscountPipeline } from '../services/discountPipeline';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
@@ -59,7 +65,7 @@ export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) 
 
 export const createOnlineOrder = async (req: Request, res: Response) => {
     try {
-        const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode, redeemPoints, couponCode } = req.body;
+        const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode, redeemPoints, couponCode, voucherCode } = req.body;
 
         if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
             return res.status(400).json({ error: 'Invalid restaurantId' });
@@ -150,16 +156,30 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             typeof couponCode === 'string' && couponCode.trim()
                 ? couponCode.trim().toUpperCase()
                 : '';
+        const requestedVoucherStr =
+            typeof voucherCode === 'string' && voucherCode.trim()
+                ? voucherCode.trim().toUpperCase()
+                : '';
+
+        if (requestedCouponStr && requestedVoucherStr) {
+            return res.status(400).json({
+                error: 'Only one coupon or voucher can be applied per order',
+                code: 'OFFER_SLOT_EXCLUSIVE',
+            });
+        }
 
         let holdCustomerId: string | undefined;
         let loyaltyDiscountINR = 0;
         let heldRedeemPoints = 0;
         let couponDiscountINR = 0;
+        let voucherDiscountINR = 0;
         let resolvedCouponRes: any = null;
+        let resolvedVoucherRes: any = null;
         let reservedCoupon = false;
+        let reservedVoucher = false;
         const preGeneratedOrderId = new mongoose.Types.ObjectId();
 
-        if (paymentMode === 'RAZORPAY' && (requestedRedeemPoints > 0 || requestedCouponStr)) {
+        if (paymentMode === 'RAZORPAY' && (requestedRedeemPoints > 0 || requestedCouponStr || requestedVoucherStr)) {
             const auth = req.headers.authorization?.split(' ')[1];
             const JWT_SECRET = process.env.JWT_SECRET;
             let decoded: any = null;
@@ -167,14 +187,14 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 try {
                     decoded = jwt.verify(auth, JWT_SECRET);
                 } catch {
-                    if (requestedRedeemPoints > 0) {
+                    if (requestedRedeemPoints > 0 || requestedVoucherStr) {
                         return res.status(401).json({ error: 'Invalid customer token' });
                     }
                 }
             }
-            if (requestedRedeemPoints > 0) {
+            if (requestedRedeemPoints > 0 || requestedVoucherStr) {
                 if (!decoded?.customerId || String(decoded.restaurantId) !== String(restaurantId)) {
-                    return res.status(401).json({ error: 'Customer authentication required to redeem points' });
+                    return res.status(401).json({ error: 'Customer authentication required to redeem points or vouchers' });
                 }
             }
             if (decoded?.customerId && String(decoded.restaurantId) === String(restaurantId)) {
@@ -215,6 +235,31 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 }
             }
 
+            if (requestedVoucherStr) {
+                resolvedVoucherRes = await resolveAndEvaluateVoucher({
+                    restaurantId: restaurantId.toString(),
+                    code: requestedVoucherStr,
+                    orderContext: {
+                        channel: 'ONLINE',
+                        orderType: tableId ? 'DINE_IN' : 'DELIVERY',
+                        subtotalINR: totalAmountINR,
+                        lines: evalLines,
+                    },
+                    customerId: holdCustomerId,
+                    customerPhone,
+                    now,
+                });
+                if (!resolvedVoucherRes.evaluation.eligible) {
+                    return res.status(400).json({
+                        error: resolvedVoucherRes.evaluation.reasonMessage,
+                        reasonCode: resolvedVoucherRes.evaluation.reasonCode,
+                        ...(resolvedVoucherRes.evaluation.suggestedAddition
+                            ? { suggestedAddition: resolvedVoucherRes.evaluation.suggestedAddition }
+                            : {}),
+                    });
+                }
+            }
+
             const settings = await getOrInitSettings(restaurantId.toString());
             const customerDoc = holdCustomerId
                 ? await Customer.findOne({ _id: holdCustomerId, restaurantId })
@@ -238,6 +283,15 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                           stacking: resolvedCouponRes.coupon?.stacking,
                       }
                     : null,
+                voucher: resolvedVoucherRes?.voucher
+                    ? {
+                          voucherId: resolvedVoucherRes.voucher._id.toString(),
+                          code: resolvedVoucherRes.resolvedCode,
+                          name: resolvedVoucherRes.voucher.templateSnapshot?.name,
+                          templateKind: resolvedVoucherRes.voucher.templateSnapshot?.kind,
+                          evaluation: resolvedVoucherRes.evaluation,
+                      }
+                    : null,
                 tierDiscountPercent: 0,
                 applyTierDiscount: false,
                 requestedRedeemPoints,
@@ -257,6 +311,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             }
 
             couponDiscountINR = pipeline.couponDiscountINR;
+            voucherDiscountINR = pipeline.voucherDiscountINR;
             loyaltyDiscountINR = pipeline.pointsDiscountINR;
             heldRedeemPoints = pipeline.redeemedPoints;
 
@@ -276,6 +331,19 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 reservedCoupon = true;
             }
 
+            if (resolvedVoucherRes?.voucher && voucherDiscountINR > 0 && holdCustomerId) {
+                await reserveOrCommitVoucher({
+                    restaurantId,
+                    voucherId: resolvedVoucherRes.voucher._id,
+                    customerId: holdCustomerId,
+                    orderId: preGeneratedOrderId,
+                    discountINR: voucherDiscountINR,
+                    mode: 'RESERVE',
+                    now,
+                });
+                reservedVoucher = true;
+            }
+
             if (heldRedeemPoints > 0 && holdCustomerId) {
                 const holdRes = await createOrReplaceHold({
                     restaurantId,
@@ -293,6 +361,12 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                             targetStatus: 'RELEASED',
                         }).catch(() => {});
                     }
+                    if (reservedVoucher) {
+                        await releaseOrReverseVoucher({
+                            restaurantId,
+                            orderId: preGeneratedOrderId,
+                        }).catch(() => {});
+                    }
                     return res.status(400).json({ error: holdRes.error });
                 }
                 scheduleHoldExpiry(
@@ -304,6 +378,13 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             } else if (reservedCoupon) {
                 scheduleHoldExpiry(
                     `coupon-${preGeneratedOrderId.toString()}`,
+                    restaurantId.toString(),
+                    preGeneratedOrderId.toString(),
+                    HOLD_TTL_MS
+                );
+            } else if (reservedVoucher) {
+                scheduleHoldExpiry(
+                    `voucher-${preGeneratedOrderId.toString()}`,
                     restaurantId.toString(),
                     preGeneratedOrderId.toString(),
                     HOLD_TTL_MS
@@ -328,6 +409,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             items: sanitizedItems,
             totalAmountINR,
             ...(paymentMode !== 'RAZORPAY' && requestedCouponStr ? { requestedCouponCode: requestedCouponStr } : {}),
+            ...(paymentMode !== 'RAZORPAY' && requestedVoucherStr ? { requestedVoucherCode: requestedVoucherStr } : {}),
             status: 'OPEN'
         });
 
@@ -347,6 +429,12 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                     orderId: preGeneratedOrderId,
                     reason: 'Order creation failed',
                     targetStatus: 'RELEASED',
+                }).catch(() => {});
+            }
+            if (reservedVoucher) {
+                await releaseOrReverseVoucher({
+                    restaurantId,
+                    orderId: preGeneratedOrderId,
                 }).catch(() => {});
             }
             throw saveErr;
@@ -383,7 +471,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         if (paymentMode === 'RAZORPAY' && razorpay) {
             const payableINR = Math.max(
                 0,
-                +(totalAmountINR - couponDiscountINR - loyaltyDiscountINR).toFixed(2)
+                +(totalAmountINR - couponDiscountINR - voucherDiscountINR - loyaltyDiscountINR).toFixed(2)
             );
             // Create Razorpay order with order_id in notes for webhook correlation
             const options = {
@@ -404,6 +492,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 loyaltyDiscountINR,
                 redeemedPoints: heldRedeemPoints,
                 couponDiscountINR,
+                voucherDiscountINR,
             });
         }
 
@@ -460,12 +549,13 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             await order.save();
             await clearAnalyticsCache(order.restaurantId);
 
-            // Capture any active/expired loyalty hold and reserved coupon idempotently
+            // Capture any active/expired loyalty hold, reserved coupon, and reserved voucher idempotently
             let holdDiscountINR = 0;
             let couponDiscountINR = 0;
+            let voucherDiscountINR = 0;
             try {
                 const settings = await getOrInitSettings(order.restaurantId.toString());
-                const [captureRes, couponCapRes] = await Promise.all([
+                const [captureRes, couponCapRes, voucherCapRes] = await Promise.all([
                     captureHoldForOrder({
                         restaurantId: order.restaurantId,
                         orderId: order._id,
@@ -473,6 +563,10 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                         expiryMonths: settings.expiryMonths,
                     }),
                     captureReservedCoupon({
+                        restaurantId: order.restaurantId,
+                        orderId: order._id,
+                    }),
+                    captureReservedVoucher({
                         restaurantId: order.restaurantId,
                         orderId: order._id,
                     }),
@@ -489,8 +583,11 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                 if (couponCapRes.captured) {
                     couponDiscountINR = couponCapRes.discountINR || 0;
                 }
+                if (voucherCapRes.captured) {
+                    voucherDiscountINR = voucherCapRes.discountINR || 0;
+                }
             } catch (captureErr) {
-                console.error('[Loyalty] Hold/coupon capture failed (non-fatal to webhook):', captureErr);
+                console.error('[Loyalty] Hold/coupon/voucher capture failed (non-fatal to webhook):', captureErr);
             }
 
             // Credit spend, visit & idempotent loyalty points upon Razorpay payment confirmation
@@ -504,7 +601,7 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                         : [];
                     const catMap = new Map(menuDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
 
-                    const totalOnlineDiscounts = +(holdDiscountINR + couponDiscountINR).toFixed(2);
+                    const totalOnlineDiscounts = +(holdDiscountINR + couponDiscountINR + voucherDiscountINR).toFixed(2);
                     const paidTotalINR = Math.max(0, +(Number(order.totalAmountINR) - totalOnlineDiscounts).toFixed(2));
                     await commitLoyalty({
                         restaurantId: order.restaurantId.toString(),
@@ -568,6 +665,10 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                             orderId: order._id,
                             reason: 'Payment failed',
                             targetStatus: 'RELEASED',
+                        }).catch(() => {}),
+                        releaseOrReverseVoucher({
+                            restaurantId: order.restaurantId,
+                            orderId: order._id,
                         }).catch(() => {}),
                     ]);
                 }

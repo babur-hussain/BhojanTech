@@ -284,7 +284,9 @@ export async function sweepExpiredHolds(now: Date = new Date()): Promise<{ expir
     }
 
     const { sweepExpiredCouponReservations } = await import('../couponEngine');
+    const { sweepExpiredVoucherReservations } = await import('../rewardEngine/vouchers');
     await sweepExpiredCouponReservations(now).catch(() => {});
+    await sweepExpiredVoucherReservations(now).catch(() => {});
 
     return { expiredHolds };
 }

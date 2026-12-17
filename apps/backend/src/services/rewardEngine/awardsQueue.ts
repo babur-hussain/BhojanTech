@@ -1,0 +1,157 @@
+import { Queue, Worker } from 'bullmq';
+import { processMilestonesForOrder } from './milestones';
+import { processStampsForOrder } from './stamps';
+import type { CouponEvalLine } from '../couponEngine/rules';
+import type { CustomerMilestoneSnapshot } from './rules';
+
+export interface PostCommitAwardPayload {
+  restaurantId: string;
+  orderId: string;
+  customerId: string;
+  branchId?: string;
+  channel: 'POS' | 'ONLINE' | 'QR';
+  orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+  subtotalINR: number;
+  grandTotalINR: number;
+  lines: CouponEvalLine[];
+  customerBefore: CustomerMilestoneSnapshot;
+  customerAfter: CustomerMilestoneSnapshot;
+  orderCreatedAt?: string;
+  at?: string;
+}
+
+const AWARDS_QUEUE_NAME = 'loyalty-awards';
+let awardsQueue: Queue<PostCommitAwardPayload> | null = null;
+let awardsWorker: Worker<PostCommitAwardPayload> | null = null;
+
+function getRedisConnectionOptions() {
+  const rawUrl = process.env.REDIS_URL || 'redis://localhost:6379';
+  try {
+    const parsed = new URL(rawUrl);
+    return {
+      host: parsed.hostname || 'localhost',
+      port: parsed.port ? Number(parsed.port) : 6379,
+      password: parsed.password || undefined,
+      maxRetriesPerRequest: null as null,
+      enableOfflineQueue: false,
+      lazyConnect: true,
+    };
+  } catch {
+    return {
+      host: 'localhost',
+      port: 6379,
+      maxRetriesPerRequest: null as null,
+      enableOfflineQueue: false,
+      lazyConnect: true,
+    };
+  }
+}
+
+export async function runPostCommitAwards(payload: PostCommitAwardPayload): Promise<{
+  stamps: { programsAwarded: number; totalStampsAdded: number; cardsCompleted: number };
+  milestones: { grantedCount: number };
+}> {
+  const at = payload.at ? new Date(payload.at) : new Date();
+  const orderCreatedAt = payload.orderCreatedAt ? new Date(payload.orderCreatedAt) : at;
+
+  const [stamps, milestones] = await Promise.all([
+    processStampsForOrder({
+      restaurantId: payload.restaurantId,
+      orderId: payload.orderId,
+      customerId: payload.customerId,
+      branchId: payload.branchId,
+      channel: payload.channel,
+      orderType: payload.orderType,
+      subtotalINR: payload.subtotalINR,
+      grandTotalINR: payload.grandTotalINR,
+      lines: payload.lines,
+      at,
+    }),
+    processMilestonesForOrder({
+      restaurantId: payload.restaurantId,
+      orderId: payload.orderId,
+      customerId: payload.customerId,
+      customerBefore: payload.customerBefore,
+      customerAfter: payload.customerAfter,
+      branchId: payload.branchId,
+      orderCreatedAt,
+      at,
+    }),
+  ]);
+
+  return { stamps, milestones };
+}
+
+function getAwardsQueue(): Queue<PostCommitAwardPayload> | null {
+  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+    return null;
+  }
+  if (!awardsQueue) {
+    try {
+      awardsQueue = new Queue<PostCommitAwardPayload>(AWARDS_QUEUE_NAME, {
+        connection: getRedisConnectionOptions(),
+        defaultJobOptions: {
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 5000 },
+          removeOnComplete: 500,
+          removeOnFail: 200,
+        },
+      });
+      awardsQueue.on('error', () => {});
+    } catch {
+      return null;
+    }
+  }
+  return awardsQueue;
+}
+
+export async function enqueueAwardRetryJob(payload: PostCommitAwardPayload): Promise<boolean> {
+  const q = getAwardsQueue();
+  if (!q) return false;
+  try {
+    await q.add('award-order', payload, {
+      jobId: `award:${payload.orderId}`,
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5000 },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Attempts inline stamps + milestone evaluation; on failure enqueues retryable BullMQ job `award:<orderId>`.
+ * Never throws into billing.
+ */
+export async function attemptPostCommitAwardsWithRetry(
+  payload: PostCommitAwardPayload,
+  inlineRunner: (p: PostCommitAwardPayload) => Promise<any> = runPostCommitAwards
+): Promise<{ inlineOk: boolean; queued: boolean }> {
+  try {
+    await inlineRunner(payload);
+    return { inlineOk: true, queued: false };
+  } catch (err) {
+    console.warn('[RewardEngine] Inline post-commit award failed, enqueuing retry:', (err as Error)?.message);
+    const queued = await enqueueAwardRetryJob(payload);
+    return { inlineOk: false, queued };
+  }
+}
+
+export function startAwardsWorker(): void {
+  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') return;
+  if (awardsWorker) return;
+
+  try {
+    awardsWorker = new Worker<PostCommitAwardPayload>(
+      AWARDS_QUEUE_NAME,
+      async (job) => {
+        await runPostCommitAwards(job.data);
+      },
+      { connection: getRedisConnectionOptions() }
+    );
+    awardsWorker.on('error', () => {});
+  } catch {
+    // Non-fatal
+  }
+}

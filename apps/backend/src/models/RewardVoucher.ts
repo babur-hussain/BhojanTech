@@ -17,6 +17,7 @@ export interface IRewardVoucher extends Document {
   expiresAt: Date;
   reservedOrderId?: mongoose.Types.ObjectId | null;
   reservedUntil?: Date | null;
+  reservedDiscountINR?: number | null;
   usedOrderId?: mongoose.Types.ObjectId | null;
   usedAt?: Date | null;
   claimTxId?: mongoose.Types.ObjectId | null;
@@ -53,6 +54,7 @@ const RewardVoucherSchema: Schema = new Schema(
     expiresAt: { type: Date, required: true },
     reservedOrderId: { type: Schema.Types.ObjectId, ref: 'Order', default: null },
     reservedUntil: { type: Date, default: null },
+    reservedDiscountINR: { type: Number, default: null },
     usedOrderId: { type: Schema.Types.ObjectId, ref: 'Order', default: null },
     usedAt: { type: Date, default: null },
     claimTxId: { type: Schema.Types.ObjectId, ref: 'LoyaltyTransaction', default: null },

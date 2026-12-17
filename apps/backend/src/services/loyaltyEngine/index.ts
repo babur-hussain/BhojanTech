@@ -454,6 +454,13 @@ export async function commit(
     const phone = input.customer?.phone;
     let customer = await resolveCustomer(input.restaurantId, input.customer, session);
     const isFirstVisit = input.isFirstVisit ?? !customer;
+    const customerBeforeSnapshot = {
+        totalVisits: customer ? (customer.totalVisits || 0) : 0,
+        totalSpend: customer ? (customer.totalSpend || 0) : 0,
+        tier: customer ? (customer.tier || 'BRONZE') : 'BRONZE',
+        dob: customer?.dob || input.customerDob || null,
+        birthdayMonth: customer?.birthdayMonth || null,
+    };
 
     if (!customer) {
         if (!phone) {
@@ -737,6 +744,42 @@ export async function commit(
         }
     }
 
+    if (!session && (!input.revision || input.revision === 0)) {
+        const { attemptPostCommitAwardsWithRetry } = await import('../rewardEngine/awardsQueue');
+        const orderDocForCreatedAt = mongoose.Types.ObjectId.isValid(input.orderId)
+            ? await Order.findById(input.orderId).select('createdAt').lean()
+            : null;
+        await attemptPostCommitAwardsWithRetry({
+            restaurantId: input.restaurantId,
+            orderId: input.orderId,
+            customerId: customer._id.toString(),
+            branchId: input.branchId,
+            channel: input.channel,
+            orderType: input.orderType,
+            subtotalINR: input.subtotalINR,
+            grandTotalINR: input.grandTotalINR,
+            lines: (input.lines || []).map((l) => ({
+                menuItemId: l.menuItemId,
+                categoryId: l.categoryId,
+                name: l.name,
+                quantity: l.quantity,
+                lineTotalINR: l.lineTotalINR,
+            })),
+            customerBefore: customerBeforeSnapshot,
+            customerAfter: {
+                totalVisits: customer.totalVisits || 0,
+                totalSpend: customer.totalSpend || 0,
+                tier: customer.tier || 'BRONZE',
+                dob: customer.dob || null,
+                birthdayMonth: customer.birthdayMonth || null,
+            },
+            orderCreatedAt: (orderDocForCreatedAt as any)?.createdAt
+                ? new Date((orderDocForCreatedAt as any).createdAt).toISOString()
+                : at.toISOString(),
+            at: at.toISOString(),
+        });
+    }
+
     return {
         engineVersion: ENGINE_VERSION,
         tier: tierConfig?.name || customer.tier,
@@ -805,6 +848,10 @@ export async function reverse(
 
     if (reversedCount > 0) {
         await reverseSpendEntry(restaurantId, orderId, session);
+        const { reverseStampsForOrder } = await import('../rewardEngine/stamps');
+        await reverseStampsForOrder({ restaurantId, orderId, reason }).catch((err) => {
+            console.error('[Stamps] Order reversal failed:', err);
+        });
         const order = await Order.findOne({ _id: orderObjectId, restaurantId })
             .select('totalAmountINR')
             .session(session || null);
@@ -970,6 +1017,33 @@ export async function recomputeForInvoice(
 
     invoice.loyaltySnapshot = snapshot as any;
     await invoice.save(session ? { session } : undefined);
+
+    if (!session) {
+        const { reverseStampsForOrder, processStampsForOrder } = await import('../rewardEngine/stamps');
+        await reverseStampsForOrder({
+            restaurantId,
+            orderId: orderIdStr,
+            reason: `Invoice edit rev ${params.revision}`,
+        }).catch(() => {});
+        await processStampsForOrder({
+            restaurantId,
+            orderId: orderIdStr,
+            customerId: customer._id.toString(),
+            branchId: invoice.branchId?.toString(),
+            channel: 'POS',
+            orderType: invoice.orderType || 'DINE_IN',
+            subtotalINR: params.newSubtotalINR,
+            grandTotalINR: params.newGrandTotalINR,
+            lines: (params.lines || []).map((l) => ({
+                menuItemId: l.menuItemId,
+                categoryId: l.categoryId,
+                name: l.name,
+                quantity: l.quantity,
+                lineTotalINR: l.lineTotalINR,
+            })),
+            at,
+        }).catch(() => {});
+    }
 
     return snapshot;
 }
