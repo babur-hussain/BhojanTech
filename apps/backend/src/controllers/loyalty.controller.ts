@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Response } from 'express';
 import { Permission } from '@restaurant/types';
 import { AuthRequest } from '../middleware/auth.middleware';
+import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { LoyaltySettings } from '../models/LoyaltySettings';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Customer } from '../models/Customer';
@@ -209,6 +210,17 @@ export const redeemCustomerPoints = async (req: AuthRequest, res: Response) => {
     try {
         const { customerId } = req.params;
         const { pointsToRedeem, orderId, billAmountINR } = req.body;
+        const hasDbOrderKey = typeof orderId === 'string' && mongoose.Types.ObjectId.isValid(orderId);
+        // If orderId is present, LoyaltyTransaction enforces unique idempotencyKey redeem:<orderId>; otherwise fail closed in prod when Redis down
+        if (
+            !ensureIdempotencyOr503(res, 'loyalty_redeem', {
+                failClosed: true,
+                dbIdempotencyFallback: hasDbOrderKey,
+                dbIdempotencyNote: 'LoyaltyTransaction unique idempotencyKey redeem:<orderId> when orderId is supplied',
+            })
+        ) {
+            return;
+        }
         const restaurantId = req.user!.restaurantId as string;
 
         const settings = await getOrInitSettings(restaurantId);

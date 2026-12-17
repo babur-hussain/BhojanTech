@@ -13,6 +13,7 @@ import { WalletTopup } from '../models/WalletTopup';
 import { WalletTopupPlan } from '../models/WalletTopupPlan';
 import { WalletTransaction } from '../models/WalletTransaction';
 import { AppError } from '../utils/AppError';
+import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { getISTDateISO, getISTDayRange } from '../utils/istDate';
 import { escapeRegex } from '../utils/security';
 import { CustomerAuthRequest } from './customerLoyalty.controller';
@@ -241,6 +242,16 @@ export const deleteAdminWalletPlan = async (req: AuthRequest, res: Response) => 
 
 export const counterWalletTopup = async (req: AuthRequest, res: Response) => {
   try {
+    // DB-level unique {restaurantId, idempotencyKey} on WalletTopup enforces idempotency when Redis is unavailable
+    if (
+      !ensureIdempotencyOr503(res, 'wallet_topup', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'WalletTopup enforces unique {restaurantId, idempotencyKey} in MongoDB',
+      })
+    ) {
+      return;
+    }
     const parsed = counterWalletTopupBodySchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -1021,6 +1032,16 @@ export const listAdminGiftCards = async (req: AuthRequest, res: Response) => {
 
 export const issueAdminOrPosGiftCard = async (req: AuthRequest, res: Response) => {
   try {
+    // DB-level idempotencyKey check on GiftCard enforces idempotency when Redis is unavailable
+    if (
+      !ensureIdempotencyOr503(res, 'giftcard_issue', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'GiftCard enforces {restaurantId, idempotencyKey} deduplication in MongoDB',
+      })
+    ) {
+      return;
+    }
     const parsed = giftCardIssuePosSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid gift card payload' });
@@ -1226,6 +1247,16 @@ export const getCustomerWalletPlans = async (req: CustomerAuthRequest, res: Resp
 
 export const customerStartWalletTopup = async (req: CustomerAuthRequest, res: Response) => {
   try {
+    // DB-level unique {restaurantId, idempotencyKey} on WalletTopup enforces idempotency when Redis is unavailable
+    if (
+      !ensureIdempotencyOr503(res, 'wallet_topup', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'WalletTopup enforces unique {restaurantId, idempotencyKey} in MongoDB',
+      })
+    ) {
+      return;
+    }
     const parsed = customerWalletTopupBodySchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid top-up payload' });
@@ -1254,6 +1285,16 @@ export const customerStartWalletTopup = async (req: CustomerAuthRequest, res: Re
 
 export const customerPurchaseGiftCard = async (req: CustomerAuthRequest, res: Response) => {
   try {
+    // DB-level idempotencyKey deduplication on GiftCard enforces idempotency when Redis is unavailable
+    if (
+      !ensureIdempotencyOr503(res, 'giftcard_purchase', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'GiftCard enforces {restaurantId, idempotencyKey} deduplication in MongoDB',
+      })
+    ) {
+      return;
+    }
     const parsed = giftCardPurchaseOnlineSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid gift card payload' });
@@ -1295,6 +1336,16 @@ export const customerRevealGiftCard = async (req: CustomerAuthRequest, res: Resp
 
 export const customerRedeemGiftCard = async (req: CustomerAuthRequest, res: Response) => {
   try {
+    // Atomic GiftCard ACTIVE->REDEEMED flip + WalletTransaction unique idempotencyKey protect against double credit
+    if (
+      !ensureIdempotencyOr503(res, 'giftcard_redeem', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'GiftCard atomic status transition + WalletTransaction unique key prevent double credit',
+      })
+    ) {
+      return;
+    }
     const parsed = giftCardRedeemSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid code payload' });

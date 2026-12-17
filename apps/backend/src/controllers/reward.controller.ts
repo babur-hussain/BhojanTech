@@ -25,6 +25,7 @@ import {
   voidVoucher,
 } from '../services/rewardEngine';
 import { AppError } from '../utils/AppError';
+import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { runInTransaction } from '../utils/transaction';
 import {
   loyaltyRewardBodySchema,
@@ -661,6 +662,16 @@ export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
 
 export const posClaimReward = async (req: AuthRequest, res: Response) => {
   try {
+    // RewardVoucher enforces unique sparse idempotencyKey claim:<idempotencyKey> in MongoDB
+    if (
+      !ensureIdempotencyOr503(res, 'reward_claim', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'RewardVoucher unique idempotencyKey claim:<key> prevents duplicate claims',
+      })
+    ) {
+      return;
+    }
     const { rewardId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(rewardId)) {
       return res.status(400).json({ error: 'Invalid reward id' });
@@ -845,6 +856,16 @@ export const listCustomerRewards = async (req: CustomerAuthRequest, res: Respons
 
 export const claimCustomerReward = async (req: CustomerAuthRequest, res: Response) => {
   try {
+    // RewardVoucher enforces unique sparse idempotencyKey claim:<idempotencyKey> in MongoDB
+    if (
+      !ensureIdempotencyOr503(res, 'reward_claim', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'RewardVoucher unique idempotencyKey claim:<key> prevents duplicate claims',
+      })
+    ) {
+      return;
+    }
     const { customerId, restaurantId } = req.customerAuth!;
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {

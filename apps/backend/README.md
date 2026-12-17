@@ -14,7 +14,11 @@ nvm use
 
 - `REDIS_URL`: Redis connection URL (default `redis://localhost:6379`). Used for token blacklist checks, distributed cron locks, rate limit stores, and BullMQ queues.
 - `AUTH_BLACKLIST_FAIL_OPEN`: Set to `true` only if you intentionally want `requireAuth` and token refresh to fail OPEN (proceed without blacklist lookup) when Redis is unreachable in `NODE_ENV=production`. By default, `NODE_ENV=production` fails CLOSED with HTTP `503` + `Retry-After: 30`; `development` and `test` fail open so local runs without Redis work out of the box.
-- `GIFTCARD_HMAC_SECRET`: Required in `NODE_ENV=production` (min 16 chars, recommended 32+ chars random hex). Used as the server HMAC-SHA256 secret for gift card code lookup hashes and transient AES-256-GCM reveal cache. Server startup fails immediately in production if missing.
+- `IDEMPOTENCY_FAIL_OPEN`: Set to `true` only as an emergency override if Redis is down in `NODE_ENV=production`. By default, fail-closed idempotency guards for payment, wallet, gift card, top-up, claim, and redeem routes return HTTP `503` + `Retry-After: 5` when Redis is unavailable unless the route declares an explicit DB-level unique `idempotencyKey` fallback. `development` and `test` bypass cleanly.
+- `GIFTCARD_HMAC_SECRET`: Required in `NODE_ENV=production` (min 16 chars, recommended 32+ chars random hex). Used as the server HMAC-SHA256 secret for gift card code lookup hashes. Server startup fails immediately in production if missing.
+- `GIFTCARD_REVEAL_KEY`: Required in `NODE_ENV=production` (min 16 chars; recommended distinct 32+ chars random hex, never reused from `JWT_SECRET` or `GIFTCARD_HMAC_SECRET`). Used exclusively for AES-256-GCM encryption of temporary post-checkout gift card code reveals in Redis. Server startup fails immediately in production if missing.
+- `REQUIRE_REDIS_TESTS`: Set to `true` (used in CI) to require a reachable `REDIS_URL` and fail if `requiresRedis` tests would otherwise skip.
+- `ANTHROPIC_API_KEY` & `LLM_MODEL`: Optional; only required when an owner explicitly enables AI Insights (`aiInsightsEnabled` + consent acknowledgement). No model name is hardcoded.
 - `JOURNEYS_ENABLED`: Global kill switch for automated customer journeys and campaign sends (`'true'` to enable; defaults to disabled `'false'`).
 - `MESSAGING_QUEUE_RATE_PER_SEC`: BullMQ worker rate limit per second for `journey-send` / `campaign-send` (default `20`).
 - `MESSAGING_QUEUE_CONCURRENCY`: BullMQ worker concurrency for messaging queues (default `5`).

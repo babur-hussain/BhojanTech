@@ -62,7 +62,7 @@ import { buildSignedInvoicePdfUrl, verifyHmacSignature } from '../utils/security
 import { resolveCatalogItems, validateManualDiscount } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import { runInTransaction } from '../utils/transaction';
-import { withIdempotency } from '../utils/idempotency';
+import { ensureIdempotencyOr503, withIdempotency } from '../utils/idempotency';
 import { WalletTopup } from '../models/WalletTopup';
 import { Wallet } from '../models/Wallet';
 import {
@@ -885,6 +885,10 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
 
 export const processPayment = async (req: AuthRequest, res: Response) => {
   try {
+    // Explicit fail-closed idempotency check for payment settlement when Redis is unavailable in production
+    if (!ensureIdempotencyOr503(res, 'billing_pay', { failClosed: true })) {
+      return;
+    }
     const {
       orderId,
       orderType = 'DINE_IN',
@@ -1713,7 +1717,11 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Customer mobile number and name are required' });
     }
 
-    return await withIdempotency(req, res, 'direct_bill', async () => {
+    return await withIdempotency(
+      req,
+      res,
+      'direct_bill',
+      async () => {
       const branchId = getCreateBranchId(req)?.toString();
       const shouldSendToKitchen = sendToKitchen === true || sendToKitchen === 'true';
 
@@ -2301,7 +2309,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       });
 
       return { statusCode: 201, body: { invoice, loyaltyInfo, order } };
-    });
+    }, { failClosed: true });
   } catch (err: any) {
     if (err instanceof AppError || err?.isOperational) {
       return res.status(err.statusCode || 400).json({
