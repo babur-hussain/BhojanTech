@@ -7,6 +7,7 @@ import { Permission } from '@restaurant/types';
 import * as billingCtrl from '../controllers/billing.controller';
 import { getEligiblePosCoupons, validatePosCoupon } from '../controllers/coupon.controller';
 import { posClaimReward, validatePosVoucher } from '../controllers/reward.controller';
+import { requestBillingWalletOtp, verifyBillingWalletOtp } from '../controllers/wallet.controller';
 import { RedisRateLimitStore } from '../utils/redisCluster';
 
 const router: Router = Router();
@@ -30,6 +31,20 @@ const staffVoucherValidateLimiter = rateLimit({
   message: { error: 'Too many voucher validation requests, please slow down' },
 });
 
+const walletOtpRequestLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new RedisRateLimitStore('rl:pos:wallet-otp-req'),
+  keyGenerator: (req) => {
+    const phone = typeof req.body?.customerPhone === 'string' ? req.body.customerPhone.trim() : '';
+    const rid = (req as AuthRequest).user?.restaurantId || '';
+    return phone ? `${rid}:${phone}` : `${rid}:${req.ip || 'anon'}`;
+  },
+  message: { error: 'Too many wallet OTP requests for this phone. Wait 10 minutes.' },
+});
+
 // Webhook is unauthenticated (Razorpay signs with HMAC, production should verify)
 router.post('/razorpay/webhook', billingCtrl.razorpayWebhook);
 
@@ -38,6 +53,8 @@ router.use(requireAuth);
 router.post('/coupon/validate', staffCouponValidateLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), validatePosCoupon);
 router.post('/voucher/validate', staffVoucherValidateLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), validatePosVoucher);
 router.post('/rewards/:rewardId/claim', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), posClaimReward);
+router.post('/wallet/otp/request', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), walletOtpRequestLimiter, requestBillingWalletOtp);
+router.post('/wallet/otp/verify', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), verifyBillingWalletOtp);
 router.get('/coupons/eligible', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), getEligiblePosCoupons);
 router.get('/preview/:orderId', requirePermission(Permission.INVOICE_VIEW), billingCtrl.previewBill);
 router.get('/invoice/:id', requirePermission(Permission.INVOICE_VIEW), billingCtrl.getInvoice);

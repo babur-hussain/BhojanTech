@@ -4,6 +4,8 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { Customer, computePhoneHash } from '../models/Customer';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Order } from '../models/Order';
+import { Wallet } from '../models/Wallet';
+import { computeWalletBalances, getOrInitWalletSettings, paiseToInr } from '../services/walletService';
 import { resolveSegment } from '../services/loyaltyService';
 import { escapeRegex } from '../utils/security';
 
@@ -168,12 +170,14 @@ export const getCustomerDetail = async (req: AuthRequest, res: Response) => {
         const customer = await Customer.findOne({ _id: id, restaurantId }).select('-otp -otpExpiresAt');
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
-        const [transactions, orders] = await Promise.all([
+        const [transactions, orders, walletDoc, walletSettings] = await Promise.all([
             LoyaltyTransaction.find({ customerId: customer._id }).sort({ createdAt: -1 }).limit(50),
             Order.find({ restaurantId, customerPhone: customer.phone, status: { $in: ['PAID', 'BILLED', 'COMPLETED'] } })
                 .sort({ createdAt: -1 })
                 .limit(20)
                 .select('items totalAmountINR createdAt tableNumber waiterName status'),
+            Wallet.findOne({ restaurantId, customerId: customer._id }).lean(),
+            getOrInitWalletSettings(restaurantId as string),
         ]);
 
         const orderStats = await Order.aggregate([
@@ -186,7 +190,25 @@ export const getCustomerDetail = async (req: AuthRequest, res: Response) => {
             customer.totalVisits = Math.max(customer.totalVisits || 0, orderStats[0].visits);
         }
 
-        return res.json({ customer, transactions, orders });
+        const wBal = walletDoc
+            ? computeWalletBalances(walletDoc as any)
+            : { paid: 0, gift: 0, bonus: 0, held: 0, total: 0, available: 0 };
+
+        return res.json({
+            customer,
+            transactions,
+            orders,
+            wallet: {
+                enabled: walletSettings.walletEnabled,
+                status: walletDoc?.status || 'ACTIVE',
+                paidINR: paiseToInr(wBal.paid),
+                giftINR: paiseToInr(wBal.gift),
+                bonusINR: paiseToInr(wBal.bonus),
+                heldINR: paiseToInr(wBal.held),
+                availableINR: paiseToInr(wBal.available),
+                totalINR: paiseToInr(wBal.total),
+            },
+        });
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });
     }
