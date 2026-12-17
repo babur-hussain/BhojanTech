@@ -7,6 +7,10 @@ import { runAutoCloseSweepAllRestaurants } from '../services/autoCloseOrders.ser
 import { expireOldPoints } from '../services/loyaltyService';
 import { backfillMissingLots, processRollingTierDowngrades } from '../services/loyaltyEngine';
 import { sweepExpiredHolds } from '../services/loyaltyEngine/holds';
+import {
+  expireVouchersAndNotifyExpiring,
+  processBirthdayMilestonesCron,
+} from '../services/rewardEngine';
 import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
 
@@ -107,7 +111,7 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Backstop sweep for expired loyalty holds every 5 minutes
+  // Backstop sweep for expired loyalty holds, coupons & voucher reservations every 5 minutes
   cron.schedule(
     '*/5 * * * *',
     async () => {
@@ -119,6 +123,42 @@ export const initCronJobs = () => {
           }
         } catch (err) {
           console.error('[Cron] Error sweeping expired loyalty holds:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Daily at 03:00 AM IST: expire due reward vouchers & notify expiring 3 days prior
+  cron.schedule(
+    '0 3 * * *',
+    async () => {
+      await withRedisLock('reward_voucher_lifecycle', 3600, async () => {
+        try {
+          const { notifiedCount, expiredCount, refundedCount } = await expireVouchersAndNotifyExpiring();
+          if (notifiedCount + expiredCount > 0) {
+            console.log(`[Cron] Vouchers: ${notifiedCount} expiring notified, ${expiredCount} expired (${refundedCount} refunded)`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error in voucher lifecycle job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Daily at 06:00 AM IST: evaluate birthday milestones (DAY/MONTH window in IST)
+  cron.schedule(
+    '0 6 * * *',
+    async () => {
+      await withRedisLock('loyalty_birthday_milestones', 3600, async () => {
+        try {
+          const { grantedCount } = await processBirthdayMilestonesCron();
+          if (grantedCount > 0) {
+            console.log(`[Cron] Granted ${grantedCount} birthday milestone(s)`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error in birthday milestone cron:', err);
         }
       });
     },

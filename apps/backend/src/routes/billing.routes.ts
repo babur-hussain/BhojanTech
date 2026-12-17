@@ -6,6 +6,8 @@ import { createRazorpayOrderSchema, finalizeBillSchema } from '../validations/sc
 import { Permission } from '@restaurant/types';
 import * as billingCtrl from '../controllers/billing.controller';
 import { getEligiblePosCoupons, validatePosCoupon } from '../controllers/coupon.controller';
+import { posClaimReward, validatePosVoucher } from '../controllers/reward.controller';
+import { RedisRateLimitStore } from '../utils/redisCluster';
 
 const router: Router = Router();
 
@@ -18,12 +20,24 @@ const staffCouponValidateLimiter = rateLimit({
   message: { error: 'Too many coupon validation requests, please slow down' },
 });
 
+const staffVoucherValidateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new RedisRateLimitStore('rl:pos:voucher-validate'),
+  keyGenerator: (req) => (req as AuthRequest).user?.userId || req.ip || 'anon',
+  message: { error: 'Too many voucher validation requests, please slow down' },
+});
+
 // Webhook is unauthenticated (Razorpay signs with HMAC, production should verify)
 router.post('/razorpay/webhook', billingCtrl.razorpayWebhook);
 
 router.use(requireAuth);
 
 router.post('/coupon/validate', staffCouponValidateLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), validatePosCoupon);
+router.post('/voucher/validate', staffVoucherValidateLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), validatePosVoucher);
+router.post('/rewards/:rewardId/claim', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), posClaimReward);
 router.get('/coupons/eligible', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), getEligiblePosCoupons);
 router.get('/preview/:orderId', requirePermission(Permission.INVOICE_VIEW), billingCtrl.previewBill);
 router.get('/invoice/:id', requirePermission(Permission.INVOICE_VIEW), billingCtrl.getInvoice);

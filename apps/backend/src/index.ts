@@ -272,6 +272,7 @@ app.use('/api/restaurant', restaurantRoutes);
 app.use('/api/v1/public', publicRoutes);
 import { initCronJobs } from './utils/cronJobs';
 import { startLoyaltyEventWorker } from './services/loyaltyEngine/events';
+import { startAwardsWorker } from './services/rewardEngine/awardsQueue';
 import './services/menuSync.service'; // Start Bull Queue Worker for single item
 import './workers/menuSync.worker'; // Start Bull Queue Worker for full menu sync
 // Routes
@@ -303,6 +304,16 @@ import couponRoutes from './routes/coupon.routes';
 app.use('/api/coupons', couponRoutes);
 import customerCouponRoutes from './routes/customerCoupon.routes';
 app.use('/api/customer/coupons', customerCouponRoutes);
+import rewardRoutes from './routes/reward.routes';
+app.use('/api/rewards', rewardRoutes);
+import stampProgramRoutes from './routes/stampProgram.routes';
+app.use('/api/stamp-programs', stampProgramRoutes);
+import milestoneRoutes from './routes/milestone.routes';
+app.use('/api/milestones', milestoneRoutes);
+import voucherRoutes from './routes/voucher.routes';
+app.use('/api/vouchers', voucherRoutes);
+import customerRewardRoutes from './routes/customerReward.routes';
+app.use('/api/customer', customerRewardRoutes);
 app.use('/api/qz', qzRoutes);
 import customerLedgerRoutes from './routes/customerLedger.routes';
 app.use('/api/customer-ledger', customerLedgerRoutes);
@@ -312,6 +323,7 @@ app.use('/api/whatsapp', whatsappWebhookRoutes);
 // Initialize scheduled tasks
 initCronJobs();
 startLoyaltyEventWorker();
+startAwardsWorker();
 import healthRoutes from './routes/health.routes';
 
 // ... other imports and setup ...

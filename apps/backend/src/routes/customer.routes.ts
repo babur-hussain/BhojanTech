@@ -10,6 +10,7 @@ import {
     getBirthdayList,
     customerAnalytics,
 } from '../controllers/customer.controller';
+import { adminIssueManualVoucher } from '../controllers/reward.controller';
 
 const router: Router = Router();
 router.use(requireAuth);
@@ -21,5 +22,6 @@ router.get('/birthdays/this-month', requirePermission(Permission.CUSTOMER_VIEW),
 router.get('/', requirePermission(Permission.CUSTOMER_VIEW), listCustomers);
 router.get('/:id', requirePermission(Permission.CUSTOMER_VIEW), getCustomerDetail);
 router.put('/:id', requirePermission(Permission.CUSTOMER_VIEW), updateCustomer);
+router.post('/:customerId/vouchers/issue', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), adminIssueManualVoucher);
 
 export default router;

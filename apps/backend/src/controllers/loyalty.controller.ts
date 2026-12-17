@@ -23,6 +23,9 @@ import {
 import { LoyaltyLot } from '../models/LoyaltyLot';
 import { LoyaltyIncident } from '../models/LoyaltyIncident';
 import { Invoice } from '../models/Invoice';
+import { RewardVoucher } from '../models/RewardVoucher';
+import { StampCard } from '../models/StampCard';
+import { MilestoneGrant } from '../models/MilestoneGrant';
 import {
     loyaltyAdjustBodySchema,
     loyaltyIncidentResolveSchema,
@@ -158,7 +161,7 @@ export const getCustomerTransactions = async (req: AuthRequest, res: Response) =
         const customer = await Customer.findOne({ _id: customerId, restaurantId });
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
-        const [transactions, lots] = await Promise.all([
+        const [transactions, lots, vouchers, stampCards, milestoneGrants] = await Promise.all([
             LoyaltyTransaction.find({ customerId, restaurantId })
                 .sort({ createdAt: -1 })
                 .limit(100)
@@ -166,11 +169,30 @@ export const getCustomerTransactions = async (req: AuthRequest, res: Response) =
             LoyaltyLot.find({ customerId, restaurantId, status: 'ACTIVE', pointsRemaining: { $gt: 0 } })
                 .sort({ expiresAt: 1, earnedAt: 1 })
                 .lean(),
+            RewardVoucher.find({ customerId, restaurantId })
+                .sort({ issuedAt: -1 })
+                .limit(50)
+                .lean(),
+            StampCard.find({ customerId, restaurantId })
+                .sort({ updatedAt: -1 })
+                .limit(30)
+                .populate('programId', 'name stampsRequired artwork rewardTemplate')
+                .populate('voucherId', 'code status expiresAt')
+                .lean(),
+            MilestoneGrant.find({ customerId, restaurantId })
+                .sort({ at: -1 })
+                .limit(50)
+                .populate('milestoneId', 'name trigger grant')
+                .populate('voucherId', 'code status')
+                .lean(),
         ]);
 
         return res.json({
             transactions,
             lots,
+            vouchers,
+            stampCards,
+            milestoneGrants,
             currentBalance: customer.loyaltyPoints,
             heldPoints: customer.heldPoints || 0,
             tier: customer.tier,
