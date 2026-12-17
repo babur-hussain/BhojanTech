@@ -10,7 +10,11 @@ import { Router, Request, Response } from 'express';
 import type { Router as RouterType } from 'express';
 import crypto from 'crypto';
 import logger from '../utils/logger';
-import { verifyHmacSignature } from '../utils/security';
+import { verifyHmacSignature, maskPhoneNumber } from '../utils/security';
+import {
+    handleInboundWhatsAppMessage,
+    updateMessageLogFromWebhook,
+} from '../services/messaging';
 
 const router: RouterType = Router();
 
@@ -38,14 +42,47 @@ router.post('/status-webhook', async (req: Request, res: Response) => {
             return res.status(401).json({ error: 'Invalid webhook signature' });
         }
 
-        // 2. Process the status update
-        const { event, messageId, metaMessageId, to, status, correlationId, timestamp } = req.body;
+        // 2. Process inbound replies or delivery status updates
+        const {
+            event,
+            messageId,
+            metaMessageId,
+            to,
+            from,
+            text,
+            buttonPayload,
+            restaurantId,
+            status,
+            correlationId,
+            errorCode,
+            errorMessage,
+            timestamp,
+        } = req.body;
 
-        logger.info(`[WhatsApp Webhook] ${event}: ${status} for ${to} (correlationId: ${correlationId}, meta: ${metaMessageId})`);
+        const maskedTarget = maskPhoneNumber(String(from || to || ''));
+        logger.info(`[WhatsApp Webhook] ${event || 'status'}: ${status || 'inbound'} for ${maskedTarget} (correlationId: ${correlationId}, meta: ${metaMessageId || messageId})`);
 
-        // You can use the correlationId to match back to your order/campaign/etc.
-        // Example: if correlationId starts with 'order-confirm-', extract the orderId
-        // and update the order's notification status in your database.
+        if (event === 'message.inbound' || (!status && from && (text || buttonPayload))) {
+            await handleInboundWhatsAppMessage({
+                from: String(from || ''),
+                text: text ? String(text) : undefined,
+                buttonPayload: buttonPayload ? String(buttonPayload) : undefined,
+                restaurantId: restaurantId ? String(restaurantId) : undefined,
+                messageId: messageId ? String(messageId) : undefined,
+                timestamp,
+            });
+        } else {
+            await updateMessageLogFromWebhook({
+                event,
+                messageId,
+                metaMessageId,
+                correlationId,
+                status,
+                errorCode,
+                errorMessage,
+                timestamp,
+            });
+        }
 
         // Respond immediately — LoomiFlow needs a 200 within 10s
         return res.status(200).json({ received: true });

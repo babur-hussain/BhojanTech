@@ -5,3 +5,4 @@ export * from './sender';
 export * from './attribution';
 export * from './queue';
 export * from './journeys';
+export * from './webhooks';

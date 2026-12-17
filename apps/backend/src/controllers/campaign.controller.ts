@@ -1,200 +1,412 @@
 import { Response } from 'express';
-import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Campaign } from '../models/Campaign';
 import { CampaignRecipient } from '../models/CampaignRecipient';
-import { Customer } from '../models/Customer';
-import { getOrInitSettings } from '../services/loyaltyService';
-import { sendBulkSMS } from '../services/smsService';
-import { sendCampaignWA } from '../services/whatsappService';
-import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
+import { Customer, CustomerSegment, CustomerTier } from '../models/Customer';
+import { MessageLog } from '../models/MessageLog';
+import {
+  checkCustomerCanSend,
+  enqueueCampaignSendJob,
+  getOrInitMessagingSettings,
+  isJourneysKillSwitchEnabled,
+  processCampaignSendJob,
+  resolveSendableTemplate,
+} from '../services/messaging';
 
-// ─── List campaigns ───────────────────────────────────────────────────────────
+function buildAudienceQuery(restaurantId: any, target: {
+  segment?: CustomerSegment | 'ALL';
+  tier?: CustomerTier | 'ALL';
+  tag?: string;
+}) {
+  const query: Record<string, any> = { restaurantId };
+  if (target.segment && target.segment !== 'ALL') query.segment = target.segment;
+  if (target.tier && target.tier !== 'ALL') query.tier = target.tier;
+  if (target.tag) query.tags = target.tag;
+  return query;
+}
 
 export const listCampaigns = async (req: AuthRequest, res: Response) => {
-    try {
-        const restaurantId = req.user!.restaurantId;
-        const campaigns = await Campaign.find({ restaurantId })
-            .sort({ createdAt: -1 })
-            .populate('createdBy', 'name');
-        return res.json({ campaigns });
-    } catch (err) {
-        return res.status(500).json({ error: 'Server error' });
-    }
+  try {
+    const restaurantId = req.user!.restaurantId;
+    const campaigns = await Campaign.find({ restaurantId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ campaigns });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 };
-
-// ─── Create campaign ─────────────────────────────────────────────────────────
 
 export const createCampaign = async (req: AuthRequest, res: Response) => {
-    try {
-        const restaurantId = req.user!.restaurantId;
-        const { name, targetSegment, offerType, offerValue, freeItemName, message, expiresAt } = req.body;
+  try {
+    const restaurantId = req.user!.restaurantId;
+    const {
+      name,
+      offerType,
+      offerValue,
+      freeItemName,
+      expiresAt,
+      channel,
+      templateKey,
+      language,
+      variableMapping,
+      message,
+      targetSegment,
+      holdoutPercent,
+    } = req.body;
 
-        const campaign = await Campaign.create({
-            restaurantId,
-            name,
-            targetSegment,
-            offerType,
-            offerValue,
-            freeItemName,
-            message,
-            expiresAt,
-            status: 'DRAFT',
-            createdBy: req.user!.userId,
-        });
-
-        return res.status(201).json({ campaign });
-    } catch (err) {
-        return res.status(500).json({ error: 'Server error' });
+    if (!name) {
+      return res.status(400).json({ error: 'Campaign name is required' });
     }
-};
 
-// ─── Preview audience size ────────────────────────────────────────────────────
+    const effectiveChannel =
+      channel === 'SMS' || channel === 'WHATSAPP' || channel === 'BOTH'
+        ? channel
+        : 'WHATSAPP';
+
+    if (effectiveChannel === 'SMS' && !message) {
+      return res.status(400).json({ error: 'SMS campaigns require a message body (DLT template text)' });
+    }
+
+    const settings = await getOrInitMessagingSettings(restaurantId as any);
+
+    const campaign = await Campaign.create({
+      restaurantId,
+      name: String(name).trim(),
+      offerType: offerType || 'FLAT_DISCOUNT',
+      offerValue: Number(offerValue || 0),
+      ...(freeItemName ? { freeItemName: String(freeItemName) } : {}),
+      expiresAt: expiresAt ? new Date(expiresAt) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+      channel: effectiveChannel,
+      templateKey: templateKey || (effectiveChannel !== 'SMS' ? 'CAMPAIGN_GENERIC' : undefined),
+      language: language === 'hi' ? 'hi' : settings.defaultLanguage || 'en',
+      variableMapping: variableMapping || {},
+      message: message ? String(message) : '',
+      targetSegment: targetSegment || 'ALL',
+      holdoutPercent:
+        typeof holdoutPercent === 'number'
+          ? Math.min(50, Math.max(0, holdoutPercent))
+          : settings.defaultHoldoutPercent ?? 10,
+      status: 'DRAFT',
+      createdBy: req.user!.userId,
+    });
+
+    res.status(201).json({ campaign });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+};
 
 export const previewCampaignAudience = async (req: AuthRequest, res: Response) => {
-    try {
-        const { id } = req.params;
-        const restaurantId = req.user!.restaurantId;
+  try {
+    const restaurantId = req.user!.restaurantId as any;
+    const { segment, tier, tag, channel, templateKey, language } = req.query;
 
-        const campaign = await Campaign.findOne({ _id: id, restaurantId });
-        if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+    const query = buildAudienceQuery(restaurantId, {
+      segment: segment as CustomerSegment | 'ALL',
+      tier: tier as CustomerTier | 'ALL',
+      tag: tag ? String(tag) : undefined,
+    });
 
-        const filter: any = { restaurantId, smsOptIn: true };
-        if (campaign.targetSegment !== 'ALL') filter.segment = campaign.targetSegment;
+    const customers = await Customer.find(query)
+      .select('_id phone phoneHash smsOptIn whatsappOptIn consentState preferredLanguage')
+      .lean();
 
-        const count = await Customer.countDocuments(filter);
-        return res.json({ audienceSize: count, segment: campaign.targetSegment });
-    } catch (err) {
-        return res.status(500).json({ error: 'Server error' });
+    const settings = await getOrInitMessagingSettings(restaurantId);
+    const ch = channel === 'SMS' ? 'SMS' : 'WHATSAPP';
+
+    let eligible = 0;
+    const ineligibleReasons: Record<string, number> = {};
+
+    for (const c of customers) {
+      if (!c.phone) {
+        ineligibleReasons.NO_PHONE = (ineligibleReasons.NO_PHONE || 0) + 1;
+        continue;
+      }
+      const check = await checkCustomerCanSend({
+        restaurantId,
+        customer: c as any,
+        channel: ch,
+        purpose: 'MARKETING',
+        settings,
+      });
+      if (check.allowed) {
+        eligible++;
+      } else {
+        ineligibleReasons[check.reasonCode] = (ineligibleReasons[check.reasonCode] || 0) + 1;
+      }
     }
-};
 
-// ─── Send campaign ────────────────────────────────────────────────────────────
+    const tplCheck =
+      ch === 'WHATSAPP'
+        ? await resolveSendableTemplate(
+            restaurantId.toString(),
+            String(templateKey || 'CAMPAIGN_GENERIC'),
+            (language === 'hi' ? 'hi' : settings.defaultLanguage || 'en') as 'en' | 'hi'
+          )
+        : null;
+
+    res.json({
+      count: eligible,
+      totalMatching: customers.length,
+      eligible,
+      ineligible: customers.length - eligible,
+      ineligibleReasons,
+      templateApproved: ch === 'SMS' ? true : Boolean(tplCheck),
+      killSwitchEnabled: isJourneysKillSwitchEnabled(),
+      messagingEnabled: Boolean(settings.messagingEnabled && !settings.messagingPaused),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+};
 
 export const sendCampaign = async (req: AuthRequest, res: Response) => {
-    try {
-        const { id } = req.params;
-        const restaurantId = req.user!.restaurantId as string;
-
-        const campaign = await Campaign.findOne({ _id: id, restaurantId });
-        if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
-        if (campaign.status === 'SENT') return res.status(400).json({ error: 'Campaign already sent' });
-
-        const settings = await getOrInitSettings(restaurantId);
-
-        const filter: any = { restaurantId, $or: [{ smsOptIn: true }, { whatsappOptIn: true }] };
-        if (campaign.targetSegment !== 'ALL') filter.segment = campaign.targetSegment;
-
-        const customers = await Customer.find(filter).select('_id phone name loyaltyPoints');
-
-        // Create recipient records
-        const recipients = customers.map((c) => ({
-            campaignId: campaign._id,
-            customerId: c._id,
-            restaurantId,
-            phone: c.phone,
-        }));
-
-        if (recipients.length > 0) {
-            await CampaignRecipient.insertMany(recipients, { ordered: false });
-        }
-
-        // Send SMS if auth key is configured
-        let smsResult = { sent: 0, failed: 0 };
-        if (settings.msg91AuthKey) {
-            const phones = customers.map((c) => c.phone);
-            smsResult = await sendBulkSMS(phones, campaign.message || '', {
-                authKey: settings.msg91AuthKey,
-                senderId: settings.msg91SenderId,
-                language: settings.smsLanguage,
-            });
-
-            // Mark recipients as sent
-            await CampaignRecipient.updateMany(
-                { campaignId: campaign._id },
-                { $set: { smsSent: true, sentAt: new Date() } }
-            );
-        }
-
-        // Send WhatsApp via LoomiFlow (non-blocking, fire-and-forget)
-        const restaurant = await mongoose.model('Restaurant').findById(restaurantId).select('name').lean();
-        const restaurantName = (restaurant as any)?.name || 'Your Restaurant';
-        const waCustomers = customers.filter((c: any) => c.whatsappOptIn !== false);
-        const waPromises = waCustomers.map(c =>
-            sendCampaignWA(c.phone, restaurantName, campaign.message || '', 'limited time')
-                .catch(err => console.error(`[Campaign WA] Failed for ${c.phone}: ${err.message}`))
-        );
-        // Run in batches of 10 to respect rate limits
-        for (let i = 0; i < waPromises.length; i += 10) {
-            await Promise.allSettled(waPromises.slice(i, i + 10));
-        }
-
-        // Apply POINTS_BONUS offers in a transaction to prevent race conditions
-        if (campaign.offerType === 'POINTS_BONUS' && campaign.offerValue > 0) {
-            const session = await mongoose.startSession();
-            try {
-                await session.withTransaction(async () => {
-                    for (const customer of customers) {
-                        const freshCustomer = await Customer.findById(customer._id).session(session);
-                        if (!freshCustomer) continue;
-                        const balanceBefore = freshCustomer.loyaltyPoints;
-                        const balanceAfter = balanceBefore + campaign.offerValue;
-                        await Customer.findByIdAndUpdate(customer._id, { loyaltyPoints: balanceAfter }, { session });
-                        await LoyaltyTransaction.create([{
-                            customerId: customer._id,
-                            restaurantId,
-                            type: 'BONUS',
-                            points: campaign.offerValue,
-                            balanceBefore,
-                            balanceAfter,
-                            description: `Campaign bonus: ${campaign.name}`,
-                        }], { session });
-                    }
-                });
-            } finally {
-                await session.endSession();
-            }
-        }
-
-        // Mark campaign as SENT only after all operations complete successfully
-        campaign.status = 'SENT';
-        campaign.sentAt = new Date();
-        campaign.totalRecipients = customers.length;
-        await campaign.save();
-
-        return res.json({ campaign, smsResult });
-    } catch (err) {
-        console.error(err);
-        return res.status(500).json({ error: 'Server error' });
+  try {
+    const restaurantId = req.user!.restaurantId as any;
+    const campaign = await Campaign.findOne({ _id: req.params.id, restaurantId });
+    if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+    if (campaign.status === 'SENT' || campaign.status === 'COMPLETED') {
+      return res.status(400).json({ error: 'Campaign has already been queued or sent' });
     }
+
+    if (!isJourneysKillSwitchEnabled()) {
+      return res.status(400).json({
+        error: 'Messaging is currently disabled by server kill switch (JOURNEYS_ENABLED=false)',
+        code: 'KILL_SWITCH_OFF',
+      });
+    }
+
+    const settings = await getOrInitMessagingSettings(restaurantId);
+    if (!settings.messagingEnabled || settings.messagingPaused) {
+      return res.status(400).json({
+        error: settings.messagingPaused
+          ? 'Restaurant messaging is currently paused'
+          : 'Enable messaging in Marketing -> Consent & Compliance before sending campaigns',
+        code: settings.messagingPaused ? 'MESSAGING_PAUSED' : 'MESSAGING_DISABLED',
+      });
+    }
+
+    const sendChannel: 'WHATSAPP' | 'SMS' =
+      campaign.channel === 'SMS' ? 'SMS' : 'WHATSAPP';
+
+    if (sendChannel === 'WHATSAPP') {
+      const tplKey = campaign.templateKey || 'CAMPAIGN_GENERIC';
+      const resolvedTpl = await resolveSendableTemplate(
+        restaurantId.toString(),
+        tplKey,
+        (campaign.language || settings.defaultLanguage || 'en') as 'en' | 'hi'
+      );
+      if (!resolvedTpl) {
+        return res.status(400).json({
+          error: `WhatsApp template "${tplKey}" must have an APPROVED language entry before sending`,
+          code: 'TEMPLATE_NOT_APPROVED',
+        });
+      }
+    }
+
+    const query = buildAudienceQuery(restaurantId, {
+      segment: campaign.targetSegment,
+    });
+
+    const customers = await Customer.find(query)
+      .select('_id phone phoneHash smsOptIn whatsappOptIn consentState preferredLanguage')
+      .lean();
+
+    let eligibleCount = 0;
+    const ineligibleReasons: Record<string, number> = {};
+    const recipientsToCreate: any[] = [];
+
+    for (const cust of customers) {
+      if (!cust.phone) {
+        ineligibleReasons.NO_PHONE = (ineligibleReasons.NO_PHONE || 0) + 1;
+        continue;
+      }
+      const check = await checkCustomerCanSend({
+        restaurantId,
+        customer: cust as any,
+        channel: sendChannel,
+        purpose: 'MARKETING',
+        settings,
+      });
+      if (!check.allowed) {
+        ineligibleReasons[check.reasonCode] = (ineligibleReasons[check.reasonCode] || 0) + 1;
+        continue;
+      }
+      eligibleCount++;
+      recipientsToCreate.push({
+        campaignId: campaign._id,
+        customerId: cust._id,
+        restaurantId,
+        phone: cust.phone,
+        channel: sendChannel,
+        status: 'SCHEDULED',
+      });
+    }
+
+    if (recipientsToCreate.length === 0) {
+      return res.status(400).json({
+        error: 'No eligible customers with valid opt-in consent matched this audience',
+        eligibilitySummary: {
+          totalMatching: customers.length,
+          eligible: 0,
+          ineligibleReasons,
+        },
+      });
+    }
+
+    await Campaign.updateOne(
+      { _id: campaign._id },
+      {
+        $set: {
+          status: 'SENT',
+          sentAt: new Date(),
+          totalRecipients: eligibleCount,
+          eligibilitySummary: {
+            totalSegment: customers.length,
+            eligible: eligibleCount,
+            noConsent: ineligibleReasons.NO_CONSENT || 0,
+            suppressed: ineligibleReasons.SUPPRESSED || 0,
+            capped: 0,
+            noTemplate: 0,
+            holdout: 0,
+          },
+        },
+      }
+    );
+
+    const createdRecipients = await CampaignRecipient.insertMany(recipientsToCreate, { ordered: false }).catch(
+      async () => CampaignRecipient.find({ campaignId: campaign._id })
+    );
+
+    let queuedCount = 0;
+    for (const r of createdRecipients) {
+      const jobData = {
+        campaignId: campaign._id.toString(),
+        recipientId: r._id.toString(),
+        channel: sendChannel,
+        purpose: 'MARKETING' as const,
+      };
+      const enqueued = await enqueueCampaignSendJob(jobData);
+      if (enqueued) {
+        queuedCount++;
+      } else {
+        // Fallback when BullMQ/Redis queue is disabled (local/test mode)
+        await processCampaignSendJob(jobData).catch(() => {});
+      }
+    }
+
+    const updated = await Campaign.findById(campaign._id);
+
+    res.json({
+      campaign: updated || campaign,
+      totalTargeted: eligibleCount,
+      queuedCount,
+      eligibilitySummary: {
+        totalMatching: customers.length,
+        eligible: eligibleCount,
+        ineligibleReasons,
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 };
 
-// ─── Campaign stats / ROI ─────────────────────────────────────────────────────
-
 export const getCampaignStats = async (req: AuthRequest, res: Response) => {
-    try {
-        const { id } = req.params;
-        const restaurantId = req.user!.restaurantId;
+  try {
+    const restaurantId = req.user!.restaurantId;
+    const campaign = await Campaign.findOne({ _id: req.params.id, restaurantId });
+    if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
 
-        const campaign = await Campaign.findOne({ _id: id, restaurantId });
-        if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+    const recipients = await CampaignRecipient.find({ campaignId: campaign._id })
+      .populate('customerId', 'name tier segment')
+      .limit(200)
+      .lean();
 
-        const recipients = await CampaignRecipient.find({ campaignId: id })
-            .populate('customerId', 'name phone tier')
-            .populate('orderId', 'totalAmountINR createdAt');
+    const statusAgg = await CampaignRecipient.aggregate([
+      { $match: { campaignId: campaign._id } },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          converted: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$responded', true] },
+                    { $eq: [{ $ifNull: ['$reversedAt', null] }, null] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          revenueINR: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$responded', true] },
+                    { $eq: [{ $ifNull: ['$reversedAt', null] }, null] },
+                  ],
+                },
+                { $ifNull: ['$revenueFromOrder', 0] },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]);
 
-        const responded = recipients.filter((r) => r.responded);
-        const revenue = recipients.reduce((s, r) => s + r.revenueFromOrder, 0);
+    const logAgg = await MessageLog.aggregate([
+      { $match: { campaignId: campaign._id } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
 
-        return res.json({
-            campaign,
-            totalRecipients: recipients.length,
-            totalResponded: responded.length,
-            responseRate: recipients.length > 0 ? +((responded.length / recipients.length) * 100).toFixed(1) : 0,
-            revenueGenerated: revenue,
-            recipients,
-        });
-    } catch (err) {
-        return res.status(500).json({ error: 'Server error' });
+    let sentGroupCount = 0;
+    let sentConverted = 0;
+    let holdoutGroupCount = 0;
+    let holdoutConverted = 0;
+
+    for (const row of statusAgg) {
+      if (row._id === 'SENT' || row._id === 'DELIVERED' || row._id === 'READ') {
+        sentGroupCount += row.count;
+        sentConverted += row.converted;
+      } else if (row._id === 'HOLDOUT') {
+        holdoutGroupCount += row.count;
+        holdoutConverted += row.converted;
+      }
     }
+
+    const totalConversions = sentConverted + holdoutConverted;
+    const sentRate = sentGroupCount > 0 ? sentConverted / sentGroupCount : 0;
+    const holdoutRate = holdoutGroupCount > 0 ? holdoutConverted / holdoutGroupCount : 0;
+    const upliftPercent =
+      totalConversions >= 30 && holdoutGroupCount > 0
+        ? Number(((sentRate - holdoutRate) * 100).toFixed(2))
+        : null;
+
+    res.json({
+      campaign,
+      recipients,
+      deliveryBreakdown: statusAgg,
+      messageLogStatus: logAgg,
+      holdoutComparison: {
+        sentGroupCount,
+        sentConverted,
+        holdoutGroupCount,
+        holdoutConverted,
+        totalConversions,
+        upliftPercent,
+        minConversionsForUplift: 30,
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 };
