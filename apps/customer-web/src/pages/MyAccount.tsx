@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Gift, Crown, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet } from 'lucide-react';
+import { User, Gift, Crown, Award, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { getProfileDetails } from '../services/api';
 
