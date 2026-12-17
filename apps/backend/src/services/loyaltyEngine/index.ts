@@ -40,6 +40,7 @@ import {
     LoyaltyEvaluateOutput,
     LoyaltySnapshot,
 } from './types';
+import { getOrInitWalletSettings } from '../walletService/core';
 
 export const ENGINE_VERSION = '2.0.0';
 const RULES_CACHE_TTL_SECONDS = 60;
@@ -292,12 +293,20 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
         }
     }
 
+    const walletPaidINR = Number(input.walletPaidINR || 0);
+    const earnPointsOnWalletSpend =
+        walletPaidINR > 0
+            ? (await getOrInitWalletSettings(input.restaurantId)).earnPointsOnWalletSpend !== false
+            : true;
+
     const earnBaseINR = computeEarnBaseINR({
         subtotalINR: input.subtotalINR,
         discountsINR: input.discountsINR + tierDiscountINR + redemption.discountINR,
         taxINR: input.taxINR,
         grandTotalINR: input.grandTotalINR,
         redemptionDiscountINR: redemption.discountINR,
+        walletPaidINR,
+        earnPointsOnWalletSpend,
         lines: input.lines || [],
         settings,
     });
@@ -624,12 +633,20 @@ export async function commit(
         }
     }
 
+    const commitWalletPaidINR = Number(input.walletPaidINR || 0);
+    const commitEarnWallet =
+        commitWalletPaidINR > 0
+            ? (await getOrInitWalletSettings(input.restaurantId, session)).earnPointsOnWalletSpend !== false
+            : true;
+
     const earnBaseINR = computeEarnBaseINR({
         subtotalINR: input.subtotalINR,
         discountsINR: input.discountsINR + tierDiscountINR + redemptionDiscountINR,
         taxINR: input.taxINR,
         grandTotalINR: input.grandTotalINR,
         redemptionDiscountINR,
+        walletPaidINR: commitWalletPaidINR,
+        earnPointsOnWalletSpend: commitEarnWallet,
         lines: input.lines || [],
         settings,
     });
@@ -941,12 +958,19 @@ export async function recomputeForInvoice(
     await customer.save(session ? { session } : undefined);
 
     const tierConfig = resolveTierPure(customer.totalSpend, settings.tiers);
+    const editWalletPaidINR = Number(invoice.walletPaidINR || 0);
+    const editEarnWallet =
+        editWalletPaidINR > 0
+            ? (await getOrInitWalletSettings(restaurantId, session)).earnPointsOnWalletSpend !== false
+            : true;
     const earnBaseINR = computeEarnBaseINR({
         subtotalINR: params.newSubtotalINR,
         discountsINR: params.newDiscountsINR,
         taxINR: params.newTaxINR,
         grandTotalINR: params.newGrandTotalINR,
         redemptionDiscountINR: priorRedeemDiscount,
+        walletPaidINR: editWalletPaidINR,
+        earnPointsOnWalletSpend: editEarnWallet,
         lines: params.lines,
         settings,
     });

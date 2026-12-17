@@ -31,6 +31,7 @@ export interface LoyaltyEvaluateInput {
     isFirstVisit?: boolean;
     isBirthdayMonth?: boolean;
     applyTierDiscount?: boolean;
+    walletPaidINR?: number;
 }
 
 export interface LoyaltyRuleBreakdownItem {

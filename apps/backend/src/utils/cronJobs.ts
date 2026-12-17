@@ -11,6 +11,13 @@ import {
   expireVouchersAndNotifyExpiring,
   processBirthdayMilestonesCron,
 } from '../services/rewardEngine';
+import {
+  expireBonusLotsCron,
+  expireGiftCardsCron,
+  reconcileWalletsCron,
+  sweepExpiredPendingTopups,
+  sweepExpiredWalletHolds,
+} from '../services/walletService';
 import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
 
@@ -111,18 +118,24 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Backstop sweep for expired loyalty holds, coupons & voucher reservations every 5 minutes
+  // Backstop sweep for expired loyalty holds, coupons, voucher reservations, wallet holds & pending top-ups every 5 minutes
   cron.schedule(
     '*/5 * * * *',
     async () => {
       await withRedisLock('loyalty_hold_expiry_sweep', 240, async () => {
         try {
-          const { expiredHolds } = await sweepExpiredHolds();
-          if (expiredHolds > 0) {
-            console.log(`[Cron] Swept ${expiredHolds} expired loyalty hold(s)`);
+          const [{ expiredHolds }, walletHolds, pendingTopups] = await Promise.all([
+            sweepExpiredHolds(),
+            sweepExpiredWalletHolds(),
+            sweepExpiredPendingTopups(),
+          ]);
+          if (expiredHolds + walletHolds.expiredCount + pendingTopups.expiredCount > 0) {
+            console.log(
+              `[Cron] Swept ${expiredHolds} loyalty hold(s), ${walletHolds.expiredCount} wallet hold(s), ${pendingTopups.expiredCount} pending top-up(s)`
+            );
           }
         } catch (err) {
-          console.error('[Cron] Error sweeping expired loyalty holds:', err);
+          console.error('[Cron] Error sweeping expired loyalty/wallet holds:', err);
         }
       });
     },
@@ -159,6 +172,64 @@ export const initCronJobs = () => {
           }
         } catch (err) {
           console.error('[Cron] Error in birthday milestone cron:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Daily at 03:15 AM IST: expire wallet bonus lots & notify 3 days prior
+  cron.schedule(
+    '15 3 * * *',
+    async () => {
+      await withRedisLock('wallet_bonus_expiry', 3600, async () => {
+        try {
+          const { expiredLots, expiredPaise, notifiedCount } = await expireBonusLotsCron();
+          if (expiredLots + notifiedCount > 0) {
+            console.log(
+              `[Cron] Wallet bonus lots: ${expiredLots} expired (${expiredPaise}p), ${notifiedCount} expiring notified`
+            );
+          }
+        } catch (err) {
+          console.error('[Cron] Error in wallet bonus expiry job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Daily at 03:30 AM IST: expire due gift cards & notify 3 days prior
+  cron.schedule(
+    '30 3 * * *',
+    async () => {
+      await withRedisLock('giftcard_expiry', 3600, async () => {
+        try {
+          const { expiredCount, notifiedCount } = await expireGiftCardsCron();
+          if (expiredCount + notifiedCount > 0) {
+            console.log(`[Cron] Gift cards: ${expiredCount} expired, ${notifiedCount} expiring notified`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error in gift card expiry job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Nightly at 04:00 AM IST: reconcile wallet balances, bonus lots, top-ups, and gift cards (never auto-fixes)
+  cron.schedule(
+    '0 4 * * *',
+    async () => {
+      await withRedisLock('wallet_nightly_reconciliation', 3600, async () => {
+        try {
+          const { checkedWallets, incidentsCreated } = await reconcileWalletsCron();
+          if (incidentsCreated > 0 || checkedWallets > 0) {
+            console.log(
+              `[Cron] Wallet reconciliation checked ${checkedWallets} wallet(s), created ${incidentsCreated} incident(s)`
+            );
+          }
+        } catch (err) {
+          console.error('[Cron] Error in wallet reconciliation job:', err);
         }
       });
     },

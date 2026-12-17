@@ -45,13 +45,25 @@ export function computeEarnBaseINR(params: {
     taxINR: number;
     grandTotalINR: number;
     redemptionDiscountINR: number;
+    walletPaidINR?: number;
+    earnPointsOnWalletSpend?: boolean;
     lines: LoyaltyEngineLine[];
     settings: Pick<
         ILoyaltySettings,
         'earnOn' | 'earnExcludesTax' | 'earnExcludesRedeemedAmount' | 'excludedCategoryIds'
     >;
 }): number {
-    const { subtotalINR, discountsINR, taxINR, grandTotalINR, redemptionDiscountINR, lines, settings } = params;
+    const {
+        subtotalINR,
+        discountsINR,
+        taxINR,
+        grandTotalINR,
+        redemptionDiscountINR,
+        walletPaidINR = 0,
+        earnPointsOnWalletSpend = true,
+        lines,
+        settings,
+    } = params;
     const earnOn = settings.earnOn || 'GRAND_TOTAL';
 
     let base =
@@ -67,6 +79,11 @@ export function computeEarnBaseINR(params: {
 
     if (settings.earnExcludesRedeemedAmount && redemptionDiscountINR > 0 && earnOn !== 'SUBTOTAL_BEFORE_DISCOUNT') {
         base = Math.max(0, base - redemptionDiscountINR);
+    }
+
+    if (earnPointsOnWalletSpend === false && walletPaidINR > 0 && grandTotalINR > 0) {
+        const nonWalletRatio = Math.max(0, 1 - Math.min(1, walletPaidINR / grandTotalINR));
+        base = base * nonWalletRatio;
     }
 
     const excludedSet = new Set((settings.excludedCategoryIds || []).map((id) => id.toString()));

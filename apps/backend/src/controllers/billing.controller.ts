@@ -62,6 +62,191 @@ import { resolveCatalogItems, validateManualDiscount } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import { runInTransaction } from '../utils/transaction';
 import { withIdempotency } from '../utils/idempotency';
+import { WalletTopup } from '../models/WalletTopup';
+import { Wallet } from '../models/Wallet';
+import {
+  computeWalletBalances,
+  consumePosWalletSpendOtpToken,
+  getOrInitWalletSettings,
+  inrToPaise,
+  paiseToInr,
+  spend as spendFromWallet,
+  spendReversal as reverseWalletSpend,
+} from '../services/walletService';
+
+function isBranchAllowedForWallet(settings: any, branchId?: string): boolean {
+  if (!settings?.walletBranchRestriction) return true;
+  if (!branchId) return false;
+  return (settings.walletBranchIds || []).some((b: any) => b.toString() === branchId.toString());
+}
+
+function isWalletOtpRequired(settings: any, amountPaise: number): boolean {
+  if (amountPaise <= 0) return false;
+  const threshold = settings?.walletSpendOtpThresholdINR;
+  if (threshold === null || threshold === undefined) return false;
+  return amountPaise > inrToPaise(threshold);
+}
+
+async function buildWalletPreviewSummary(params: {
+  restaurantId: string;
+  branchId?: string;
+  customerId?: string;
+  billTotalINR?: number;
+}) {
+  const settings = await getOrInitWalletSettings(params.restaurantId);
+  const branchAllowed = isBranchAllowedForWallet(settings, params.branchId);
+  if (!settings.walletEnabled) {
+    return {
+      enabled: false,
+      status: 'DISABLED',
+      availableINR: 0,
+      paidINR: 0,
+      giftINR: 0,
+      bonusINR: 0,
+      heldINR: 0,
+      maxUsableINR: 0,
+      branchAllowed,
+      otpRequired: false,
+      otpThresholdINR: settings.walletSpendOtpThresholdINR ?? null,
+    };
+  }
+  const wallet = params.customerId
+    ? await Wallet.findOne({ restaurantId: params.restaurantId, customerId: params.customerId }).lean()
+    : null;
+  const bal = wallet
+    ? computeWalletBalances(wallet as any)
+    : { paid: 0, gift: 0, bonus: 0, held: 0, total: 0, available: 0 };
+  const availableINR = paiseToInr(bal.available);
+  const isActive = !wallet || wallet.status === 'ACTIVE';
+  const maxUsableINR =
+    isActive && branchAllowed && typeof params.billTotalINR === 'number' && params.billTotalINR > 0
+      ? Math.min(availableINR, +params.billTotalINR.toFixed(2))
+      : isActive && branchAllowed
+        ? availableINR
+        : 0;
+  return {
+    enabled: true,
+    status: wallet?.status || 'ACTIVE',
+    availableINR,
+    paidINR: paiseToInr(bal.paid),
+    giftINR: paiseToInr(bal.gift),
+    bonusINR: paiseToInr(bal.bonus),
+    heldINR: paiseToInr(bal.held),
+    maxUsableINR,
+    branchAllowed,
+    otpRequired: isWalletOtpRequired(settings, inrToPaise(maxUsableINR)),
+    otpThresholdINR: settings.walletSpendOtpThresholdINR ?? null,
+  };
+}
+
+async function validateAndResolveWalletPayment(params: {
+  restaurantId: string;
+  branchId?: string;
+  paymentMode: string;
+  payments?: Array<{ mode: string; amountINR: number; transactionRef?: string }>;
+  walletAmountINR?: number;
+  walletOtpToken?: string;
+  grandTotalINR: number;
+  customer: any;
+}) {
+  const {
+    restaurantId,
+    branchId,
+    paymentMode,
+    payments,
+    walletAmountINR,
+    walletOtpToken,
+    grandTotalINR,
+    customer,
+  } = params;
+
+  const grandTotalPaise = inrToPaise(grandTotalINR);
+  let requestedWalletPaise = 0;
+  let resolvedPayments = payments ? payments.map((p) => ({ ...p })) : undefined;
+
+  if (paymentMode === 'WALLET') {
+    requestedWalletPaise =
+      typeof walletAmountINR === 'number' && walletAmountINR > 0
+        ? inrToPaise(walletAmountINR)
+        : grandTotalPaise;
+    if (requestedWalletPaise !== grandTotalPaise) {
+      throw new AppError(
+        `Wallet payment must equal full payable ₹${grandTotalINR} or use SPLIT mode`,
+        400,
+        'WALLET_AMOUNT_MISMATCH'
+      );
+    }
+    resolvedPayments = [{ mode: 'WALLET', amountINR: grandTotalINR }];
+  } else if (paymentMode === 'SPLIT') {
+    if (Array.isArray(resolvedPayments) && resolvedPayments.some((p) => p.mode === 'WALLET')) {
+      requestedWalletPaise = resolvedPayments
+        .filter((p) => p.mode === 'WALLET')
+        .reduce((s, p) => s + inrToPaise(Number(p.amountINR || 0)), 0);
+    } else if (typeof walletAmountINR === 'number' && walletAmountINR > 0) {
+      requestedWalletPaise = inrToPaise(walletAmountINR);
+      resolvedPayments = [
+        { mode: 'WALLET', amountINR: paiseToInr(requestedWalletPaise) },
+        ...(resolvedPayments || []),
+      ];
+    }
+  } else if (typeof walletAmountINR === 'number' && walletAmountINR > 0) {
+    // Allow shorthand cash/upi/card + walletAmountINR where caller passes remainder mode
+    requestedWalletPaise = inrToPaise(walletAmountINR);
+    if (requestedWalletPaise > grandTotalPaise) {
+      throw new AppError('Wallet amount cannot exceed bill total', 400, 'WALLET_EXCEEDS_BILL');
+    }
+    const remINR = paiseToInr(grandTotalPaise - requestedWalletPaise);
+    resolvedPayments = [{ mode: 'WALLET', amountINR: paiseToInr(requestedWalletPaise) }];
+    if (remINR > 0) {
+      resolvedPayments.push({ mode: paymentMode, amountINR: remINR });
+    }
+  }
+
+  if (requestedWalletPaise <= 0) {
+    return {
+      requestedWalletPaise: 0,
+      requestedWalletINR: 0,
+      resolvedPayments: resolvedPayments ?? [{ mode: paymentMode, amountINR: grandTotalINR }],
+    };
+  }
+
+  if (requestedWalletPaise > grandTotalPaise) {
+    throw new AppError('Wallet amount cannot exceed bill total', 400, 'WALLET_EXCEEDS_BILL');
+  }
+
+  const walletSettings = await getOrInitWalletSettings(restaurantId);
+  if (!walletSettings.walletEnabled) {
+    throw new AppError('Store wallet is currently disabled', 400, 'WALLET_DISABLED');
+  }
+  if (!isBranchAllowedForWallet(walletSettings, branchId)) {
+    throw new AppError('Wallet redemption is not enabled for this branch', 400, 'WALLET_BRANCH_RESTRICTED');
+  }
+  if (!customer) {
+    throw new AppError('Customer profile required to pay with wallet', 400, 'CUSTOMER_REQUIRED');
+  }
+
+  if (resolvedPayments && resolvedPayments.length > 0) {
+    const sumPaise = resolvedPayments.reduce((s, p) => s + inrToPaise(Number(p.amountINR || 0)), 0);
+    if (sumPaise < grandTotalPaise) {
+      throw new AppError('Split payments total less than bill payable amount', 400, 'UNDERPAYMENT');
+    }
+  }
+
+  if (isWalletOtpRequired(walletSettings, requestedWalletPaise)) {
+    await consumePosWalletSpendOtpToken({
+      token: walletOtpToken,
+      restaurantId,
+      customerId: customer._id.toString(),
+      requiredAmountPaise: requestedWalletPaise,
+    });
+  }
+
+  return {
+    requestedWalletPaise,
+    requestedWalletINR: paiseToInr(requestedWalletPaise),
+    resolvedPayments: resolvedPayments ?? [{ mode: paymentMode, amountINR: grandTotalINR }],
+  };
+}
 
 async function resolveBillingOfferSlot(params: {
   restaurantId: string;
@@ -381,7 +566,7 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       manualDiscountINR: 0,
     });
 
-    const [activeVouchers, stampsPreview] = await Promise.all([
+    const [activeVouchers, stampsPreview, walletSummary] = await Promise.all([
       previewCustDoc
         ? RewardVoucher.find({
             restaurantId: req.user!.restaurantId,
@@ -405,6 +590,12 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
             now: previewNow,
           })
         : Promise.resolve([]),
+      buildWalletPreviewSummary({
+        restaurantId: req.user!.restaurantId as string,
+        branchId: order.branchId?.toString() || req.user!.branchId,
+        customerId: previewCustDoc?._id?.toString(),
+        billTotalINR: Math.max(0, +(subtotal - previewPipeline.totalDiscountINR).toFixed(2)),
+      }),
     ]);
 
     return res.json({
@@ -442,6 +633,7 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       voucherEvaluation: resolvedVoucher?.evaluation || null,
       activeVouchers,
       stampsPreview,
+      wallet: walletSummary,
       pipeline: previewPipeline,
       earnPreview: evalRes.earnPreview,
       maxRedeemablePoints: previewPipeline.maxRedeemablePoints,
@@ -531,7 +723,7 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
     });
 
     const lookupNow = new Date();
-    const [activeVouchers, activeRewards, stampsPreview] = await Promise.all([
+    const [activeVouchers, activeRewards, stampsPreview, walletSummary] = await Promise.all([
       RewardVoucher.find({
         restaurantId,
         customerId: customer._id,
@@ -552,6 +744,12 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
         grandTotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : 0,
         lines: [],
         now: lookupNow,
+      }),
+      buildWalletPreviewSummary({
+        restaurantId,
+        branchId: req.user!.branchId,
+        customerId: customer._id.toString(),
+        billTotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : undefined,
       }),
     ]);
 
@@ -609,6 +807,7 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       vouchers: activeVouchers,
       claimableRewards,
       stampsPreview,
+      wallet: walletSummary,
       lastOrdered: lastOrder?.items.map((i) => i.name).join(', ') || '',
     });
   } catch (err) {
@@ -692,6 +891,8 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       payments,           // PaymentSplit[]
       paymentMode,
       amountPaidINR,
+      walletAmountINR,
+      walletOtpToken,
       customerPhone,
       customerName,
       customerDob,
@@ -941,12 +1142,24 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       branchPrefix = branch?.invoicePrefix;
     }
 
+    const walletAlloc = await validateAndResolveWalletPayment({
+      restaurantId: restaurantId as string,
+      branchId: effectiveBranchId,
+      paymentMode,
+      payments,
+      walletAmountINR: walletAmountINR !== undefined ? Number(walletAmountINR) : undefined,
+      walletOtpToken,
+      grandTotalINR: grandTotal,
+      customer: loyaltyCustomer,
+    });
+
     let redeemedNewBalance: number | undefined;
     const invoice = await runInTransaction(async (session) => {
       const sessionOpt = session ? { session } : {};
       let standaloneDebited = false;
       let standaloneCouponCommitted = false;
       let standaloneVoucherCommitted = false;
+      let standaloneWalletDebited = false;
 
       if (pipeline.couponApplied && resolvedCoupon?.coupon) {
         const couponCommit = await reserveOrCommitCoupon({
@@ -996,6 +1209,22 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
         }
         redeemedNewBalance = redeemRes.newBalance;
         if (!session && !redeemRes.alreadyApplied) standaloneDebited = true;
+      }
+
+      // Debit wallet inside the same transaction (or standalone before invoice write + compensate on failure)
+      if (walletAlloc.requestedWalletPaise > 0 && loyaltyCustomer) {
+        const walletSpendRes = await spendFromWallet({
+          restaurantId: restaurantId as string,
+          customerId: loyaltyCustomer._id.toString(),
+          amountPaise: walletAlloc.requestedWalletPaise,
+          orderId: (order._id as any).toString(),
+          channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+          actorUserId: req.user!.userId?.toString(),
+          reason: `POS bill settlement for order ${order._id.toString()}`,
+          session,
+          now,
+        });
+        if (!session && !walletSpendRes.alreadyApplied) standaloneWalletDebited = true;
       }
 
       try {
@@ -1067,9 +1296,10 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
                   : undefined,
                 roundOff,
                 grandTotalINR: grandTotal,
-                payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
+                payments: walletAlloc.resolvedPayments,
                 paymentMode,
                 amountPaidINR: amountPaidINR ?? grandTotal,
+                walletPaidINR: walletAlloc.requestedWalletINR,
                 changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
                 totalInWords,
                 totalInWordHindi,
@@ -1166,6 +1396,15 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
             orderId: (order._id as any).toString(),
           }).catch((compErr) => console.error('[Voucher] Compensating release failed:', compErr));
         }
+        if (standaloneWalletDebited) {
+          await reverseWalletSpend({
+            restaurantId: restaurantId as string,
+            orderId: (order._id as any).toString(),
+            reason: 'Invoice creation failed (standalone compensation)',
+            actorUserId: req.user!.userId?.toString(),
+            idempotencyKey: `walletcomp:${(order._id as any).toString()}`,
+          }).catch((compErr) => console.error('[Wallet] Compensating reversal failed:', compErr));
+        }
         throw txErr;
       }
     });
@@ -1202,6 +1441,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
           discountsINR: flatDiscount,
           taxINR: totalGST,
           grandTotalINR: grandTotal,
+          walletPaidINR: walletAlloc.requestedWalletINR,
           requestedRedeemPoints: Number(pointsToRedeem || 0),
           at: new Date(),
           applyTierDiscount: shouldApplyTierDiscount,
@@ -1345,10 +1585,30 @@ export const eodSummary = async (req: AuthRequest, res: Response) => {
 
     const query = getBaseQuery(req);
 
-    const invoices = await Invoice.find({
-      ...query,
-      createdAt: { $gte: start, $lte: end },
-    });
+    const [invoices, topups] = await Promise.all([
+      Invoice.find({
+        ...query,
+        createdAt: { $gte: start, $lte: end },
+      }),
+      WalletTopup.find({
+        ...query,
+        status: 'SUCCEEDED',
+        createdAt: { $gte: start, $lte: end },
+      })
+        .select('method amountPaise')
+        .lean(),
+    ]);
+
+    const walletTopupsCashINR = paiseToInr(
+      topups.filter((t: any) => t.method === 'CASH').reduce((s: number, t: any) => s + (t.amountPaise || 0), 0)
+    );
+    const walletTopupsUpiINR = paiseToInr(
+      topups.filter((t: any) => t.method === 'UPI_COUNTER').reduce((s: number, t: any) => s + (t.amountPaise || 0), 0)
+    );
+    const walletTopupsCardINR = paiseToInr(
+      topups.filter((t: any) => t.method === 'CARD_COUNTER').reduce((s: number, t: any) => s + (t.amountPaise || 0), 0)
+    );
+    const walletTopupsTotalINR = +(walletTopupsCashINR + walletTopupsUpiINR + walletTopupsCardINR).toFixed(2);
 
     const summary = {
       date: dateStr,
@@ -1367,6 +1627,11 @@ export const eodSummary = async (req: AuthRequest, res: Response) => {
         .filter(i => ['UPI', 'SPLIT'].includes(i.paymentMode))
         .reduce((s, i) => s + i.payments.filter(p => p.mode === 'UPI').reduce((ss, p) => ss + p.amountINR, 0), 0)
         .toFixed(2),
+      walletCollected: +invoices.reduce((s, i) => s + (i.walletPaidINR || 0), 0).toFixed(2),
+      walletTopupsCashINR,
+      walletTopupsUpiINR,
+      walletTopupsCardINR,
+      walletTopupsTotalINR,
       totalGSTCollected: +invoices.reduce((s, i) => s + i.totalGSTINR, 0).toFixed(2),
       cgstCollected: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(2),
       sgstCollected: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(2),
@@ -1394,6 +1659,8 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       payments,
       paymentMode,
       amountPaidINR,
+      walletAmountINR,
+      walletOtpToken,
       customerPhone,
       customerName,
       customerDob,
@@ -1571,6 +1838,17 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         branchPrefix = branch?.invoicePrefix;
       }
 
+      const directWalletAlloc = await validateAndResolveWalletPayment({
+        restaurantId: restaurantId as string,
+        branchId,
+        paymentMode,
+        payments,
+        walletAmountINR: walletAmountINR !== undefined ? Number(walletAmountINR) : undefined,
+        walletOtpToken,
+        grandTotalINR: grandTotal,
+        customer: loyaltyCustomer,
+      });
+
       // 4. Atomically redeem points + deduct retail stock + create Order & Invoice inside a transaction
       const isOnline = orderType === 'ONLINE';
       const preOrderId = new mongoose.Types.ObjectId();
@@ -1581,6 +1859,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         let standaloneDebited = false;
         let standaloneCouponCommitted = false;
         let standaloneVoucherCommitted = false;
+        let standaloneWalletDebited = false;
 
         if (pipeline.couponApplied && resolvedCoupon?.coupon) {
           const couponCommit = await reserveOrCommitCoupon({
@@ -1631,6 +1910,21 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
           if (!session && !redeemRes.alreadyApplied) standaloneDebited = true;
         }
 
+        if (directWalletAlloc.requestedWalletPaise > 0 && loyaltyCustomer) {
+          const walletSpendRes = await spendFromWallet({
+            restaurantId: restaurantId as string,
+            customerId: loyaltyCustomer._id.toString(),
+            amountPaise: directWalletAlloc.requestedWalletPaise,
+            orderId: preOrderId.toString(),
+            channel: isOnline ? 'ONLINE' : 'POS',
+            actorUserId: req.user!.userId?.toString(),
+            reason: `Direct POS bill settlement for order ${preOrderId.toString()}`,
+            session,
+            now,
+          });
+          if (!session && !walletSpendRes.alreadyApplied) standaloneWalletDebited = true;
+        }
+
         try {
           for (const fi of formattedItems) {
             if (fi.isRetailItem && fi.retailItemId) {
@@ -1671,7 +1965,22 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
           let finalError: any = null;
 
           while (attempts < 5 && !createdInvoice) {
-            try {
+            if (directWalletAlloc.requestedWalletPaise > 0 && loyaltyCustomer) {
+          const walletSpendRes = await spendFromWallet({
+            restaurantId: restaurantId as string,
+            customerId: loyaltyCustomer._id.toString(),
+            amountPaise: directWalletAlloc.requestedWalletPaise,
+            orderId: preOrderId.toString(),
+            channel: isOnline ? 'ONLINE' : 'POS',
+            actorUserId: req.user!.userId?.toString(),
+            reason: `Direct POS bill settlement for order ${preOrderId.toString()}`,
+            session,
+            now,
+          });
+          if (!session && !walletSpendRes.alreadyApplied) standaloneWalletDebited = true;
+        }
+
+        try {
               attempts++;
               const seq = await (InvoiceSequence as any).getNextSequence(
                 new mongoose.Types.ObjectId(restaurantId as string),
@@ -1703,9 +2012,10 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
                     : undefined,
                   roundOff,
                   grandTotalINR: grandTotal,
-                  payments: payments ?? [{ mode: paymentMode, amountINR: grandTotal }],
+                  payments: directWalletAlloc.resolvedPayments,
                   paymentMode,
                   amountPaidINR: amountPaidINR ?? grandTotal,
+                  walletPaidINR: directWalletAlloc.requestedWalletINR,
                   changeINR: Math.max(0, (amountPaidINR ?? grandTotal) - grandTotal),
                   totalInWords,
                   totalInWordHindi,
@@ -1780,6 +2090,15 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
               orderId: preOrderId.toString(),
             }).catch((compErr) => console.error('[Voucher] Compensating release failed:', compErr));
           }
+          if (standaloneWalletDebited) {
+            await reverseWalletSpend({
+              restaurantId: restaurantId as string,
+              orderId: preOrderId.toString(),
+              reason: 'Direct invoice creation failed (standalone compensation)',
+              actorUserId: req.user!.userId?.toString(),
+              idempotencyKey: `walletcomp:${preOrderId.toString()}`,
+            }).catch((compErr) => console.error('[Wallet] Compensating reversal failed:', compErr));
+          }
           throw txErr;
         }
       });
@@ -1821,6 +2140,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
             discountsINR: flatDiscount,
             taxINR: totalGST,
             grandTotalINR: grandTotal,
+            walletPaidINR: directWalletAlloc.requestedWalletINR,
             requestedRedeemPoints: Number(pointsToRedeem || 0),
             at: new Date(),
             applyTierDiscount: shouldApplyTierDiscount,
@@ -2209,6 +2529,27 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     }
 
     const oldGrandTotalINR = invoice.grandTotalINR;
+    const oldWalletPaidINR = invoice.walletPaidINR || 0;
+    const editNow = new Date();
+    const editRevision = (Number(invoice.__v) || 0) + 1;
+    let newWalletPaidINR = oldWalletPaidINR;
+    if (oldWalletPaidINR > 0 && grandTotal < oldWalletPaidINR) {
+      const diffPaise = inrToPaise(oldWalletPaidINR) - inrToPaise(grandTotal);
+      if (diffPaise > 0) {
+        await reverseWalletSpend({
+          restaurantId: restaurantId as string,
+          orderId: order._id,
+          reversePaise: diffPaise,
+          reason: `Edited invoice ${invoice.invoiceNumber} reduced total below wallet-paid amount`,
+          actorUserId: req.user!.userId?.toString(),
+          channel: 'ADMIN',
+          idempotencyKey: `walleteditrev:${invoice._id.toString()}:${editRevision}`,
+          now: editNow,
+        });
+        newWalletPaidINR = grandTotal;
+      }
+    }
+
     const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
 
     order.totalAmountINR = subtotal;
@@ -2231,6 +2572,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     invoice.voucherSnapshot = updatedVoucherSnapshot;
     invoice.roundOff = roundOff;
     invoice.grandTotalINR = grandTotal;
+    invoice.walletPaidINR = newWalletPaidINR;
     invoice.payments = payments ?? [{ mode: paymentMode, amountINR: grandTotal }];
     invoice.paymentMode = paymentMode;
     invoice.amountPaidINR = amountPaidINR ?? grandTotal;

@@ -17,6 +17,10 @@ import { reverseLoyaltyForOrder } from '../services/loyaltyService';
 import { releaseHoldForOrder } from '../services/loyaltyEngine/holds';
 import { releaseOrReverseCoupon } from '../services/couponEngine';
 import { releaseOrReverseVoucher, reverseStampsForOrder } from '../services/rewardEngine';
+import {
+  releaseHold as releaseWalletHold,
+  spendReversal as reverseWalletSpend,
+} from '../services/walletService';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -265,6 +269,19 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
       orderId: order._id.toString(),
       reason: 'Order cancelled',
     }).catch(() => {});
+    await releaseWalletHold({
+      restaurantId: req.user!.restaurantId as string,
+      orderId: order._id,
+      newStatus: 'RELEASED',
+    }).catch(() => {});
+    await reverseWalletSpend({
+      restaurantId: req.user!.restaurantId as string,
+      orderId: order._id,
+      reason: 'Order cancelled',
+      actorUserId: req.user!.userId?.toString(),
+    }).catch((err) => {
+      console.error('[Wallet] Order cancel reversal failed:', err);
+    });
     await clearAnalyticsCache(req.user!.restaurantId);
 
     await KOT.updateMany(

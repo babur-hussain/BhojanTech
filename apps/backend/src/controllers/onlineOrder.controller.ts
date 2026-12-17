@@ -40,6 +40,25 @@ import {
     resolveAndEvaluateVoucher,
 } from '../services/rewardEngine';
 import { computeDiscountPipeline } from '../services/discountPipeline';
+import { AppError } from '../utils/AppError';
+import { runInTransaction } from '../utils/transaction';
+import { Wallet } from '../models/Wallet';
+import {
+    activateGiftCardFromWebhook,
+    captureHold as captureWalletHold,
+    computeWalletBalances,
+    failGiftCardFromWebhook,
+    getOrInitWalletSettings,
+    holdForOrder as holdWalletForOrder,
+    inrToPaise,
+    paiseToInr,
+    releaseHold as releaseWalletHold,
+    spend as spendFromWallet,
+    spendReversal as reverseWalletSpend,
+    topupConfirmFromWebhook,
+    topupFailFromWebhook,
+    WALLET_HOLD_TTL_MS,
+} from '../services/walletService';
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -65,7 +84,7 @@ export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) 
 
 export const createOnlineOrder = async (req: Request, res: Response) => {
     try {
-        const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode, redeemPoints, couponCode, voucherCode } = req.body;
+        const { restaurantId, tableId, items, customerName, customerPhone, pickupTime, paymentMode, redeemPoints, couponCode, voucherCode, walletAmountINR } = req.body;
 
         if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
             return res.status(400).json({ error: 'Invalid restaurantId' });
@@ -160,6 +179,10 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             typeof voucherCode === 'string' && voucherCode.trim()
                 ? voucherCode.trim().toUpperCase()
                 : '';
+        const requestedWalletINR =
+            typeof walletAmountINR === 'number' && Number.isFinite(walletAmountINR) && walletAmountINR > 0
+                ? +walletAmountINR.toFixed(2)
+                : 0;
 
         if (requestedCouponStr && requestedVoucherStr) {
             return res.status(400).json({
@@ -177,9 +200,20 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         let resolvedVoucherRes: any = null;
         let reservedCoupon = false;
         let reservedVoucher = false;
+        let walletHoldPaise = 0;
+        let walletPayFullPaise = 0;
+        let walletReserved = false;
         const preGeneratedOrderId = new mongoose.Types.ObjectId();
 
-        if (paymentMode === 'RAZORPAY' && (requestedRedeemPoints > 0 || requestedCouponStr || requestedVoucherStr)) {
+        const isOnlineImmediatePay = paymentMode === 'RAZORPAY' || paymentMode === 'WALLET';
+        if (
+            isOnlineImmediatePay &&
+            (requestedRedeemPoints > 0 ||
+                requestedCouponStr ||
+                requestedVoucherStr ||
+                requestedWalletINR > 0 ||
+                paymentMode === 'WALLET')
+        ) {
             const auth = req.headers.authorization?.split(' ')[1];
             const JWT_SECRET = process.env.JWT_SECRET;
             let decoded: any = null;
@@ -187,14 +221,14 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 try {
                     decoded = jwt.verify(auth, JWT_SECRET);
                 } catch {
-                    if (requestedRedeemPoints > 0 || requestedVoucherStr) {
+                    if (requestedRedeemPoints > 0 || requestedVoucherStr || requestedWalletINR > 0 || paymentMode === 'WALLET') {
                         return res.status(401).json({ error: 'Invalid customer token' });
                     }
                 }
             }
-            if (requestedRedeemPoints > 0 || requestedVoucherStr) {
+            if (requestedRedeemPoints > 0 || requestedVoucherStr || requestedWalletINR > 0 || paymentMode === 'WALLET') {
                 if (!decoded?.customerId || String(decoded.restaurantId) !== String(restaurantId)) {
-                    return res.status(401).json({ error: 'Customer authentication required to redeem points or vouchers' });
+                    return res.status(401).json({ error: 'Customer authentication required to redeem points, vouchers, or wallet' });
                 }
             }
             if (decoded?.customerId && String(decoded.restaurantId) === String(restaurantId)) {
@@ -315,83 +349,170 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             loyaltyDiscountINR = pipeline.pointsDiscountINR;
             heldRedeemPoints = pipeline.redeemedPoints;
 
-            if (resolvedCouponRes?.coupon && couponDiscountINR > 0) {
-                await reserveOrCommitCoupon({
-                    restaurantId,
-                    coupon: resolvedCouponRes.coupon,
-                    codeId: resolvedCouponRes.codeDoc?._id || null,
-                    code: resolvedCouponRes.resolvedCode,
-                    customerId: resolvedCouponRes.customerId || holdCustomerId || null,
-                    orderId: preGeneratedOrderId,
-                    channel: 'ONLINE',
-                    discountINR: couponDiscountINR,
-                    mode: 'RESERVE',
-                    now,
-                });
-                reservedCoupon = true;
-            }
+            const payableAfterDiscountsINR = Math.max(
+                0,
+                +(totalAmountINR - couponDiscountINR - voucherDiscountINR - loyaltyDiscountINR).toFixed(2)
+            );
+            const payablePaise = inrToPaise(payableAfterDiscountsINR);
 
-            if (resolvedVoucherRes?.voucher && voucherDiscountINR > 0 && holdCustomerId) {
-                await reserveOrCommitVoucher({
-                    restaurantId,
-                    voucherId: resolvedVoucherRes.voucher._id,
-                    customerId: holdCustomerId,
-                    orderId: preGeneratedOrderId,
-                    discountINR: voucherDiscountINR,
-                    mode: 'RESERVE',
-                    now,
-                });
-                reservedVoucher = true;
-            }
-
-            if (heldRedeemPoints > 0 && holdCustomerId) {
-                const holdRes = await createOrReplaceHold({
-                    restaurantId,
-                    customerId: holdCustomerId,
-                    orderId: preGeneratedOrderId,
-                    points: heldRedeemPoints,
-                    discountINR: loyaltyDiscountINR,
-                });
-                if ('error' in holdRes) {
-                    if (reservedCoupon) {
-                        await releaseOrReverseCoupon({
-                            restaurantId,
-                            orderId: preGeneratedOrderId,
-                            reason: 'Hold placement failed',
-                            targetStatus: 'RELEASED',
-                        }).catch(() => {});
-                    }
-                    if (reservedVoucher) {
-                        await releaseOrReverseVoucher({
-                            restaurantId,
-                            orderId: preGeneratedOrderId,
-                        }).catch(() => {});
-                    }
-                    return res.status(400).json({ error: holdRes.error });
+            if (paymentMode === 'WALLET' || requestedWalletINR > 0) {
+                const walletSettings = await getOrInitWalletSettings(restaurantId.toString());
+                if (!walletSettings.walletEnabled) {
+                    return res.status(400).json({ error: 'Store wallet is currently disabled', code: 'WALLET_DISABLED' });
                 }
-                scheduleHoldExpiry(
-                    holdRes.hold._id.toString(),
-                    restaurantId.toString(),
-                    preGeneratedOrderId.toString(),
-                    HOLD_TTL_MS
-                );
-            } else if (reservedCoupon) {
-                scheduleHoldExpiry(
-                    `coupon-${preGeneratedOrderId.toString()}`,
-                    restaurantId.toString(),
-                    preGeneratedOrderId.toString(),
-                    HOLD_TTL_MS
-                );
-            } else if (reservedVoucher) {
-                scheduleHoldExpiry(
-                    `voucher-${preGeneratedOrderId.toString()}`,
-                    restaurantId.toString(),
-                    preGeneratedOrderId.toString(),
-                    HOLD_TTL_MS
-                );
+                if (
+                    walletSettings.walletBranchRestriction &&
+                    (!branchId || !(walletSettings.walletBranchIds || []).some((b: any) => b.toString() === branchId.toString()))
+                ) {
+                    return res.status(400).json({ error: 'Wallet redemption is not enabled for this branch', code: 'WALLET_BRANCH_RESTRICTED' });
+                }
+                const wDoc = await Wallet.findOne({ restaurantId, customerId: holdCustomerId }).lean();
+                const wBal = wDoc ? computeWalletBalances(wDoc as any) : { available: 0 };
+                if (wDoc?.status === 'FROZEN') {
+                    return res.status(400).json({ error: 'Wallet is frozen and cannot be used', code: 'WALLET_FROZEN' });
+                }
+
+                if (paymentMode === 'WALLET') {
+                    walletPayFullPaise = payablePaise;
+                    if (walletPayFullPaise > wBal.available) {
+                        return res.status(400).json({
+                            error: `Insufficient wallet balance. Available ₹${paiseToInr(wBal.available)}, required ₹${payableAfterDiscountsINR}`,
+                            code: 'INSUFFICIENT_WALLET_BALANCE',
+                        });
+                    }
+                } else {
+                    const reqWalletPaise = inrToPaise(requestedWalletINR);
+                    if (reqWalletPaise >= payablePaise) {
+                        return res.status(400).json({
+                            error: 'Wallet covers the full bill; please pay directly with Wallet instead of Razorpay split',
+                            code: 'USE_FULL_WALLET',
+                        });
+                    }
+                    const remPaise = payablePaise - reqWalletPaise;
+                    if (remPaise > 0 && remPaise < 100) {
+                        return res.status(400).json({
+                            error: 'Remaining amount for Razorpay must be at least ₹1.00; adjust wallet amount or pay fully with Wallet',
+                            code: 'RAZORPAY_MIN_AMOUNT',
+                        });
+                    }
+                    if (reqWalletPaise > wBal.available) {
+                        return res.status(400).json({
+                            error: 'Insufficient available wallet balance',
+                            code: 'INSUFFICIENT_WALLET_BALANCE',
+                        });
+                    }
+                    walletHoldPaise = reqWalletPaise;
+                }
             }
-        } else if (requestedRedeemPoints > 0) {
-            return res.status(400).json({ error: 'Points redemption is only available for Razorpay online payments' });
+
+            if (paymentMode === 'RAZORPAY') {
+                if (resolvedCouponRes?.coupon && couponDiscountINR > 0) {
+                    await reserveOrCommitCoupon({
+                        restaurantId,
+                        coupon: resolvedCouponRes.coupon,
+                        codeId: resolvedCouponRes.codeDoc?._id || null,
+                        code: resolvedCouponRes.resolvedCode,
+                        customerId: resolvedCouponRes.customerId || holdCustomerId || null,
+                        orderId: preGeneratedOrderId,
+                        channel: 'ONLINE',
+                        discountINR: couponDiscountINR,
+                        mode: 'RESERVE',
+                        now,
+                    });
+                    reservedCoupon = true;
+                }
+
+                if (resolvedVoucherRes?.voucher && voucherDiscountINR > 0 && holdCustomerId) {
+                    await reserveOrCommitVoucher({
+                        restaurantId,
+                        voucherId: resolvedVoucherRes.voucher._id,
+                        customerId: holdCustomerId,
+                        orderId: preGeneratedOrderId,
+                        discountINR: voucherDiscountINR,
+                        mode: 'RESERVE',
+                        now,
+                    });
+                    reservedVoucher = true;
+                }
+
+                if (walletHoldPaise > 0 && holdCustomerId) {
+                    try {
+                        await holdWalletForOrder({
+                            restaurantId,
+                            customerId: holdCustomerId,
+                            orderId: preGeneratedOrderId,
+                            amountPaise: walletHoldPaise,
+                            now,
+                        });
+                        walletReserved = true;
+                    } catch (wErr: any) {
+                        if (reservedCoupon) {
+                            await releaseOrReverseCoupon({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                                reason: 'Wallet hold placement failed',
+                                targetStatus: 'RELEASED',
+                            }).catch(() => {});
+                        }
+                        if (reservedVoucher) {
+                            await releaseOrReverseVoucher({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                            }).catch(() => {});
+                        }
+                        return res.status(wErr?.statusCode || 400).json({ error: wErr?.message || 'Wallet hold failed' });
+                    }
+                }
+
+                if (heldRedeemPoints > 0 && holdCustomerId) {
+                    const holdRes = await createOrReplaceHold({
+                        restaurantId,
+                        customerId: holdCustomerId,
+                        orderId: preGeneratedOrderId,
+                        points: heldRedeemPoints,
+                        discountINR: loyaltyDiscountINR,
+                    });
+                    if ('error' in holdRes) {
+                        if (reservedCoupon) {
+                            await releaseOrReverseCoupon({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                                reason: 'Hold placement failed',
+                                targetStatus: 'RELEASED',
+                            }).catch(() => {});
+                        }
+                        if (reservedVoucher) {
+                            await releaseOrReverseVoucher({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                            }).catch(() => {});
+                        }
+                        if (walletReserved) {
+                            await releaseWalletHold({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                                newStatus: 'RELEASED',
+                            }).catch(() => {});
+                        }
+                        return res.status(400).json({ error: holdRes.error });
+                    }
+                    scheduleHoldExpiry(
+                        holdRes.hold._id.toString(),
+                        restaurantId.toString(),
+                        preGeneratedOrderId.toString(),
+                        HOLD_TTL_MS
+                    );
+                } else if (walletReserved || reservedCoupon || reservedVoucher) {
+                    scheduleHoldExpiry(
+                        `order-${preGeneratedOrderId.toString()}`,
+                        restaurantId.toString(),
+                        preGeneratedOrderId.toString(),
+                        Math.min(HOLD_TTL_MS, WALLET_HOLD_TTL_MS)
+                    );
+                }
+            }
+        } else if (requestedRedeemPoints > 0 || requestedWalletINR > 0) {
+            return res.status(400).json({ error: 'Points and wallet redemption are only available for online Razorpay/Wallet payments' });
         }
 
         const newOrder = new Order({
@@ -405,19 +526,108 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             customerName,
             customerPhone,
             paymentMode,
-            paymentStatus: paymentMode === 'PAY_AT_COUNTER' ? 'PENDING' : 'AWAITING_PAYMENT',
+            paymentStatus:
+                paymentMode === 'WALLET'
+                    ? 'PAID'
+                    : paymentMode === 'PAY_AT_COUNTER'
+                      ? 'PENDING'
+                      : 'AWAITING_PAYMENT',
             items: sanitizedItems,
             totalAmountINR,
-            ...(paymentMode !== 'RAZORPAY' && requestedCouponStr ? { requestedCouponCode: requestedCouponStr } : {}),
-            ...(paymentMode !== 'RAZORPAY' && requestedVoucherStr ? { requestedVoucherCode: requestedVoucherStr } : {}),
+            walletPaidINR: paymentMode === 'WALLET' ? paiseToInr(walletPayFullPaise) : 0,
+            walletHoldAmountINR: walletHoldPaise > 0 ? paiseToInr(walletHoldPaise) : 0,
+            ...(paymentMode !== 'RAZORPAY' && paymentMode !== 'WALLET' && requestedCouponStr ? { requestedCouponCode: requestedCouponStr } : {}),
+            ...(paymentMode !== 'RAZORPAY' && paymentMode !== 'WALLET' && requestedVoucherStr ? { requestedVoucherCode: requestedVoucherStr } : {}),
             status: 'OPEN'
         });
 
         try {
-            await newOrder.save();
-        } catch (saveErr) {
+            if (paymentMode === 'WALLET') {
+                await runInTransaction(async (session) => {
+                    let standaloneWalletDebited = false;
+                    let standaloneCouponCommitted = false;
+                    let standaloneVoucherCommitted = false;
+
+                    if (resolvedCouponRes?.coupon && couponDiscountINR > 0) {
+                        const cRes = await reserveOrCommitCoupon({
+                            restaurantId,
+                            coupon: resolvedCouponRes.coupon,
+                            codeId: resolvedCouponRes.codeDoc?._id || null,
+                            code: resolvedCouponRes.resolvedCode,
+                            customerId: resolvedCouponRes.customerId || holdCustomerId || null,
+                            orderId: preGeneratedOrderId,
+                            channel: 'ONLINE',
+                            discountINR: couponDiscountINR,
+                            mode: 'COMMIT',
+                            session,
+                        });
+                        if (!session && !cRes.alreadyApplied) standaloneCouponCommitted = true;
+                    }
+                    if (resolvedVoucherRes?.voucher && voucherDiscountINR > 0 && holdCustomerId) {
+                        const vRes = await reserveOrCommitVoucher({
+                            restaurantId,
+                            voucherId: resolvedVoucherRes.voucher._id,
+                            customerId: holdCustomerId,
+                            orderId: preGeneratedOrderId,
+                            discountINR: voucherDiscountINR,
+                            mode: 'COMMIT',
+                            session,
+                        });
+                        if (!session && !vRes.alreadyApplied) standaloneVoucherCommitted = true;
+                    }
+                    if (walletPayFullPaise > 0 && holdCustomerId) {
+                        const wSpend = await spendFromWallet({
+                            restaurantId,
+                            customerId: holdCustomerId,
+                            amountPaise: walletPayFullPaise,
+                            orderId: preGeneratedOrderId,
+                            channel: 'ONLINE',
+                            reason: 'Online full wallet checkout',
+                            session,
+                        });
+                        if (!session && !wSpend.alreadyApplied) standaloneWalletDebited = true;
+                    }
+                    try {
+                        await newOrder.save(session ? { session } : undefined);
+                    } catch (saveTxErr) {
+                        if (standaloneWalletDebited) {
+                            await reverseWalletSpend({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                                reason: 'Online order creation failed (standalone compensation)',
+                                idempotencyKey: `walletcomp:${preGeneratedOrderId.toString()}`,
+                            }).catch(() => {});
+                        }
+                        if (standaloneCouponCommitted) {
+                            await releaseOrReverseCoupon({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                                reason: 'Online order creation failed',
+                                targetStatus: 'RELEASED',
+                            }).catch(() => {});
+                        }
+                        if (standaloneVoucherCommitted) {
+                            await releaseOrReverseVoucher({
+                                restaurantId,
+                                orderId: preGeneratedOrderId,
+                            }).catch(() => {});
+                        }
+                        throw saveTxErr;
+                    }
+                });
+            } else {
+                await newOrder.save();
+            }
+        } catch (saveErr: any) {
             if (heldRedeemPoints > 0) {
                 await releaseHoldForOrder({
+                    restaurantId,
+                    orderId: preGeneratedOrderId,
+                    newStatus: 'RELEASED',
+                }).catch(() => {});
+            }
+            if (walletReserved) {
+                await releaseWalletHold({
                     restaurantId,
                     orderId: preGeneratedOrderId,
                     newStatus: 'RELEASED',
@@ -436,6 +646,9 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                     restaurantId,
                     orderId: preGeneratedOrderId,
                 }).catch(() => {});
+            }
+            if (saveErr instanceof AppError) {
+                return res.status(saveErr.statusCode).json({ error: saveErr.message, code: saveErr.errorCode });
             }
             throw saveErr;
         }
@@ -468,10 +681,61 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             }
         }
 
+        if (paymentMode === 'WALLET') {
+            if (customerPhone && Number(totalAmountINR) > 0) {
+                try {
+                    const totalDiscounts = +(couponDiscountINR + voucherDiscountINR + loyaltyDiscountINR).toFixed(2);
+                    const paidTotalINR = Math.max(0, +(totalAmountINR - totalDiscounts).toFixed(2));
+                    await commitLoyalty({
+                        restaurantId: restaurantId.toString(),
+                        branchId: branchId?.toString(),
+                        customer: { phone: customerPhone },
+                        customerName: customerName || 'Guest',
+                        orderId: newOrder._id.toString(),
+                        channel: 'ONLINE',
+                        orderType: tableId ? 'DINE_IN' : 'DELIVERY',
+                        lines: sanitizedItems
+                            .filter((i: any) => i.menuItemId)
+                            .map((i: any) => ({
+                                menuItemId: i.menuItemId,
+                                categoryId: i.categoryId,
+                                name: i.name,
+                                quantity: i.quantity,
+                                lineTotalINR: +(i.priceAtOrderTime * i.quantity).toFixed(2),
+                            })),
+                        subtotalINR: totalAmountINR,
+                        discountsINR: totalDiscounts,
+                        taxINR: 0,
+                        grandTotalINR: paidTotalINR,
+                        walletPaidINR: paiseToInr(walletPayFullPaise),
+                        requestedRedeemPoints: heldRedeemPoints,
+                        at: new Date(),
+                        skipRedemption: heldRedeemPoints <= 0,
+                    });
+                } catch (loyaltyErr) {
+                    console.error('[Loyalty] Wallet online order loyalty commit failed:', loyaltyErr);
+                }
+            }
+            await createKOTForOnlineOrder(newOrder);
+            if (customerPhone) {
+                await sendOrderConfirmationWA(customerPhone, newOrder._id.toString(), 30).catch(() => {});
+            }
+            return res.status(200).json({
+                orderId: newOrder._id,
+                paymentMode: 'WALLET',
+                walletPaidINR: paiseToInr(walletPayFullPaise),
+                loyaltyDiscountINR,
+                redeemedPoints: heldRedeemPoints,
+                couponDiscountINR,
+                voucherDiscountINR,
+                message: 'Order paid via Store Wallet',
+            });
+        }
+
         if (paymentMode === 'RAZORPAY' && razorpay) {
             const payableINR = Math.max(
                 0,
-                +(totalAmountINR - couponDiscountINR - voucherDiscountINR - loyaltyDiscountINR).toFixed(2)
+                +(totalAmountINR - couponDiscountINR - voucherDiscountINR - loyaltyDiscountINR - paiseToInr(walletHoldPaise)).toFixed(2)
             );
             // Create Razorpay order with order_id in notes for webhook correlation
             const options = {
@@ -479,6 +743,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 currency: 'INR',
                 receipt: newOrder._id.toString(),
                 notes: {
+                    kind: 'FOOD_ORDER',
                     order_id: newOrder._id.toString(),
                     restaurant_id: restaurantId.toString(),
                 },
@@ -489,6 +754,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 orderId: newOrder._id,
                 razorpayOrderId: rpOrder.id,
                 amount: options.amount,
+                walletPaidINR: paiseToInr(walletHoldPaise),
                 loyaltyDiscountINR,
                 redeemedPoints: heldRedeemPoints,
                 couponDiscountINR,
@@ -528,12 +794,45 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
 
         // signature is valid
         const event = req.body.event;
+        const entityNotes = req.body.payload?.payment?.entity?.notes || {};
+
+        // ─── Dispatch Wallet Top-ups & Gift Card Purchases before Food Orders ────
+        if (entityNotes.kind === 'WALLET_TOPUP' && entityNotes.topup_id) {
+            if (event === 'payment.captured') {
+                const entity = req.body.payload.payment.entity;
+                const r = await topupConfirmFromWebhook({
+                    topupId: String(entityNotes.topup_id),
+                    capturedAmountPaise: Number(entity.amount || 0),
+                    razorpayPaymentId: entity.id,
+                });
+                return res.status(200).json({ status: 'ok', kind: 'WALLET_TOPUP', ...r });
+            }
+            if (event === 'payment.failed') {
+                await topupFailFromWebhook(String(entityNotes.topup_id));
+                return res.status(200).json({ status: 'failed_handled', kind: 'WALLET_TOPUP' });
+            }
+            return res.status(200).json({ status: 'ignored', kind: 'WALLET_TOPUP' });
+        }
+
+        if (entityNotes.kind === 'GIFTCARD_PURCHASE' && entityNotes.giftcard_id) {
+            if (event === 'payment.captured') {
+                const entity = req.body.payload.payment.entity;
+                const r = await activateGiftCardFromWebhook({
+                    giftCardId: String(entityNotes.giftcard_id),
+                    capturedAmountPaise: Number(entity.amount || 0),
+                    razorpayPaymentId: entity.id,
+                });
+                return res.status(200).json({ status: 'ok', kind: 'GIFTCARD_PURCHASE', ...r });
+            }
+            if (event === 'payment.failed') {
+                await failGiftCardFromWebhook(String(entityNotes.giftcard_id));
+                return res.status(200).json({ status: 'failed_handled', kind: 'GIFTCARD_PURCHASE' });
+            }
+            return res.status(200).json({ status: 'ignored', kind: 'GIFTCARD_PURCHASE' });
+        }
 
         if (event === 'payment.captured') {
             const paymentEntity = req.body.payload.payment.entity;
-            // In razorpay order response, we stored our orderId in 'notes' or we correlate via razorpay order ID.
-            // Easiest is to lookup via Razorpay order ID if we saved it, but here we can just assume 
-            // the order ID is passed in notes.order_id for this setup.
             const orderId = paymentEntity.notes?.order_id;
 
             if (!orderId) {
@@ -546,16 +845,15 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             }
 
             order.paymentStatus = 'PAID';
-            await order.save();
-            await clearAnalyticsCache(order.restaurantId);
 
-            // Capture any active/expired loyalty hold, reserved coupon, and reserved voucher idempotently
+            // Capture any active/expired loyalty hold, reserved coupon, reserved voucher, and wallet hold idempotently
             let holdDiscountINR = 0;
             let couponDiscountINR = 0;
             let voucherDiscountINR = 0;
+            let walletPaidINR = order.walletPaidINR || 0;
             try {
                 const settings = await getOrInitSettings(order.restaurantId.toString());
-                const [captureRes, couponCapRes, voucherCapRes] = await Promise.all([
+                const [captureRes, couponCapRes, voucherCapRes, walletCapRes] = await Promise.all([
                     captureHoldForOrder({
                         restaurantId: order.restaurantId,
                         orderId: order._id,
@@ -567,6 +865,10 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                         orderId: order._id,
                     }),
                     captureReservedVoucher({
+                        restaurantId: order.restaurantId,
+                        orderId: order._id,
+                    }),
+                    captureWalletHold({
                         restaurantId: order.restaurantId,
                         orderId: order._id,
                     }),
@@ -586,9 +888,16 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                 if (voucherCapRes.captured) {
                     voucherDiscountINR = voucherCapRes.discountINR || 0;
                 }
+                if (walletCapRes.captured && walletCapRes.spentPaise > 0) {
+                    walletPaidINR = paiseToInr(walletCapRes.spentPaise);
+                    order.walletPaidINR = walletPaidINR;
+                }
             } catch (captureErr) {
-                console.error('[Loyalty] Hold/coupon/voucher capture failed (non-fatal to webhook):', captureErr);
+                console.error('[Loyalty] Hold/coupon/voucher/wallet capture failed (non-fatal to webhook):', captureErr);
             }
+
+            await order.save();
+            await clearAnalyticsCache(order.restaurantId);
 
             // Credit spend, visit & idempotent loyalty points upon Razorpay payment confirmation
             if (order.customerPhone && Number(order.totalAmountINR) > 0) {
@@ -624,6 +933,7 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                         discountsINR: totalOnlineDiscounts,
                         taxINR: 0,
                         grandTotalINR: paidTotalINR,
+                        walletPaidINR,
                         at: new Date(),
                         skipRedemption: true,
                     });
@@ -669,6 +979,11 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                         releaseOrReverseVoucher({
                             restaurantId: order.restaurantId,
                             orderId: order._id,
+                        }).catch(() => {}),
+                        releaseWalletHold({
+                            restaurantId: order.restaurantId,
+                            orderId: order._id,
+                            newStatus: 'RELEASED',
                         }).catch(() => {}),
                     ]);
                 }
