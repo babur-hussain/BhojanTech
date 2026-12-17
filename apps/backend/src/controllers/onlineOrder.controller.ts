@@ -214,7 +214,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 requestedWalletINR > 0 ||
                 paymentMode === 'WALLET')
         ) {
-            const auth = req.headers.authorization?.split(' ')[1];
+            const auth = req.headers?.authorization?.split(' ')[1];
             const JWT_SECRET = process.env.JWT_SECRET;
             let decoded: any = null;
             if (auth && JWT_SECRET) {
@@ -957,9 +957,14 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
         if (event === 'payment.failed') {
             const paymentEntity = req.body.payload?.payment?.entity;
             const orderId = paymentEntity?.notes?.order_id;
-            if (orderId && mongoose.Types.ObjectId.isValid(orderId)) {
-                const order = await Order.findById(orderId);
-                if (order) {
+            const rzpOrderId = paymentEntity?.order_id;
+            const order =
+                orderId && mongoose.Types.ObjectId.isValid(orderId)
+                    ? await Order.findById(orderId)
+                    : rzpOrderId
+                      ? await Order.findOne({ razorpayOrderId: rzpOrderId })
+                      : null;
+            if (order) {
                     if (order.paymentStatus !== 'PAID') {
                         order.paymentStatus = 'FAILED';
                         await order.save();
@@ -986,7 +991,6 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                             newStatus: 'RELEASED',
                         }).catch(() => {}),
                     ]);
-                }
             }
             return res.status(200).json({ status: 'failed_handled' });
         }

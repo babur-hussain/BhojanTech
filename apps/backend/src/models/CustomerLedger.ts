@@ -25,7 +25,7 @@ export interface ICustomerLedger extends Document {
   referenceType?: 'Invoice' | 'Order' | 'Booking';
   referenceId?: mongoose.Types.ObjectId;
   invoiceNumber?: string;
-  paymentMode?: 'CASH' | 'CARD' | 'UPI' | 'SPLIT' | 'ADVANCE';
+  paymentMode?: 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'WALLET' | 'SPLIT' | 'ADVANCE';
   notes?: string;
   createdBy?: mongoose.Types.ObjectId;
   createdByName?: string;
@@ -52,7 +52,7 @@ const CustomerLedgerSchema: Schema = new Schema(
     referenceType: { type: String, enum: ['Invoice', 'Order', 'Booking'] },
     referenceId: { type: Schema.Types.ObjectId },
     invoiceNumber: { type: String },
-    paymentMode: { type: String, enum: ['CASH', 'CARD', 'UPI', 'SPLIT', 'ADVANCE'] },
+    paymentMode: { type: String, enum: ['CASH', 'CARD', 'UPI', 'RAZORPAY', 'WALLET', 'SPLIT', 'ADVANCE'] },
     notes: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
     createdByName: { type: String },

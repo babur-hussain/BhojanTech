@@ -1528,8 +1528,11 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json({ invoice });
   } catch (error: any) {
-    if (error instanceof AppError) {
-      return res.status(error.statusCode).json({ error: error.message });
+    if (error instanceof AppError || error?.isOperational) {
+      return res.status(error.statusCode || 400).json({
+        error: error.message,
+        ...(error.errorCode ? { errorCode: error.errorCode } : {}),
+      });
     }
     console.error('Payment Error:', error);
     // Handle duplicate invoice number (race condition / retry)
@@ -2248,9 +2251,12 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
 
       return { statusCode: 201, body: { invoice, loyaltyInfo, order } };
     });
-  } catch (err) {
-    if (err instanceof AppError) {
-      return res.status(err.statusCode).json({ error: err.message });
+  } catch (err: any) {
+    if (err instanceof AppError || err?.isOperational) {
+      return res.status(err.statusCode || 400).json({
+        error: err.message,
+        ...(err.errorCode ? { errorCode: err.errorCode } : {}),
+      });
     }
     console.error('Error creating direct bill:', err);
     return res.status(500).json({ error: 'Server error' });
@@ -2621,6 +2627,12 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
 
     return res.json({ message: 'Invoice updated successfully', invoice });
   } catch (error: any) {
+    if (error instanceof AppError || error?.isOperational) {
+      return res.status(error.statusCode || 400).json({
+        error: error.message,
+        ...(error.errorCode ? { errorCode: error.errorCode } : {}),
+      });
+    }
     console.error('updateInvoice error:', error);
     return res.status(500).json({ error: 'Server error while updating invoice' });
   }

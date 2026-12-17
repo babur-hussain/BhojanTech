@@ -25,7 +25,7 @@ export async function withIdempotency(
   const rawKey = req.body?.idempotencyKey ?? req.headers['x-idempotency-key'];
   const key = typeof rawKey === 'string' && KEY_REGEX.test(rawKey.trim()) ? rawKey.trim() : null;
 
-  if (!key) {
+  if (!key || redis.status !== 'ready') {
     const result = await handler();
     return res.status(result.statusCode).json(result.body);
   }
