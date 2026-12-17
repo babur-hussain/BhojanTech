@@ -644,8 +644,12 @@ export default function LoyaltyPage() {
                       <div key={inc._id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="text-sm">
                           <div className="font-semibold text-gray-900">
-                            {inc.kind === 'COUPON_OVERRUN' ? 'Coupon Overrun' : 'Points Shortfall'} —{' '}
-                            {inc.customerId?.name || 'Customer'} ({inc.customerId?.phone || inc.orderId?.slice(-6)})
+                            {inc.kind === 'COUPON_OVERRUN'
+                              ? 'Coupon Overrun'
+                              : inc.kind?.startsWith('WALLET_')
+                                ? inc.kind.replace('WALLET_', 'Wallet ').replace(/_/g, ' ')
+                                : 'Points Shortfall'}{' '}
+                            — {inc.customerId?.name || 'Customer'} ({inc.customerId?.phone || inc.orderId?.slice(-6) || 'Wallet'})
                           </div>
                           <div className="text-xs text-gray-500 mt-0.5">
                             {inc.shortfallPoints > 0 ? `${inc.shortfallPoints} pts · ` : ''}₹{inc.shortfallINR} •{' '}

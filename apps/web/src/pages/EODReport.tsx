@@ -89,6 +89,9 @@ export default function EODReport() {
                 ['Cash Collected', eod.cashCollected],
                 ['Card Collected', eod.cardCollected],
                 ['UPI Collected', eod.upiCollected],
+                ['Wallet Spend Collected', eod.walletCollected ?? 0],
+                ['Wallet top-ups (cash)', eod.walletTopupsCashINR ?? 0],
+                ['Wallet top-ups (UPI/Card)', (eod.walletTopupsUpiINR ?? 0) + (eod.walletTopupsCardINR ?? 0)],
                 ['Total GST', eod.totalGSTCollected?.toFixed(2) || 0],
                 ['CGST', eod.cgstCollected?.toFixed(2) || 0],
                 ['SGST', eod.sgstCollected?.toFixed(2) || 0],
@@ -183,6 +186,22 @@ export default function EODReport() {
               <span className="flex items-center gap-1 text-gray-500"><Tag size={14} /> Discounts given</span>
               <span className="font-semibold text-orange-600">₹{eod.totalDiscounts.toFixed(2)}</span>
             </div>
+            {(Boolean(eod.walletTopupsCashINR) || Boolean(eod.walletTopupsTotalINR) || Boolean(eod.walletCollected)) && (
+              <div className="pt-2 border-t space-y-1.5 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-emerald-700 font-semibold">Wallet top-ups (cash)</span>
+                  <span className="font-bold text-emerald-700">₹{(eod.walletTopupsCashINR ?? 0).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>Wallet top-ups (UPI / Card)</span>
+                  <span>₹{((eod.walletTopupsUpiINR ?? 0) + (eod.walletTopupsCardINR ?? 0)).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>Wallet balance spent on orders</span>
+                  <span>₹{(eod.walletCollected ?? 0).toFixed(2)}</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

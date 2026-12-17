@@ -26,6 +26,7 @@ import {
   Award,
   Gift,
   Ticket,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -204,6 +205,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE],
         keywords: 'coupons promo codes bogo discounts offers',
+      },
+      {
+        name: 'Wallet & Gift Cards',
+        to: '/wallet',
+        icon: Wallet,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE],
+        keywords: 'wallet prepaid stored value gift cards topup bonus',
       },
     ],
   },

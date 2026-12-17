@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { MenuCategory, MenuItem, PaymentSplit } from '@restaurant/types';
+import { MenuCategory, MenuItem, PaymentMode, PaymentSplit, Permission } from '@restaurant/types';
 import {
   Search,
   Plus,
@@ -25,6 +25,9 @@ import { CouponPanel } from '../components/coupons/CouponPanel';
 import { useRewardBilling } from '../components/rewards/useRewardBilling';
 import { VoucherPanel } from '../components/rewards/VoucherPanel';
 import { StampProgress } from '../components/rewards/StampProgress';
+import { useWalletBilling } from '../components/wallet/useWalletBilling';
+import { WalletPanel } from '../components/wallet/WalletPanel';
+import { WalletTopupDialog } from '../components/wallet/WalletTopupDialog';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -214,6 +217,15 @@ export default function DirectPOS() {
 
   const [paying, setPaying] = useState(false);
   const inFlightRef = useRef(false);
+  const [showWalletTopup, setShowWalletTopup] = useState(false);
+  const canWalletTopup = Boolean(
+    user?.role === 'OWNER' ||
+      user?.role === 'SUPER_OWNER' ||
+      user?.role === 'BRANCH_MANAGER' ||
+      user?.role === 'MANAGER' ||
+      user?.permissions?.includes(Permission.WALLET_TOPUP) ||
+      user?.permissions?.includes(Permission.WALLET_MANAGE)
+  );
   const {
     customer,
     setCustomer,
@@ -268,6 +280,30 @@ export default function DirectPOS() {
     clearAppliedVoucher,
     resetRewards,
   } = useRewardBilling();
+
+  const {
+    walletSummary,
+    useWallet,
+    walletAmountINR,
+    effectiveWalletAmount,
+    setWalletAmountINR,
+    toggleUseWallet,
+    syncFromWalletPayload,
+    resetWalletBilling,
+    needsOtp,
+    otpRequested,
+    otpInput,
+    setOtpInput,
+    walletOtpToken,
+    otpCountdownSec,
+    otpLoading,
+    requestSpendOtp,
+    verifySpendOtp,
+    walletError,
+    setWalletError,
+    topupPlans,
+    loadTopupPlans,
+  } = useWalletBilling();
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [, setSuggLoading] = useState(false);
   const [showSugg, setShowSugg] = useState(false);
@@ -524,9 +560,15 @@ export default function DirectPOS() {
   const payableTotal = Math.max(0, Math.round(afterDiscount - pointsDiscount));
   const roundOff = +(payableTotal - (afterDiscount - pointsDiscount)).toFixed(2);
   const totalItems = cart.reduce((s, c) => s + c.quantity, 0);
+  const walletAppliedINR = !editInvoiceId && useWallet ? Math.min(effectiveWalletAmount, payableTotal) : 0;
+  const remainingAfterWallet = Math.max(0, +(payableTotal - walletAppliedINR).toFixed(2));
+
+  useEffect(() => {
+    syncFromWalletPayload((lastLookupData as any)?.wallet ?? null, payableTotal);
+  }, [lastLookupData, payableTotal, syncFromWalletPayload]);
 
   const splitsTotal = splits.reduce((s, sp) => s + (Number(sp.amountINR) || 0), 0);
-  const splitInvalid = paymentMode === 'SPLIT' && splitsTotal !== payableTotal;
+  const splitInvalid = paymentMode === 'SPLIT' && splitsTotal !== remainingAfterWallet;
 
   const filteredMenu = useMemo(
     () =>
@@ -557,7 +599,11 @@ export default function DirectPOS() {
   const handleProceed = useCallback(async () => {
     if (cart.length === 0 || paying || inFlightRef.current) return;
     if (splitInvalid) {
-      toast.warning(`Split total ₹${splitsTotal} must match payable total ₹${payableTotal}`);
+      toast.warning(`Split total ₹${splitsTotal} must match remaining total ₹${remainingAfterWallet}`);
+      return;
+    }
+    if (walletAppliedINR > 0 && needsOtp && !walletOtpToken) {
+      toast.error('Please verify customer wallet OTP before creating invoice');
       return;
     }
 
@@ -570,8 +616,25 @@ export default function DirectPOS() {
         manualDiscountFlat > 0 && parsedDiscountVal > 0
           ? { type: discountType, value: parsedDiscountVal }
           : undefined;
+      const effectiveMode: PaymentMode =
+        walletAppliedINR >= payableTotal && payableTotal > 0
+          ? 'WALLET'
+          : walletAppliedINR > 0
+            ? 'SPLIT'
+            : paymentMode;
       const paymentsPayload =
-        paymentMode === 'SPLIT' ? splits : [{ mode: paymentMode, amountINR: payableTotal }];
+        effectiveMode === 'WALLET'
+          ? [{ mode: 'WALLET' as PaymentMode, amountINR: payableTotal }]
+          : walletAppliedINR > 0
+            ? [
+                { mode: 'WALLET' as PaymentMode, amountINR: walletAppliedINR },
+                ...(paymentMode === 'SPLIT'
+                  ? splits.filter((s) => s.mode !== 'WALLET')
+                  : [{ mode: paymentMode, amountINR: remainingAfterWallet }]),
+              ]
+            : paymentMode === 'SPLIT'
+              ? splits
+              : [{ mode: paymentMode, amountINR: payableTotal }];
 
       if (editInvoiceId) {
         await api.put(`/billing/invoice/${editInvoiceId}`, {
@@ -630,9 +693,11 @@ export default function DirectPOS() {
         const payRes = await api.post('/billing/direct', {
           orderType: 'TAKEAWAY',
           items: directItems,
-          paymentMode,
+          paymentMode: effectiveMode,
           payments: paymentsPayload,
           amountPaidINR: payableTotal,
+          ...(walletAppliedINR > 0 ? { walletAmountINR: walletAppliedINR } : {}),
+          ...(walletAppliedINR > 0 && walletOtpToken ? { walletOtpToken } : {}),
           discount: discountPayload,
           customerPhone: customerPhone || '9999999999',
           customerName: customerName.trim() || 'Walk-in Customer',
@@ -660,6 +725,7 @@ export default function DirectPOS() {
         resetLoyalty();
         resetCoupon();
         resetRewards();
+        resetWalletBilling();
       }
     } catch (e: any) {
       console.error('POS error:', e?.response?.data || e);
@@ -699,6 +765,11 @@ export default function DirectPOS() {
     tabs,
     activeTab?.id,
     activeTab?.idempotencyKey,
+    walletAppliedINR,
+    remainingAfterWallet,
+    needsOtp,
+    walletOtpToken,
+    resetWalletBilling,
     navigate,
     setSearchParams,
   ]);
@@ -1693,7 +1764,62 @@ export default function DirectPOS() {
                 <span>Payable Total</span>
                 <span>₹{payableTotal}</span>
               </div>
+              {walletAppliedINR > 0 && (
+                <>
+                  <div className="flex justify-between text-emerald-700 font-semibold tabular-nums">
+                    <span>Store Wallet</span>
+                    <span>−₹{walletAppliedINR.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-900 font-bold tabular-nums">
+                    <span>Balance Due</span>
+                    <span>₹{remainingAfterWallet}</span>
+                  </div>
+                </>
+              )}
             </div>
+
+            {!editInvoiceId && (
+              <WalletPanel
+                walletSummary={walletSummary}
+                customerPhone={customerPhone}
+                billTotalINR={payableTotal}
+                useWallet={useWallet}
+                walletAmountINR={walletAmountINR}
+                effectiveWalletAmount={walletAppliedINR}
+                needsOtp={needsOtp}
+                otpRequested={otpRequested}
+                otpInput={otpInput}
+                walletOtpToken={walletOtpToken}
+                otpCountdownSec={otpCountdownSec}
+                otpLoading={otpLoading}
+                walletError={walletError}
+                canTopup={canWalletTopup}
+                onToggleUseWallet={(en) => toggleUseWallet(en, payableTotal)}
+                onWalletAmountChange={setWalletAmountINR}
+                onOtpInputChange={(val) => {
+                  setWalletError('');
+                  setOtpInput(val);
+                }}
+                onRequestOtp={() => requestSpendOtp(customerPhone, walletAppliedINR)}
+                onVerifyOtp={() => verifySpendOtp(customerPhone, walletAppliedINR, otpInput)}
+                onOpenTopup={() => {
+                  loadTopupPlans();
+                  setShowWalletTopup(true);
+                }}
+              />
+            )}
+
+            <WalletTopupDialog
+              open={showWalletTopup}
+              customerPhone={customerPhone}
+              customerName={customerName}
+              plans={topupPlans}
+              onClose={() => setShowWalletTopup(false)}
+              onSuccess={async () => {
+                toast.success('Wallet topped up!');
+                if (customerPhone) await lookupCustomer(customerPhone, subtotal);
+              }}
+            />
 
             {/* Send to Kitchen Toggle (persisted forever per user & device) */}
             {!editInvoiceId && (
@@ -1832,7 +1958,7 @@ export default function DirectPOS() {
                       updateActiveTab({
                         splits: [
                           ...splits,
-                          { mode: 'UPI', amountINR: Math.max(0, payableTotal - splitsTotal) },
+                          { mode: 'UPI', amountINR: Math.max(0, remainingAfterWallet - splitsTotal) },
                         ],
                       })
                     }
@@ -1842,10 +1968,10 @@ export default function DirectPOS() {
                   </button>
                   <span
                     className={`font-bold ${
-                      splitsTotal === payableTotal ? 'text-emerald-600' : 'text-red-600'
+                      splitsTotal === remainingAfterWallet ? 'text-emerald-600' : 'text-red-600'
                     }`}
                   >
-                    ₹{splitsTotal} / ₹{payableTotal}
+                    ₹{splitsTotal} / ₹{remainingAfterWallet}
                   </span>
                 </div>
               </div>

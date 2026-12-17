@@ -325,6 +325,24 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
 
               {activeTab === 'loyalty' && (
                 <div className="space-y-4">
+                  {/* Store Wallet Summary */}
+                  {data.wallet?.enabled && (
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold uppercase text-emerald-800">
+                          Store Wallet ({data.wallet.status})
+                        </div>
+                        <div className="text-lg font-black text-emerald-900">
+                          ₹{Number(data.wallet.availableINR || 0).toLocaleString('en-IN')} available
+                        </div>
+                        <div className="text-[11px] text-emerald-800 mt-0.5">
+                          Paid ₹{data.wallet.paidINR} · Gift ₹{data.wallet.giftINR} · Bonus ₹{data.wallet.bonusINR}
+                          {data.wallet.heldINR > 0 ? ` · Held ₹${data.wallet.heldINR}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Balance, Tier Validity & Manual Adjustment */}
                   <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                     <div>

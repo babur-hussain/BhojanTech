@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
-  GSTSlabBreakup, InvoiceLineItem, PaymentMode, PaymentSplit,
+  GSTSlabBreakup, InvoiceLineItem, PaymentMode, PaymentSplit, Permission,
 } from '@restaurant/types';
 import {
   ArrowLeft, Printer, MessageSquare, CheckCircle,
@@ -15,6 +15,10 @@ import { CouponPanel } from '../components/coupons/CouponPanel';
 import { useRewardBilling } from '../components/rewards/useRewardBilling';
 import { VoucherPanel } from '../components/rewards/VoucherPanel';
 import { StampProgress } from '../components/rewards/StampProgress';
+import { useWalletBilling } from '../components/wallet/useWalletBilling';
+import { WalletPanel } from '../components/wallet/WalletPanel';
+import { WalletTopupDialog } from '../components/wallet/WalletTopupDialog';
+import { useAuth } from '../context/AuthContext';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
@@ -66,6 +70,17 @@ export default function BillingScreen() {
   const [sendWhatsApp, setSendWhatsApp] = useState(true);
   const [invoiceData, setInvoiceData] = useState<any>(null);
   const [restaurant, setRestaurant] = useState<any>(null);
+
+  const { user } = useAuth();
+  const canWalletTopup = Boolean(
+    user?.role === 'OWNER' ||
+      user?.role === 'SUPER_OWNER' ||
+      user?.role === 'BRANCH_MANAGER' ||
+      user?.role === 'MANAGER' ||
+      user?.permissions?.includes(Permission.WALLET_TOPUP) ||
+      user?.permissions?.includes(Permission.WALLET_MANAGE)
+  );
+  const [showWalletTopup, setShowWalletTopup] = useState(false);
 
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -126,6 +141,30 @@ export default function BillingScreen() {
     claimRewardAtPos,
     clearAppliedVoucher,
   } = useRewardBilling();
+
+  const {
+    walletSummary,
+    useWallet,
+    walletAmountINR,
+    effectiveWalletAmount,
+    setWalletAmountINR,
+    toggleUseWallet,
+    syncFromWalletPayload,
+    resetWalletBilling,
+    needsOtp,
+    otpRequested,
+    otpInput,
+    setOtpInput,
+    walletOtpToken,
+    otpCountdownSec,
+    otpLoading,
+    requestSpendOtp,
+    verifySpendOtp,
+    walletError,
+    setWalletError,
+    topupPlans,
+    loadTopupPlans,
+  } = useWalletBilling();
 
   // Live search suggestions
   const [suggestions, setSuggestions] = useState<any[]>([]);
@@ -466,6 +505,13 @@ export default function BillingScreen() {
   const afterDiscount = preview ? +(preview.grandTotalINR + additionalSubtotal - discountFlat).toFixed(2) : 0;
   const finalTotal = Math.max(0, Math.round(afterDiscount));
   const roundOff = +(finalTotal - afterDiscount).toFixed(2);
+  const walletAppliedINR = useWallet ? Math.min(effectiveWalletAmount, finalTotal) : 0;
+  const remainingAfterWallet = Math.max(0, +(finalTotal - walletAppliedINR).toFixed(2));
+
+  useEffect(() => {
+    const srcWallet = lastLookupData?.wallet ?? (preview as any)?.wallet ?? null;
+    syncFromWalletPayload(srcWallet, finalTotal);
+  }, [lastLookupData?.wallet, (preview as any)?.wallet, finalTotal, syncFromWalletPayload]);
 
   if (loading) {
     return <PageLoader message="Loading bill…" />;
@@ -561,12 +607,42 @@ export default function BillingScreen() {
   // Pay — live API call
   const handlePay = async () => {
     try {
+      if (walletAppliedINR > 0 && needsOtp && !walletOtpToken) {
+        toast.error('Please verify customer wallet OTP before completing payment');
+        return;
+      }
+      if (paymentMode === 'SPLIT' && splitsTotal !== remainingAfterWallet) {
+        toast.warning(`Split total ₹${splitsTotal} must match remaining total ₹${remainingAfterWallet}`);
+        return;
+      }
       setPaying(true);
+      const effectiveMode: PaymentMode =
+        walletAppliedINR >= finalTotal && finalTotal > 0
+          ? 'WALLET'
+          : walletAppliedINR > 0
+            ? 'SPLIT'
+            : paymentMode;
+      const effectivePayments: PaymentSplit[] =
+        effectiveMode === 'WALLET'
+          ? [{ mode: 'WALLET', amountINR: finalTotal }]
+          : walletAppliedINR > 0
+            ? [
+                { mode: 'WALLET', amountINR: walletAppliedINR },
+                ...(paymentMode === 'SPLIT'
+                  ? splits.filter((s) => s.mode !== 'WALLET')
+                  : [{ mode: paymentMode, amountINR: remainingAfterWallet }]),
+              ]
+            : paymentMode === 'SPLIT'
+              ? splits
+              : [{ mode: paymentMode, amountINR: finalTotal }];
+
       const body: any = {
         orderId,
-        paymentMode,
+        paymentMode: effectiveMode,
         amountPaidINR: finalTotal,
-        payments: paymentMode === 'SPLIT' ? splits : [{ mode: paymentMode, amountINR: finalTotal }],
+        payments: effectivePayments,
+        ...(walletAppliedINR > 0 ? { walletAmountINR: walletAppliedINR } : {}),
+        ...(walletAppliedINR > 0 && walletOtpToken ? { walletOtpToken } : {}),
         retailItems: additionalCart.filter(c => c.isRetail).map(c => ({ _id: c.retailItemId, quantity: c.quantity })),
         additionalMenuItems: additionalCart.filter(c => c.isMenu).map(c => ({
           menuItemId: c.menuItemId,
@@ -797,6 +873,7 @@ export default function BillingScreen() {
                   setCustomerPhone('');
                   setCustomerName('');
                   setRedeemPoints('');
+                  resetWalletBilling();
                 }}
               />
             </div>
@@ -1103,12 +1180,60 @@ export default function BillingScreen() {
               {discountFlat > 0 && <div className="flex justify-between text-green-600"><span>Discount</span><span>−₹{discountFlat.toFixed(2)}</span></div>}
               <div className="flex justify-between text-gray-400 text-xs"><span>Round-off</span><span>{roundOff >= 0 ? '+' : ''}₹{roundOff.toFixed(2)}</span></div>
               <div className="flex justify-between font-bold text-xl text-maroon border-t pt-3 mt-2"><span>Total</span><span>₹{finalTotal}</span></div>
+              {walletAppliedINR > 0 && (
+                <>
+                  <div className="flex justify-between text-emerald-700 font-semibold"><span>Store Wallet</span><span>−₹{walletAppliedINR.toFixed(2)}</span></div>
+                  <div className="flex justify-between font-bold text-gray-900"><span>Balance Due</span><span>₹{remainingAfterWallet}</span></div>
+                </>
+              )}
               <p className="text-xs text-gray-400 italic">
                 ({discountFlat > 0 ? `After ₹${discountFlat} discount · ` : ''}
                 CGST ₹{combinedGstBreakup.reduce((s, g) => s + g.cgst, 0).toFixed(2)} + SGST ₹{combinedGstBreakup.reduce((s, g) => s + g.sgst, 0).toFixed(2)})
               </p>
             </div>
           </div>
+
+          <WalletPanel
+            walletSummary={walletSummary}
+            customerPhone={customerPhone}
+            billTotalINR={finalTotal}
+            useWallet={useWallet}
+            walletAmountINR={walletAmountINR}
+            effectiveWalletAmount={walletAppliedINR}
+            needsOtp={needsOtp}
+            otpRequested={otpRequested}
+            otpInput={otpInput}
+            walletOtpToken={walletOtpToken}
+            otpCountdownSec={otpCountdownSec}
+            otpLoading={otpLoading}
+            walletError={walletError}
+            canTopup={canWalletTopup}
+            disabled={preview?.order?.status === 'BILLED'}
+            onToggleUseWallet={(en) => toggleUseWallet(en, finalTotal)}
+            onWalletAmountChange={setWalletAmountINR}
+            onOtpInputChange={(val) => {
+              setWalletError('');
+              setOtpInput(val);
+            }}
+            onRequestOtp={() => requestSpendOtp(customerPhone, walletAppliedINR)}
+            onVerifyOtp={() => verifySpendOtp(customerPhone, walletAppliedINR, otpInput)}
+            onOpenTopup={() => {
+              loadTopupPlans();
+              setShowWalletTopup(true);
+            }}
+          />
+
+          <WalletTopupDialog
+            open={showWalletTopup}
+            customerPhone={customerPhone}
+            customerName={customerName}
+            plans={topupPlans}
+            onClose={() => setShowWalletTopup(false)}
+            onSuccess={async () => {
+              toast.success('Wallet topped up!');
+              if (customerPhone) await handleCustomerSearch(customerPhone);
+            }}
+          />
 
           {/* Payment Mode Selector */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
@@ -1228,8 +1353,8 @@ export default function BillingScreen() {
                 </div>
               ))}
               <button onClick={addSplit} className="text-sm text-saffron hover:underline">+ Add payment</button>
-              <div className={`text-sm font-semibold text-right ${splitsTotal === finalTotal ? 'text-green-600' : 'text-red-500'}`}>
-                Collected: ₹{splitsTotal} / ₹{finalTotal}
+              <div className={`text-sm font-semibold text-right ${splitsTotal === remainingAfterWallet ? 'text-green-600' : 'text-red-500'}`}>
+                Collected: ₹{splitsTotal} / ₹{remainingAfterWallet}
               </div>
             </div>
           )}
