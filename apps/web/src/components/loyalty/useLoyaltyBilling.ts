@@ -28,6 +28,7 @@ export function useLoyaltyBilling() {
   const [redeemPoints, setRedeemPoints] = useState('');
   const [referralCode, setReferralCode] = useState('');
   const [loyaltyError, setLoyaltyError] = useState('');
+  const [lastLookupData, setLastLookupData] = useState<any>(null);
 
   const resetLoyalty = useCallback(() => {
     setCustomer(null);
@@ -38,6 +39,7 @@ export function useLoyaltyBilling() {
     setRedeemPoints('');
     setReferralCode('');
     setLoyaltyError('');
+    setLastLookupData(null);
   }, []);
 
   const lookupCustomer = useCallback(async (phone: string, subtotalHint = 0): Promise<LoyaltyLookupCustomer | null> => {
@@ -65,6 +67,7 @@ export function useLoyaltyBilling() {
         );
         setEarnPreview(res.data.earnPreview || null);
         setExpiringSoon(res.data.expiringSoon || null);
+        setLastLookupData(res.data);
         return res.data.customer;
       }
       setCustomer(null);
@@ -121,6 +124,7 @@ export function useLoyaltyBilling() {
     referralCode,
     setReferralCode,
     loyaltyError,
+    lastLookupData,
     setLoyaltyError,
     lookupCustomer,
     resetLoyalty,

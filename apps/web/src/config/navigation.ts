@@ -24,6 +24,7 @@ import {
   MonitorPlay,
   CreditCard,
   Award,
+  Gift,
   Ticket,
   type LucideIcon,
 } from 'lucide-react';
@@ -187,6 +188,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
         permissions: [Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE],
         keywords: 'loyalty points rules tiers rewards simulator',
+      },
+      {
+        name: 'Rewards & Stamps',
+        to: '/rewards',
+        icon: Gift,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE],
+        keywords: 'rewards catalogue stamps milestones vouchers gifts',
       },
       {
         name: 'Coupons',

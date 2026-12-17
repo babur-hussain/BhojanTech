@@ -24,6 +24,7 @@ export const LOYALTY_STRINGS = {
     EXPIRED: 'Points Expired',
     REVERSAL: 'Order Reversal',
     ADJUSTMENT: 'Manual Adjustment',
+    REWARD_CLAIM: 'Reward Claimed',
   } as Record<string, string>,
   howItWorksTitle: 'How It Works',
   howItWorksEarn: (ptsPerRupee: number) =>
@@ -62,5 +63,55 @@ export const LOYALTY_STRINGS = {
   },
   tracking: {
     pointsEarnedBadge: (pts: number) => `You earned +${pts} loyalty points on this order!`,
+  },
+  tabs: {
+    rewards: 'Rewards',
+    vouchers: 'My Vouchers',
+    stamps: 'Stamp Cards',
+  },
+  catalogue: {
+    title: 'Rewards Catalogue',
+    empty: 'No rewards available right now.',
+    claimBtn: (pts: number) => `Claim for ${pts} pts`,
+    confirmTitle: 'Confirm Reward Claim',
+    confirmBody: (name: string, pts: number) => `Spend ${pts.toLocaleString()} loyalty points to claim "${name}"?`,
+    confirmAction: 'Spend Points & Claim',
+    cancel: 'Cancel',
+    successTitle: 'Voucher Unlocked!',
+    locked: {
+      INSUFFICIENT_POINTS: 'Not enough points',
+      TIER_REQUIRED: 'Higher tier required',
+      OUT_OF_STOCK: 'Out of stock',
+      LIMIT_REACHED: 'Limit reached',
+      COOLDOWN: 'On cooldown',
+      NOT_STARTED: 'Coming soon',
+      EXPIRED: 'Offer ended',
+    } as Record<string, string>,
+  },
+  vouchers: {
+    empty: 'No vouchers in this category yet.',
+    copyCode: 'Copy Code',
+    copied: 'Copied!',
+    expiresOn: (d: string) => `Valid until ${d}`,
+    filters: {
+      ACTIVE: 'Active',
+      USED: 'Used',
+      EXPIRED: 'Expired',
+    },
+  },
+  stamps: {
+    title: 'Your Stamp Cards',
+    empty: 'No active stamp programs yet.',
+    completedTitle: 'Completed Cards',
+    progress: (cur: number, req: number) => `${cur} of ${req} stamps collected`,
+    rewardPrefix: 'Completion reward:',
+  },
+  offers: {
+    title: 'Offers (Coupon or Voucher)',
+    exclusiveNote: 'Choose either one promo coupon or one reward voucher per order.',
+    myVouchers: 'Your Vouchers',
+    voucherApplied: (code: string, discount: number) => `Voucher ${code} (−₹${discount.toFixed(2)})`,
+    addFreeItem: (name: string) => `Add ${name} to cart`,
+    payAtCounterVoucher: 'Select or enter voucher code (staff will verify)',
   },
 };

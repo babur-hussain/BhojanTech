@@ -2,15 +2,15 @@ import { useState, useRef, useEffect } from 'react';
 import { useCartStore } from '../store/cartStore';
 import { useAuthStore } from '../store/authStore';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, Gift, Ticket, X } from 'lucide-react';
-import { createOrder, loadRazorpay, api, updateProfile } from '../services/api';
+import { ArrowLeft, Loader2, Gift, Ticket, X, Plus } from 'lucide-react';
+import { createOrder, fetchMenu, loadRazorpay, api, updateProfile } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
 import { auth } from '../config/firebase';
 import { RecaptchaVerifier, signInWithPhoneNumber, signOut } from 'firebase/auth';
 import type { ConfirmationResult } from 'firebase/auth';
 
 export const Checkout = () => {
-    const { items, getTotal, getGST, customerName, customerPhone, setCustomerDetails, updateQuantity, removeItem, clearCart, restaurantId, tableNumber } = useCartStore();
+    const { items, getTotal, getGST, customerName, customerPhone, setCustomerDetails, addItem, updateQuantity, removeItem, clearCart, restaurantId, tableNumber } = useCartStore();
     const { isAuthenticated, user, setUser } = useAuthStore();
     const [isProcessing, setIsProcessing] = useState(false);
     
@@ -36,19 +36,27 @@ export const Checkout = () => {
     const [loyaltyQuote, setLoyaltyQuote] = useState<any>(null);
     const [quoteError, setQuoteError] = useState('');
 
-    // Coupon state
+    // Coupon & Voucher state (mutually exclusive)
     const [couponInput, setCouponInput] = useState('');
     const [appliedCouponCode, setAppliedCouponCode] = useState('');
     const [availableCoupons, setAvailableCoupons] = useState<any[]>([]);
     const [couponError, setCouponError] = useState('');
+    const [appliedVoucherCode, setAppliedVoucherCode] = useState('');
+    const [availableVouchers, setAvailableVouchers] = useState<any[]>([]);
+    const [voucherError, setVoucherError] = useState('');
+    const [freeItemSuggestion, setFreeItemSuggestion] = useState<any>(null);
 
     useEffect(() => {
         if (!isAuthenticated || !restaurantId || items.length === 0) {
             setAvailableCoupons([]);
+            setAvailableVouchers([]);
             return;
         }
         api.get(`/customer/coupons?subtotalINR=${total}&orderType=${tableNumber ? 'DINE_IN' : 'DELIVERY'}`)
             .then((r) => setAvailableCoupons(r.data.coupons || []))
+            .catch(() => {});
+        api.get('/customer/vouchers?status=ISSUED')
+            .then((r) => setAvailableVouchers(r.data.vouchers || []))
             .catch(() => {});
     }, [isAuthenticated, restaurantId, total, tableNumber, items.length]);
 
@@ -73,13 +81,20 @@ export const Checkout = () => {
                     taxINR: gst,
                     grandTotalINR: finalTotal,
                     redeemPoints: requested,
-                    ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
+                    ...(appliedVoucherCode ? { voucherCode: appliedVoucherCode } : appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
                 });
                 setLoyaltyQuote(res.data);
                 if (appliedCouponCode && res.data.coupon && !res.data.coupon.eligible) {
                     setCouponError(res.data.coupon.reasonMessage || 'Coupon not eligible');
                 } else {
                     setCouponError('');
+                }
+                if (appliedVoucherCode && res.data.voucher && !res.data.voucher.eligible) {
+                    setVoucherError(res.data.voucher.reasonMessage || 'Voucher not eligible');
+                    setFreeItemSuggestion(res.data.voucher.suggestedAddition || null);
+                } else {
+                    setVoucherError('');
+                    setFreeItemSuggestion(null);
                 }
                 if (res.data.redemption?.error) {
                     setQuoteError(res.data.redemption.error);
@@ -89,14 +104,18 @@ export const Checkout = () => {
             }
         }, 300);
         return () => clearTimeout(t);
-    }, [isAuthenticated, restaurantId, items, total, gst, finalTotal, tableNumber, usePoints, redeemPoints, appliedCouponCode]);
+    }, [isAuthenticated, restaurantId, items, total, gst, finalTotal, tableNumber, usePoints, redeemPoints, appliedCouponCode, appliedVoucherCode]);
 
     const appliedCouponDiscount =
-        appliedCouponCode && loyaltyQuote?.coupon?.eligible
+        appliedCouponCode && !appliedVoucherCode && loyaltyQuote?.coupon?.eligible
             ? (loyaltyQuote.coupon.discountINR || 0)
             : 0;
+    const appliedVoucherDiscount =
+        appliedVoucherCode && loyaltyQuote?.voucher?.eligible
+            ? (loyaltyQuote.voucher.discountINR || 0)
+            : 0;
     const appliedLoyaltyDiscount = usePoints && !loyaltyQuote?.redemption?.error ? (loyaltyQuote?.redemption?.discountINR || 0) : 0;
-    const netPayableOnline = Math.max(0, +(finalTotal - appliedCouponDiscount - appliedLoyaltyDiscount).toFixed(2));
+    const netPayableOnline = Math.max(0, +(finalTotal - appliedCouponDiscount - appliedVoucherDiscount - appliedLoyaltyDiscount).toFixed(2));
 
     // Sync logged-in user to cartStore
     useEffect(() => {
@@ -199,7 +218,13 @@ export const Checkout = () => {
                 customerPhone,
                 paymentMode: payOnline ? 'RAZORPAY' : 'PAY_AT_COUNTER',
                 ...(payOnline && usePoints && redeemPoints > 0 ? { redeemPoints } : {}),
-                ...(appliedCouponCode ? { couponCode: appliedCouponCode } : (!payOnline && couponInput.trim() ? { couponCode: couponInput.trim().toUpperCase() } : {})),
+                ...(appliedVoucherCode
+                  ? { voucherCode: appliedVoucherCode }
+                  : appliedCouponCode
+                    ? { couponCode: appliedCouponCode }
+                    : !payOnline && couponInput.trim()
+                      ? { couponCode: couponInput.trim().toUpperCase() }
+                      : {}),
             };
 
             const res = await createOrder(payload);
@@ -392,6 +417,12 @@ export const Checkout = () => {
                             <span>-₹{appliedCouponDiscount.toFixed(2)}</span>
                         </div>
                     )}
+                    {appliedVoucherDiscount > 0 && (
+                        <div className="flex justify-between text-sm text-amber-700 font-semibold mb-2">
+                            <span>Voucher ({appliedVoucherCode})</span>
+                            <span>-₹{appliedVoucherDiscount.toFixed(2)}</span>
+                        </div>
+                    )}
                     {appliedLoyaltyDiscount > 0 && (
                         <div className="flex justify-between text-sm text-green-600 font-semibold mb-2">
                             <span>Loyalty Points Discount</span>
@@ -402,12 +433,12 @@ export const Checkout = () => {
                     <div className="flex justify-between font-black text-lg text-gray-900"><span>Grand Total</span><span>₹{(tableNumber ? finalTotal : netPayableOnline).toFixed(2)}</span></div>
                 </div>
 
-                {/* Promo Coupons Section */}
+                {/* Unified Offers Section (Coupon OR Voucher) */}
                 <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-3">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             <Ticket size={18} className="text-brand-600" />
-                            <span className="font-bold text-gray-900 text-sm">{S.coupons.sectionTitle}</span>
+                            <span className="font-bold text-gray-900 text-sm">{S.offers.title}</span>
                         </div>
                         {appliedCouponCode && !couponError && appliedCouponDiscount > 0 && (
                             <span className="text-xs font-bold text-green-700 bg-green-50 px-2.5 py-0.5 rounded-full flex items-center gap-1">
@@ -420,7 +451,19 @@ export const Checkout = () => {
                                 </button>
                             </span>
                         )}
+                        {appliedVoucherCode && !voucherError && appliedVoucherDiscount > 0 && (
+                            <span className="text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                                {S.offers.voucherApplied(appliedVoucherCode, appliedVoucherDiscount)}
+                                <button
+                                    type="button"
+                                    onClick={() => { setAppliedVoucherCode(''); setVoucherError(''); setFreeItemSuggestion(null); }}
+                                >
+                                    <X size={12} />
+                                </button>
+                            </span>
+                        )}
                     </div>
+                    <p className="text-[11px] text-gray-500">{S.offers.exclusiveNote}</p>
 
                     {isAuthenticated && !tableNumber ? (
                         <>
@@ -436,13 +479,73 @@ export const Checkout = () => {
                                 <button
                                     type="button"
                                     disabled={!couponInput.trim()}
-                                    onClick={() => setAppliedCouponCode(couponInput.trim().toUpperCase())}
+                                    onClick={() => {
+                                        setAppliedVoucherCode('');
+                                        setVoucherError('');
+                                        setFreeItemSuggestion(null);
+                                        setAppliedCouponCode(couponInput.trim().toUpperCase());
+                                    }}
                                     className="px-4 py-2 bg-gray-900 text-white rounded-xl text-xs font-bold disabled:opacity-40"
                                 >
                                     {S.coupons.apply}
                                 </button>
                             </div>
                             {couponError && <p className="text-xs font-semibold text-red-600">{couponError}</p>}
+                            {voucherError && (
+                                <div className="text-xs font-semibold text-red-600 bg-red-50 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                                    <span>{voucherError}</span>
+                                    {freeItemSuggestion && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                if (!restaurantId) return;
+                                                const menu = await fetchMenu(restaurantId).catch(() => null);
+                                                const menuList = Array.isArray(menu) ? menu : menu?.items || [];
+                                                const mi = menuList.find((m: any) => m._id === freeItemSuggestion.menuItemId);
+                                                if (mi) {
+                                                    const variant = mi.variants?.[0];
+                                                    addItem({
+                                                        menuItemId: mi._id,
+                                                        name: mi.name,
+                                                        variantName: variant?.name !== 'Regular' ? variant?.name : undefined,
+                                                        price: variant?.specialPriceINR ?? variant?.priceINR ?? 0,
+                                                        quantity: freeItemSuggestion.quantity || 1,
+                                                        isVeg: mi.isVeg ?? true,
+                                                        gstSlab: mi.gstSlab ?? 5,
+                                                    });
+                                                }
+                                            }}
+                                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 bg-brand-600 text-white rounded-lg text-[11px] font-bold"
+                                        >
+                                            <Plus size={12} /> {S.offers.addFreeItem(freeItemSuggestion.name || 'item')}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+
+                            {availableVouchers.length > 0 && !appliedVoucherCode && (
+                                <div className="space-y-1.5">
+                                    <p className="text-[11px] font-bold text-gray-500 uppercase">{S.offers.myVouchers}</p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {availableVouchers.map((v) => (
+                                            <button
+                                                key={v._id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setAppliedCouponCode('');
+                                                    setCouponInput('');
+                                                    setCouponError('');
+                                                    setAppliedVoucherCode(v.code);
+                                                }}
+                                                className="text-xs font-bold bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1 rounded-full"
+                                            >
+                                                {v.code} · {v.templateSnapshot?.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             {availableCoupons.filter((c) => c.eligible && c.code).length > 0 && !appliedCouponCode && (
                                 <div className="space-y-1.5">
                                     <p className="text-[11px] font-bold text-gray-500 uppercase">{S.coupons.availableOffers}</p>
@@ -454,10 +557,12 @@ export const Checkout = () => {
                                                     key={c.couponId}
                                                     type="button"
                                                     onClick={() => {
+                                                        setAppliedVoucherCode('');
+                                                        setVoucherError('');
                                                         setCouponInput(c.code);
                                                         setAppliedCouponCode(c.code);
                                                     }}
-                                                    className="text-xs font-bold bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1 rounded-full"
+                                                    className="text-xs font-bold bg-green-50 border border-green-200 text-green-900 px-2.5 py-1 rounded-full"
                                                 >
                                                     {c.code} · Save ₹{Number(c.discountINR || 0).toFixed(0)}
                                                 </button>
@@ -467,16 +572,41 @@ export const Checkout = () => {
                             )}
                         </>
                     ) : (
-                        <div>
-                            <label className="text-xs font-semibold text-gray-500 block mb-1">{S.coupons.payAtCounterLabel}</label>
-                            <input
-                                type="text"
-                                value={couponInput}
-                                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                                placeholder={S.coupons.placeholder}
-                                maxLength={24}
-                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono uppercase"
-                            />
+                        <div className="space-y-2">
+                            <div>
+                                <label className="text-xs font-semibold text-gray-500 block mb-1">{S.coupons.payAtCounterLabel}</label>
+                                <input
+                                    type="text"
+                                    value={couponInput}
+                                    onChange={(e) => {
+                                        setAppliedVoucherCode('');
+                                        setCouponInput(e.target.value.toUpperCase());
+                                    }}
+                                    placeholder={S.coupons.placeholder}
+                                    maxLength={24}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono uppercase"
+                                />
+                            </div>
+                            {isAuthenticated && availableVouchers.length > 0 && (
+                                <div>
+                                    <label className="text-xs font-semibold text-gray-500 block mb-1">{S.offers.payAtCounterVoucher}</label>
+                                    <select
+                                        value={appliedVoucherCode}
+                                        onChange={(e) => {
+                                            setCouponInput('');
+                                            setAppliedVoucherCode(e.target.value);
+                                        }}
+                                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold"
+                                    >
+                                        <option value="">None</option>
+                                        {availableVouchers.map((v) => (
+                                            <option key={v._id} value={v.code}>
+                                                {v.code} — {v.templateSnapshot?.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

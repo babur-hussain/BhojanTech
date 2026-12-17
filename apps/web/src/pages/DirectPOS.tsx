@@ -22,6 +22,9 @@ import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
 import { useCouponBilling } from '../components/coupons/useCouponBilling';
 import { CouponPanel } from '../components/coupons/CouponPanel';
+import { useRewardBilling } from '../components/rewards/useRewardBilling';
+import { VoucherPanel } from '../components/rewards/VoucherPanel';
+import { StampProgress } from '../components/rewards/StampProgress';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -225,6 +228,7 @@ export default function DirectPOS() {
     referralCode,
     setReferralCode,
     loyaltyError,
+    lastLookupData,
     lookupCustomer,
     resetLoyalty,
     handleLoyaltyApiError,
@@ -234,7 +238,9 @@ export default function DirectPOS() {
     couponCodeInput,
     setCouponCodeInput,
     appliedCoupon,
+    setAppliedCoupon,
     removeAutoCoupon,
+    setRemoveAutoCoupon,
     suggestions: couponSuggestions,
     couponError,
     validatingCoupon,
@@ -244,6 +250,24 @@ export default function DirectPOS() {
     clearAppliedCoupon,
     resetCoupon,
   } = useCouponBilling();
+  const {
+    voucherCodeInput,
+    setVoucherCodeInput,
+    appliedVoucher,
+    activeVouchers,
+    claimableRewards,
+    stampsPreview,
+    voucherError,
+    suggestedAddition,
+    validatingVoucher,
+    claimingRewardId,
+    voucherPipeline,
+    hydrateFromCustomerLookup,
+    applyVoucherCode,
+    claimRewardAtPos,
+    clearAppliedVoucher,
+    resetRewards,
+  } = useRewardBilling();
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [, setSuggLoading] = useState(false);
   const [showSugg, setShowSugg] = useState(false);
@@ -463,11 +487,18 @@ export default function DirectPOS() {
         ? Math.min(parsedDiscountVal, subtotal)
         : +((subtotal * Math.min(parsedDiscountVal, 100)) / 100).toFixed(2)
       : 0;
-  const couponDiscountFlat = couponPipeline?.couponDiscountINR ?? appliedCoupon?.discountINR ?? 0;
-  const tierDiscountFlat = couponPipeline?.tierDiscountINR ?? 0;
+  useEffect(() => {
+    if (lastLookupData) {
+      hydrateFromCustomerLookup(lastLookupData);
+    }
+  }, [lastLookupData, hydrateFromCustomerLookup]);
+
+  const couponDiscountFlat = appliedVoucher ? 0 : (couponPipeline?.couponDiscountINR ?? appliedCoupon?.discountINR ?? 0);
+  const voucherDiscountFlat = appliedVoucher ? (voucherPipeline?.voucherDiscountINR ?? appliedVoucher.discountINR ?? 0) : 0;
+  const tierDiscountFlat = voucherPipeline?.tierDiscountINR ?? couponPipeline?.tierDiscountINR ?? 0;
   const discountFlat = Math.min(
     subtotal,
-    +(manualDiscountFlat + couponDiscountFlat + tierDiscountFlat).toFixed(2)
+    +(manualDiscountFlat + couponDiscountFlat + voucherDiscountFlat + tierDiscountFlat).toFixed(2)
   );
   const discountRatio = subtotal > 0 ? discountFlat / subtotal : 0;
   const inclusiveGst = cart.reduce((s, c) => {
@@ -608,7 +639,7 @@ export default function DirectPOS() {
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
           ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
           ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
-          ...(appliedCoupon?.code ? { couponCode: appliedCoupon.code } : removeAutoCoupon ? { removeAutoCoupon: true } : {}),
+          ...(appliedVoucher?.code ? { voucherCode: appliedVoucher.code, removeAutoCoupon: true } : appliedCoupon?.code ? { couponCode: appliedCoupon.code } : removeAutoCoupon ? { removeAutoCoupon: true } : {}),
           sendWhatsApp,
           sendToKitchen,
           idempotencyKey: activeTab.idempotencyKey,
@@ -628,6 +659,7 @@ export default function DirectPOS() {
         }
         resetLoyalty();
         resetCoupon();
+        resetRewards();
       }
     } catch (e: any) {
       console.error('POS error:', e?.response?.data || e);
@@ -1525,8 +1557,8 @@ export default function DirectPOS() {
               couponError={couponError}
               validatingCoupon={validatingCoupon}
               pipeline={couponPipeline}
-              onApply={(code) =>
-                applyCouponCode({
+              onApply={async (code) => {
+                const ok = await applyCouponCode({
                   code,
                   lines: cart.map((c) => ({
                     ...(c.type === 'menu' && !c.id.startsWith('custom-') ? { menuItemId: c.id } : {}),
@@ -1539,10 +1571,66 @@ export default function DirectPOS() {
                   orderType: 'TAKEAWAY',
                   manualDiscountINR: manualDiscountFlat,
                   redeemPoints: redeemPoints ? Number(redeemPoints) : 0,
-                })
-              }
+                });
+                if (ok) clearAppliedVoucher();
+              }}
               onRemove={clearAppliedCoupon}
             />
+            <VoucherPanel
+              voucherCodeInput={voucherCodeInput}
+              onVoucherCodeInputChange={setVoucherCodeInput}
+              appliedVoucher={appliedVoucher}
+              hasActiveCoupon={Boolean(appliedCoupon)}
+              activeVouchers={activeVouchers}
+              claimableRewards={claimableRewards}
+              customerPhone={customerPhone}
+              voucherError={voucherError}
+              suggestedAddition={suggestedAddition}
+              validatingVoucher={validatingVoucher}
+              claimingRewardId={claimingRewardId}
+              onApply={async (code) => {
+                const ok = await applyVoucherCode({
+                  code,
+                  lines: cart.map((c) => ({
+                    ...(c.type === 'menu' && !c.id.startsWith('custom-') ? { menuItemId: c.id } : {}),
+                    name: c.name,
+                    quantity: c.quantity,
+                    lineTotalINR: +(c.price * c.quantity).toFixed(2),
+                  })),
+                  subtotalINR: subtotal,
+                  customerPhone: customerPhone || undefined,
+                  orderType: 'TAKEAWAY',
+                  manualDiscountINR: manualDiscountFlat,
+                  redeemPoints: redeemPoints ? Number(redeemPoints) : 0,
+                });
+                if (ok) {
+                  setAppliedCoupon(null);
+                  setCouponCodeInput('');
+                  setRemoveAutoCoupon(true);
+                }
+              }}
+              onRemove={clearAppliedVoucher}
+              onAddFreeItem={(suggested) => {
+                const mi = menuItems.find((m) => ((m as any)._id || m.id) === suggested.menuItemId);
+                if (mi) {
+                  for (let i = 0; i < (suggested.quantity || 1); i++) {
+                    addMenuToCart(mi, 0);
+                  }
+                  toast.success(`Added ${mi.name} to cart — click Apply to validate voucher`);
+                } else {
+                  toast.warning(`Add ${suggested.name || 'the free item'} to cart first`);
+                }
+              }}
+              onClaimReward={async (rewardId) => {
+                if (!customerPhone) return;
+                const res = await claimRewardAtPos(rewardId, customerPhone);
+                if (res?.voucher) {
+                  toast.success(`Claimed voucher ${res.voucher.code}!`);
+                  await lookupCustomer(customerPhone, subtotal);
+                }
+              }}
+            />
+            <StampProgress stampsPreview={stampsPreview} />
 
             {/* Discount Toggle & Input */}
             <div>

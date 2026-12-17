@@ -409,9 +409,16 @@ export default function LoyaltyPage() {
         maxRedemptionPercent: Number(settings.maxRedemptionPercent),
         expiryMonths: Number(settings.expiryMonths),
         maxManualAdjustmentPoints: Number(settings.maxManualAdjustmentPoints),
-        tiers: (settings.tiers || []).map((t: TierConfig) => ({
+        rewardsEnabled: settings.rewardsEnabled !== false,
+        stampsEnabled: settings.stampsEnabled !== false,
+        refundPointsOnVoucherExpiry: Boolean(settings.refundPointsOnVoucherExpiry),
+        voucherExtensionDaysOnOrderCancel: Number(settings.voucherExtensionDaysOnOrderCancel ?? 7),
+        maxActiveVouchersPerCustomer: Number(settings.maxActiveVouchersPerCustomer ?? 10),
+        maxManualVouchersPerDay: Number(settings.maxManualVouchersPerDay ?? 20),
+        tiers: (settings.tiers || []).map((t: any) => ({
           name: t.name,
           minSpend: Number(t.minSpend),
+          maxSpend: Number(t.maxSpend ?? -1),
           discountPercent: Number(t.discountPercent),
           earnMultiplier: Number(t.earnMultiplier ?? 1),
           perks: Array.isArray(t.perks) ? t.perks : [],
@@ -572,7 +579,8 @@ export default function LoyaltyPage() {
                         <YAxis tick={{ fontSize: 11 }} />
                         <Tooltip />
                         <Area type="monotone" dataKey="issued" stroke="#16a34a" fill="#dcfce7" name="Issued" />
-                        <Area type="monotone" dataKey="redeemed" stroke="#800000" fill="#fee2e2" name="Redeemed" />
+                        <Area type="monotone" dataKey="pointsDiscountRedeemed" stroke="#800000" fill="#fee2e2" name="Bill Redemption" />
+                        <Area type="monotone" dataKey="rewardClaimed" stroke="#9333ea" fill="#f3e8ff" name="Reward Claims" />
                         <Area type="monotone" dataKey="expired" stroke="#d97706" fill="#fef3c7" name="Expired" />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -1201,6 +1209,75 @@ export default function LoyaltyPage() {
               />
               Tier Discount Stacks with Points
             </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={settings.rewardsEnabled !== false}
+                onChange={(e) => setSettings({ ...settings, rewardsEnabled: e.target.checked })}
+              />
+              Rewards Catalogue Enabled
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={settings.stampsEnabled !== false}
+                onChange={(e) => setSettings({ ...settings, stampsEnabled: e.target.checked })}
+              />
+              Stamp Cards Enabled
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.refundPointsOnVoucherExpiry)}
+                onChange={(e) => setSettings({ ...settings, refundPointsOnVoucherExpiry: e.target.checked })}
+              />
+              Refund Points When Claimed Voucher Expires
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t">
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Voucher Cancel Extend (Days, 0-30)</label>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                value={settings.voucherExtensionDaysOnOrderCancel ?? 7}
+                onChange={(e) => setSettings({ ...settings, voucherExtensionDaysOnOrderCancel: e.target.value })}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Max Active Vouchers / Customer (1-50)</label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={settings.maxActiveVouchersPerCustomer ?? 10}
+                onChange={(e) => setSettings({ ...settings, maxActiveVouchersPerCustomer: e.target.value })}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Max Manual Vouchers / Staff / Day</label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={settings.maxManualVouchersPerDay ?? 20}
+                onChange={(e) => setSettings({ ...settings, maxManualVouchersPerDay: e.target.value })}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Max Vouchers / Order</label>
+              <input
+                type="text"
+                readOnly
+                value="1 (fixed)"
+                className="w-full border rounded-lg px-3 py-2 text-sm bg-gray-100 text-gray-500"
+              />
+            </div>
           </div>
 
           <div>

@@ -12,6 +12,9 @@ import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
 import { useCouponBilling } from '../components/coupons/useCouponBilling';
 import { CouponPanel } from '../components/coupons/CouponPanel';
+import { useRewardBilling } from '../components/rewards/useRewardBilling';
+import { VoucherPanel } from '../components/rewards/VoucherPanel';
+import { StampProgress } from '../components/rewards/StampProgress';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
@@ -82,6 +85,7 @@ export default function BillingScreen() {
     referralCode,
     setReferralCode,
     loyaltyError,
+    lastLookupData,
     lookupCustomer,
     handleLoyaltyApiError,
     computePointsDiscount,
@@ -92,6 +96,7 @@ export default function BillingScreen() {
     appliedCoupon,
     setAppliedCoupon,
     removeAutoCoupon,
+    setRemoveAutoCoupon,
     suggestions: couponSuggestions,
     couponError,
     validatingCoupon,
@@ -101,6 +106,26 @@ export default function BillingScreen() {
     applyCouponCode,
     clearAppliedCoupon,
   } = useCouponBilling();
+
+  const {
+    voucherCodeInput,
+    setVoucherCodeInput,
+    appliedVoucher,
+    setAppliedVoucher,
+    activeVouchers,
+    claimableRewards,
+    stampsPreview,
+    setStampsPreview,
+    voucherError,
+    suggestedAddition,
+    validatingVoucher,
+    claimingRewardId,
+    voucherPipeline,
+    hydrateFromCustomerLookup,
+    applyVoucherCode,
+    claimRewardAtPos,
+    clearAppliedVoucher,
+  } = useRewardBilling();
 
   // Live search suggestions
   const [suggestions, setSuggestions] = useState<any[]>([]);
@@ -140,6 +165,13 @@ export default function BillingScreen() {
         if (prevRes.data.appliedCoupon) {
           setAppliedCoupon(prevRes.data.appliedCoupon);
           setCouponCodeInput(prevRes.data.appliedCoupon.code || '');
+        }
+        if (prevRes.data.appliedVoucher) {
+          setAppliedVoucher(prevRes.data.appliedVoucher);
+          setVoucherCodeInput(prevRes.data.appliedVoucher.code || '');
+        }
+        if (Array.isArray(prevRes.data.stampsPreview)) {
+          setStampsPreview(prevRes.data.stampsPreview);
         }
         if (prevRes.data.pipeline) {
           setCouponPipeline(prevRes.data.pipeline);
@@ -364,6 +396,12 @@ export default function BillingScreen() {
   const combinedSubtotal = (preview?.subtotalINR || 0) + additionalSubtotal;
 
   useEffect(() => {
+    if (lastLookupData) {
+      hydrateFromCustomerLookup(lastLookupData);
+    }
+  }, [lastLookupData, hydrateFromCustomerLookup]);
+
+  useEffect(() => {
     if (!orderId || !preview) return;
     fetchEligibleCoupons({
       orderId,
@@ -380,11 +418,12 @@ export default function BillingScreen() {
       ? Math.min(+discountVal, combinedSubtotal)
       : +(combinedSubtotal * Math.min(+discountVal, 100) / 100).toFixed(2);
   })();
-  const couponDiscountFlat = couponPipeline?.couponDiscountINR ?? appliedCoupon?.discountINR ?? 0;
-  const tierDiscountFlat = couponPipeline?.tierDiscountINR ?? 0;
+  const couponDiscountFlat = appliedVoucher ? 0 : (couponPipeline?.couponDiscountINR ?? appliedCoupon?.discountINR ?? 0);
+  const voucherDiscountFlat = appliedVoucher ? (voucherPipeline?.voucherDiscountINR ?? appliedVoucher.discountINR ?? 0) : 0;
+  const tierDiscountFlat = voucherPipeline?.tierDiscountINR ?? couponPipeline?.tierDiscountINR ?? 0;
   const discountFlat = Math.min(
     combinedSubtotal,
-    +(couponDiscountFlat + tierDiscountFlat + pointsDiscount + manualDiscountFlat).toFixed(2)
+    +(couponDiscountFlat + voucherDiscountFlat + tierDiscountFlat + pointsDiscount + manualDiscountFlat).toFixed(2)
   );
 
   const combinedGstBreakup = useMemo(() => {
@@ -541,7 +580,10 @@ export default function BillingScreen() {
       if (manualDiscountFlat > 0 && discountVal) {
         body.discount = { type: discountType, value: +discountVal, approvedBy: approver || undefined };
       }
-      if (appliedCoupon?.code) {
+      if (appliedVoucher?.code) {
+        body.voucherCode = appliedVoucher.code;
+        body.removeAutoCoupon = true;
+      } else if (appliedCoupon?.code) {
         body.couponCode = appliedCoupon.code;
       } else if (removeAutoCoupon) {
         body.removeAutoCoupon = true;
@@ -958,18 +1000,71 @@ export default function BillingScreen() {
             couponError={couponError}
             validatingCoupon={validatingCoupon}
             pipeline={couponPipeline}
-            onApply={(code) =>
-              applyCouponCode({
+            onApply={async (code) => {
+              const ok = await applyCouponCode({
                 code,
                 orderId,
                 customerPhone: customerPhone || undefined,
                 manualDiscountINR: manualDiscountFlat,
                 redeemPoints: redeemPoints ? Number(redeemPoints) : 0,
-              })
-            }
+              });
+              if (ok) clearAppliedVoucher();
+            }}
             onRemove={clearAppliedCoupon}
             disabled={preview?.order?.status === 'BILLED'}
           />
+
+          {/* Reward Vouchers & Stamp Progress */}
+          <VoucherPanel
+            voucherCodeInput={voucherCodeInput}
+            onVoucherCodeInputChange={setVoucherCodeInput}
+            appliedVoucher={appliedVoucher}
+            hasActiveCoupon={Boolean(appliedCoupon)}
+            activeVouchers={activeVouchers}
+            claimableRewards={claimableRewards}
+            customerPhone={customerPhone}
+            voucherError={voucherError}
+            suggestedAddition={suggestedAddition}
+            validatingVoucher={validatingVoucher}
+            claimingRewardId={claimingRewardId}
+            onApply={async (code) => {
+              const ok = await applyVoucherCode({
+                code,
+                orderId,
+                customerPhone: customerPhone || undefined,
+                manualDiscountINR: manualDiscountFlat,
+                redeemPoints: redeemPoints ? Number(redeemPoints) : 0,
+              });
+              if (ok) {
+                setAppliedCoupon(null);
+                setCouponCodeInput('');
+                setRemoveAutoCoupon(true);
+              }
+            }}
+            onRemove={clearAppliedVoucher}
+            onAddFreeItem={(suggested) => {
+              const match = catalogItems.find((ci) => ci.isMenu && ci.menuItemId === suggested.menuItemId);
+              if (match) {
+                for (let i = 0; i < (suggested.quantity || 1); i++) {
+                  addAdditionalItem(match);
+                }
+                toast.success(`Added ${match.name} to bill — click Apply to validate voucher`);
+              } else {
+                toast.warning(`Add ${suggested.name || 'the free item'} from Additional Items`);
+                setShowAdditional(true);
+              }
+            }}
+            onClaimReward={async (rewardId) => {
+              if (!customerPhone) return;
+              const res = await claimRewardAtPos(rewardId, customerPhone);
+              if (res?.voucher) {
+                toast.success(`Claimed voucher ${res.voucher.code}!`);
+                await handleCustomerSearch(customerPhone);
+              }
+            }}
+            disabled={preview?.order?.status === 'BILLED'}
+          />
+          <StampProgress stampsPreview={stampsPreview} />
 
           {/* Discount */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">

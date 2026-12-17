@@ -25,6 +25,14 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
   const [adjError, setAdjError] = useState('');
   const [adjSubmitting, setAdjSubmitting] = useState(false);
 
+  const [showGift, setShowGift] = useState(false);
+  const [giftKind, setGiftKind] = useState<'FLAT' | 'PERCENT'>('FLAT');
+  const [giftName, setGiftName] = useState('Thank You Gift');
+  const [giftValue, setGiftValue] = useState('100');
+  const [giftReason, setGiftReason] = useState('');
+  const [giftError, setGiftError] = useState('');
+  const [giftSubmitting, setGiftSubmitting] = useState(false);
+
   const loadCustomer = async () => {
     try {
       setLoading(true);
@@ -93,6 +101,44 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
       setAdjError(err?.response?.data?.error || 'Adjustment failed');
     } finally {
       setAdjSubmitting(false);
+    }
+  };
+
+  const handleGiftSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGiftError('');
+    if (!giftName.trim()) {
+      setGiftError('Voucher title is required');
+      return;
+    }
+    const val = Number(giftValue);
+    if (!Number.isFinite(val) || val <= 0) {
+      setGiftError('Value must be greater than 0');
+      return;
+    }
+    if (giftReason.trim().length < 5) {
+      setGiftError('Reason must be at least 5 characters');
+      return;
+    }
+    setGiftSubmitting(true);
+    try {
+      await api.post(`/customers/${customerId}/vouchers/issue`, {
+        rewardTemplate: {
+          name: giftName.trim(),
+          kind: giftKind,
+          value: val,
+        },
+        voucherValidityDays: 30,
+        reason: giftReason.trim(),
+        idempotencyKey: `gift-${customerId}-${Date.now()}`,
+      });
+      setShowGift(false);
+      setGiftReason('');
+      await loadCustomer();
+    } catch (err: any) {
+      setGiftError(err?.response?.data?.error || 'Failed to gift voucher');
+    } finally {
+      setGiftSubmitting(false);
     }
   };
 
@@ -298,13 +344,96 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                         </div>
                       )}
                     </div>
-                    <button
-                      onClick={() => { setAdjError(''); setShowAdjust(true); }}
-                      className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold hover:bg-maroon/90"
-                    >
-                      Adjust Points
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => { setGiftError(''); setShowGift(true); }}
+                        className="px-3.5 py-2 bg-amber-600 text-white rounded-lg text-xs font-bold hover:bg-amber-700"
+                      >
+                        Gift Voucher
+                      </button>
+                      <button
+                        onClick={() => { setAdjError(''); setShowAdjust(true); }}
+                        className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold hover:bg-maroon/90"
+                      >
+                        Adjust Points
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Vouchers */}
+                  {loyaltyDetails?.vouchers && loyaltyDetails.vouchers.length > 0 && (
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2">
+                      <div className="text-xs font-bold uppercase text-gray-500">Vouchers</div>
+                      <div className="space-y-1.5">
+                        {loyaltyDetails.vouchers.map((v: any) => (
+                          <div key={v._id} className="flex justify-between items-center text-xs bg-gray-50 px-3 py-2 rounded-lg">
+                            <div>
+                              <span className="font-mono font-bold text-gray-900">{v.code}</span>
+                              <span className="ml-2 text-gray-700">{v.templateSnapshot?.name}</span>
+                              <span className="ml-2 text-[10px] text-gray-400">({v.source})</span>
+                            </div>
+                            <div className="text-right">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                v.status === 'ISSUED' ? 'bg-green-100 text-green-700' :
+                                v.status === 'USED' ? 'bg-blue-100 text-blue-700' :
+                                'bg-gray-200 text-gray-600'
+                              }`}>{v.status}</span>
+                              <span className="block text-[10px] text-gray-400 mt-0.5">
+                                Exp {new Date(v.expiresAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Stamp Cards */}
+                  {loyaltyDetails?.stampCards && loyaltyDetails.stampCards.length > 0 && (
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2">
+                      <div className="text-xs font-bold uppercase text-gray-500">Stamp Cards</div>
+                      <div className="space-y-2">
+                        {loyaltyDetails.stampCards.map((sc: any) => {
+                          const reqStamps = sc.programId?.stampsRequired || 10;
+                          const pct = Math.min(100, Math.round((sc.stampCount / reqStamps) * 100));
+                          return (
+                            <div key={sc._id} className="bg-gray-50 p-3 rounded-lg space-y-1.5 text-xs">
+                              <div className="flex justify-between items-center">
+                                <span className="font-bold text-gray-800">
+                                  {sc.programId?.artwork?.emoji || '☕'} {sc.programId?.name || 'Stamp Card'} #{sc.cardNumber}
+                                </span>
+                                <span className="font-bold text-maroon">
+                                  {sc.stampCount}/{reqStamps} · {sc.status}
+                                </span>
+                              </div>
+                              <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                                <div className="h-full bg-maroon" style={{ width: `${pct}%` }} />
+                              </div>
+                              {sc.voucherId?.code && (
+                                <p className="text-[11px] text-emerald-700 font-semibold">
+                                  Reward Voucher: <span className="font-mono">{sc.voucherId.code}</span> ({sc.voucherId.status})
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Milestone Grants */}
+                  {loyaltyDetails?.milestoneGrants && loyaltyDetails.milestoneGrants.length > 0 && (
+                    <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2">
+                      <div className="text-xs font-bold uppercase text-gray-500">Milestones Unlocked</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {loyaltyDetails.milestoneGrants.map((mg: any) => (
+                          <span key={mg._id} className="text-xs bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-1 rounded-full font-semibold">
+                            {mg.milestoneId?.name || 'Milestone'} ({mg.occurrenceKey})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Active Point Lots */}
                   {loyaltyDetails?.lots && loyaltyDetails.lots.length > 0 && (
@@ -368,6 +497,78 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
           </>
         ) : null}
       </div>
+
+      {showGift && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleGiftSubmit} className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-gray-900">Gift Manual Voucher</h3>
+              <button type="button" onClick={() => setShowGift(false)} className="text-gray-400 hover:text-gray-700">
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Offer Title *</label>
+              <input
+                type="text"
+                value={giftName}
+                onChange={(e) => setGiftName(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Type</label>
+                <select
+                  value={giftKind}
+                  onChange={(e) => setGiftKind(e.target.value as any)}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                >
+                  <option value="FLAT">Flat ₹ Off</option>
+                  <option value="PERCENT">% Off</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Value</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={giftValue}
+                  onChange={(e) => setGiftValue(e.target.value)}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Reason (min 5 chars) *</label>
+              <textarea
+                rows={2}
+                placeholder="Reason for gifting this voucher..."
+                value={giftReason}
+                onChange={(e) => setGiftReason(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            {giftError && <p className="text-xs font-semibold text-red-600">{giftError}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowGift(false)}
+                className="px-4 py-2 border rounded-lg text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={giftSubmitting}
+                className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-bold disabled:opacity-50"
+              >
+                {giftSubmitting ? 'Issuing...' : 'Issue Voucher'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {showAdjust && (
         <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">

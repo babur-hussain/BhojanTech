@@ -48,6 +48,7 @@ const OutstandingReport = lazyRetry(() => import('./pages/OutstandingReport'));
 const Campaigns = lazyRetry(() => import('./pages/Campaigns'));
 const CustomerAnalytics = lazyRetry(() => import('./pages/CustomerAnalytics'));
 const LoyaltyPage = lazyRetry(() => import('./pages/LoyaltyPage'));
+const RewardsPage = lazyRetry(() => import('./pages/RewardsPage'));
 const CouponsPage = lazyRetry(() => import('./pages/CouponsPage'));
 const LiveAnalytics = lazyRetry(() => import('./pages/LiveAnalytics'));
 const AccountantDashboard = lazyRetry(() => import('./pages/accounting/AccountantDashboard'));
@@ -116,6 +117,7 @@ function App() {
               <Route path="delivery-orders" element={pg([Permission.ORDER_VIEW], <DeliveryOrdersLive />)} />
               <Route path="integrations" element={pg([Permission.SETTINGS_MANAGE], <IntegrationsSettings />)} />
               <Route path="loyalty" element={pg([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE], <LoyaltyPage />)} />
+              <Route path="rewards" element={pg([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE], <RewardsPage />)} />
               <Route path="coupons" element={pg([Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE], <CouponsPage />)} />
               <Route path="settings" element={pg([Permission.SETTINGS_MANAGE], <RestaurantSettings />)} />
               <Route path="ca" element={pg([Permission.REPORTS_VIEW], <AccountantDashboard />)} />
