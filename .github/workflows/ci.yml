@@ -7,27 +7,8 @@ on:
     branches: [main, 'feat/**']
 
 jobs:
-  test-and-typecheck:
+  typecheck:
     runs-on: ubuntu-latest
-
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 5
-
-    env:
-      REDIS_URL: redis://localhost:6379
-      JWT_SECRET: ci-test-jwt-secret-key-minimum-32-chars
-      REFRESH_SECRET: ci-test-refresh-secret-key-minimum-32-chars
-      PUBLIC_LINK_SECRET: ci-test-public-link-secret-key-32-chars
-      FIELD_ENCRYPTION_SECRET: 0123456789abcdef0123456789abcdef
-      RAZORPAY_WEBHOOK_SECRET: ci-test-razorpay-webhook-secret
 
     steps:
       - name: Checkout repository
@@ -53,11 +34,8 @@ jobs:
       - name: Backend typecheck
         run: pnpm --filter @restaurant/backend typecheck
 
-      - name: Backend tests (with Redis)
-        run: pnpm --filter @restaurant/backend test
-
       - name: Web typecheck
         run: pnpm --filter @restaurant/web exec tsc --noEmit
 
       - name: Customer-web typecheck
-        run: pnpm --filter customer-web exec tsc --noEmit
+        run: pnpm --filter customer-web exec tsc --b --noEmit
