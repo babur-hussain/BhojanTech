@@ -1,7 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { buildRewardTemplateSchemaFields, IRewardTemplate } from './rewardTemplate';
 
-export type VoucherSource = 'POINTS' | 'STAMP_CARD' | 'MILESTONE' | 'MANUAL';
+export type VoucherSource = 'POINTS' | 'STAMP_CARD' | 'MILESTONE' | 'MANUAL' | 'JOURNEY';
 export type VoucherStatus = 'ISSUED' | 'RESERVED' | 'USED' | 'EXPIRED' | 'VOID';
 
 export interface IRewardVoucher extends Document {
@@ -34,7 +34,7 @@ const RewardVoucherSchema: Schema = new Schema(
     restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true },
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true },
     rewardId: { type: Schema.Types.ObjectId, ref: 'LoyaltyReward', default: null },
-    source: { type: String, enum: ['POINTS', 'STAMP_CARD', 'MILESTONE', 'MANUAL'], required: true },
+    source: { type: String, enum: ['POINTS', 'STAMP_CARD', 'MILESTONE', 'MANUAL', 'JOURNEY'], required: true },
     code: { type: String, required: true, uppercase: true, trim: true },
     status: {
       type: String,

@@ -20,6 +20,8 @@ import {
 } from '../services/walletService';
 import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
+import { Integration } from '../models/Integration';
+import { runWinbackCron, syncTemplatesFromLoomiFlow } from '../services/messaging';
 
 export const initCronJobs = () => {
   // Run every minute to enforce per-restaurant Store Close / Midnight (>2h) & Final 3AM sweeps cleanly in IST
@@ -230,6 +232,54 @@ export const initCronJobs = () => {
           }
         } catch (err) {
           console.error('[Cron] Error in wallet reconciliation job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Daily at 04:30 AM IST: sync Meta template approval statuses from LoomiFlow
+  cron.schedule(
+    '30 4 * * *',
+    async () => {
+      await withRedisLock('messaging_template_sync', 3600, async () => {
+        try {
+          const restaurantIds: any[] = await Integration.distinct('restaurantId', {
+            provider: 'LOOMIFLOW',
+            isActive: true,
+          });
+          let totalSynced = 0;
+          for (const rid of restaurantIds) {
+            try {
+              const res = await syncTemplatesFromLoomiFlow(rid.toString());
+              totalSynced += res.syncedCount;
+            } catch {
+              // Non-fatal per restaurant
+            }
+          }
+          if (totalSynced > 0) {
+            console.log(`[Cron] Synced ${totalSynced} WhatsApp template status(es)`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error in messaging template sync:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Daily at 10:30 AM IST: enroll lapsed customers into enabled win-back journeys
+  cron.schedule(
+    '30 10 * * *',
+    async () => {
+      await withRedisLock('messaging_winback', 3600, async () => {
+        try {
+          const { enrolled } = await runWinbackCron();
+          if (enrolled > 0) {
+            console.log(`[Cron] Enrolled ${enrolled} customer(s) in win-back journeys`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error in messaging win-back cron:', err);
         }
       });
     },

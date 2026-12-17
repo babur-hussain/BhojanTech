@@ -142,3 +142,85 @@ export function decryptTransientSecret(payload: string): string | null {
     return null;
   }
 }
+
+export function maskPhoneNumber(phone: string | undefined | null): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '***';
+  if (digits.length <= 4) return '****';
+  return `******${digits.slice(-4)}`;
+}
+
+export interface UnsubscribeTokenPayload {
+  restaurantId: string;
+  customerId: string;
+  purposes: string[];
+  exp: number;
+}
+
+/**
+ * Signs a compact URL-safe token bound to restaurantId, customerId, and allowed purposes (default 90 days).
+ */
+export function signUnsubscribeToken(params: {
+  restaurantId: string;
+  customerId: string;
+  purposes?: string[];
+  ttlDays?: number;
+  nowMs?: number;
+}): string {
+  const {
+    restaurantId,
+    customerId,
+    purposes = ['MARKETING', 'LOYALTY_UPDATES'],
+    ttlDays = 90,
+    nowMs = Date.now(),
+  } = params;
+  const payload: UnsubscribeTokenPayload = {
+    restaurantId: String(restaurantId),
+    customerId: String(customerId),
+    purposes: Array.from(new Set(purposes)),
+    exp: nowMs + ttlDays * 24 * 60 * 60 * 1000,
+  };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`unsub:${body}`)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyUnsubscribeToken(
+  token: string | undefined | null,
+  nowMs: number = Date.now()
+): UnsubscribeTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`unsub:${body}`)
+    .digest('base64url');
+  const a = Buffer.from(expectedSig, 'utf8');
+  const b = Buffer.from(sig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as UnsubscribeTokenPayload;
+    if (
+      !decoded?.restaurantId ||
+      !decoded?.customerId ||
+      !Array.isArray(decoded?.purposes) ||
+      typeof decoded.exp !== 'number' ||
+      nowMs > decoded.exp
+    ) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}

@@ -890,6 +890,17 @@ export async function reverse(
         }
     }
 
+    if (!session) {
+        import('../messaging/attribution')
+            .then(({ reverseAttributionForOrder }) =>
+                reverseAttributionForOrder({
+                    restaurantId,
+                    orderId: orderObjectId.toString(),
+                })
+            )
+            .catch(() => {});
+    }
+
     return { reversedCount, netPointsDelta };
 }
 

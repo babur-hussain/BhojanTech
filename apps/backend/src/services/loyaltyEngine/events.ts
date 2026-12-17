@@ -95,7 +95,7 @@ export type LoyaltyDomainEvent =
           customerId: string;
           voucherId: string;
           code: string;
-          source: 'POINTS' | 'STAMP_CARD' | 'MILESTONE' | 'MANUAL';
+          source: 'POINTS' | 'STAMP_CARD' | 'MILESTONE' | 'MANUAL' | 'JOURNEY';
           expiresAt: string;
       }
     | {
@@ -350,6 +350,16 @@ export function startLoyaltyEventWorker(): Worker | null {
                     return;
                 }
                 console.log(`[LoyaltyEvent:${job.name}]`, JSON.stringify(job.data));
+                import('../messaging/journeys')
+                    .then(({ dispatchLoyaltyEventToJourneys }) =>
+                        dispatchLoyaltyEventToJourneys({
+                            type: job.name as any,
+                            ...(job.data || {}),
+                        } as LoyaltyDomainEvent)
+                    )
+                    .catch((err) => {
+                        console.error(`[Messaging] Journey dispatch error (${job.name}):`, err?.message);
+                    });
             },
             { connection: getRedisConnectionOptions() }
         );

@@ -18,6 +18,9 @@ export interface PostCommitAwardPayload {
   customerAfter: CustomerMilestoneSnapshot;
   orderCreatedAt?: string;
   at?: string;
+  invoiceId?: string;
+  usedCouponCode?: string | null;
+  usedVoucherCode?: string | null;
 }
 
 const AWARDS_QUEUE_NAME = 'loyalty-awards';
@@ -78,6 +81,41 @@ export async function runPostCommitAwards(payload: PostCommitAwardPayload): Prom
       at,
     }),
   ]);
+
+  await (async () => {
+    try {
+      let invId = payload.invoiceId;
+      let usedCouponCode = payload.usedCouponCode;
+      let usedVoucherCode = payload.usedVoucherCode;
+      if (!invId && !usedCouponCode && !usedVoucherCode) {
+        const { Invoice } = await import('../../models/Invoice');
+        const inv = await Invoice.findOne({
+          orderId: payload.orderId,
+          restaurantId: payload.restaurantId,
+        })
+          .select('_id couponSnapshot.code voucherSnapshot.code')
+          .lean();
+        if (inv) {
+          invId = (inv as any)._id?.toString();
+          usedCouponCode = (inv as any).couponSnapshot?.code || null;
+          usedVoucherCode = (inv as any).voucherSnapshot?.code || null;
+        }
+      }
+      const { attributeConversion } = await import('../messaging/attribution');
+      await attributeConversion({
+        restaurantId: payload.restaurantId,
+        customerId: payload.customerId,
+        orderId: payload.orderId,
+        invoiceId: invId,
+        amountINR: payload.grandTotalINR,
+        usedCouponCode,
+        usedVoucherCode,
+        at,
+      });
+    } catch (err: any) {
+      console.error('[Messaging] Conversion attribution error:', err?.message);
+    }
+  })();
 
   return { stamps, milestones };
 }

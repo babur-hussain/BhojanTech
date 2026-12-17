@@ -269,6 +269,14 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
       orderId: order._id.toString(),
       reason: 'Order cancelled',
     }).catch(() => {});
+    import('../services/messaging/attribution')
+      .then(({ reverseAttributionForOrder }) =>
+        reverseAttributionForOrder({
+          restaurantId: req.user!.restaurantId as string,
+          orderId: order._id.toString(),
+        })
+      )
+      .catch(() => {});
     await releaseWalletHold({
       restaurantId: req.user!.restaurantId as string,
       orderId: order._id,
