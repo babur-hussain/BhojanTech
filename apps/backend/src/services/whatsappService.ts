@@ -303,7 +303,7 @@ export const sendStaffInviteWA = async (phone: string, restaurantName: string, i
     return sendWhatsAppNotification(phone, msg, `staff-invite-${phone}`);
 };
 
-async function findActiveLoomiFlowIntegration(restaurantId: string, branchId?: string) {
+export async function findActiveLoomiFlowIntegration(restaurantId: string, branchId?: string) {
     if (branchId) {
         const branchIntegration = await Integration.findOne({
             restaurantId,

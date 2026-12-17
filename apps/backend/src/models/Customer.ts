@@ -43,6 +43,21 @@ export interface ICustomer extends Document {
     referredBy?: string; // referral code of the referrer
     smsOptIn: boolean;
     whatsappOptIn: boolean;
+    preferredLanguage?: 'en' | 'hi';
+    consentState?: {
+        WHATSAPP?: {
+            MARKETING?: 'GRANTED' | 'WITHDRAWN';
+            LOYALTY_UPDATES?: 'GRANTED' | 'WITHDRAWN';
+            TRANSACTIONAL?: 'GRANTED' | 'WITHDRAWN';
+            updatedAt?: Date;
+        };
+        SMS?: {
+            MARKETING?: 'GRANTED' | 'WITHDRAWN';
+            LOYALTY_UPDATES?: 'GRANTED' | 'WITHDRAWN';
+            TRANSACTIONAL?: 'GRANTED' | 'WITHDRAWN';
+            updatedAt?: Date;
+        };
+    };
     dob?: Date;
     notes: string;
     otp?: string;
@@ -80,8 +95,23 @@ const CustomerSchema: Schema = new Schema(
         segment: { type: String, enum: ['VIP', 'REGULAR', 'OCCASIONAL', 'LAPSED', 'NEW'], default: 'NEW' },
         referralCode: { type: String, unique: true, required: true, index: true },
         referredBy: { type: String },
-        smsOptIn: { type: Boolean, default: true },
-        whatsappOptIn: { type: Boolean, default: true },
+        smsOptIn: { type: Boolean, default: false },
+        whatsappOptIn: { type: Boolean, default: false },
+        preferredLanguage: { type: String, enum: ['en', 'hi'] },
+        consentState: {
+            WHATSAPP: {
+                MARKETING: { type: String, enum: ['GRANTED', 'WITHDRAWN'] },
+                LOYALTY_UPDATES: { type: String, enum: ['GRANTED', 'WITHDRAWN'] },
+                TRANSACTIONAL: { type: String, enum: ['GRANTED', 'WITHDRAWN'] },
+                updatedAt: { type: Date },
+            },
+            SMS: {
+                MARKETING: { type: String, enum: ['GRANTED', 'WITHDRAWN'] },
+                LOYALTY_UPDATES: { type: String, enum: ['GRANTED', 'WITHDRAWN'] },
+                TRANSACTIONAL: { type: String, enum: ['GRANTED', 'WITHDRAWN'] },
+                updatedAt: { type: Date },
+            },
+        },
         dob: { type: Date },
         notes: { type: String, default: '' },
         otp: { type: String },

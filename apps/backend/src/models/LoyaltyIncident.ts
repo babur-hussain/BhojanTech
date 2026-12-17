@@ -14,7 +14,10 @@ export interface ILoyaltyIncident extends Document {
       | 'WALLET_BALANCE_CAP_OVERRUN'
       | 'WALLET_HOLD_SHORTFALL'
       | 'WALLET_LATE_CAPTURE'
-      | 'WALLET_SPEND_REVERSAL';
+      | 'WALLET_SPEND_REVERSAL'
+      | 'MESSAGING_FAILURE_SPIKE'
+      | 'MESSAGING_BUDGET_AUTO_PAUSE';
+    journeyId?: mongoose.Types.ObjectId;
     couponId?: mongoose.Types.ObjectId;
     voucherId?: mongoose.Types.ObjectId;
     stampCardId?: mongoose.Types.ObjectId;
@@ -51,9 +54,12 @@ const LoyaltyIncidentSchema: Schema = new Schema(
               'WALLET_HOLD_SHORTFALL',
               'WALLET_LATE_CAPTURE',
               'WALLET_SPEND_REVERSAL',
+              'MESSAGING_FAILURE_SPIKE',
+              'MESSAGING_BUDGET_AUTO_PAUSE',
             ],
             default: 'LOYALTY_SHORTFALL',
         },
+        journeyId: { type: Schema.Types.ObjectId, ref: 'Journey' },
         couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
         voucherId: { type: Schema.Types.ObjectId, ref: 'RewardVoucher' },
         stampCardId: { type: Schema.Types.ObjectId, ref: 'StampCard' },
