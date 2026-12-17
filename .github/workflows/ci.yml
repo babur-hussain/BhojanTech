@@ -7,8 +7,18 @@ on:
     branches: [main, 'feat/**']
 
 jobs:
-  typecheck:
+  typecheck-and-test:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -33,6 +43,11 @@ jobs:
 
       - name: Backend typecheck
         run: pnpm --filter @restaurant/backend typecheck
+
+      - name: Backend tests
+        env:
+          REDIS_URL: redis://localhost:6379
+        run: pnpm --filter @restaurant/backend test
 
       - name: Web typecheck
         run: pnpm --filter @restaurant/web exec tsc --noEmit

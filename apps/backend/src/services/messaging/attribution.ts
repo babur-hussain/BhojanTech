@@ -52,7 +52,11 @@ export async function attributeConversion(params: {
       restaurantId,
       customerId,
       status: { $in: ['SENT', 'HOLDOUT'] },
-      $or: [{ converted: { $exists: false } }, { 'converted.reversedAt': { $ne: null } }],
+      $or: [
+        { 'converted.orderId': { $exists: false } },
+        { 'converted.orderId': null },
+        { 'converted.reversedAt': { $ne: null } },
+      ],
       createdAt: { $gte: maxLookbackDate },
     })
       .populate('journeyId', 'attributionWindowDays')

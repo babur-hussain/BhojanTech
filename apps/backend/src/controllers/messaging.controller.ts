@@ -495,7 +495,7 @@ export const getMessagingOverview = async (req: AuthRequest, res: Response) => {
         LoyaltyIncident.countDocuments({
           restaurantId,
           status: 'OPEN',
-          type: { $in: ['MESSAGING_FAILURE_SPIKE', 'MESSAGING_BUDGET_AUTO_PAUSE'] },
+          kind: { $in: ['MESSAGING_FAILURE_SPIKE', 'MESSAGING_BUDGET_AUTO_PAUSE'] },
         }),
         MessageSuppression.aggregate([
           { $match: { restaurantId: ridObj } },

@@ -920,19 +920,19 @@ export async function checkAndHandleFailureSpike(
 
   const existingOpen = await LoyaltyIncident.findOne({
     restaurantId,
-    type: 'MESSAGING_FAILURE_SPIKE',
+    kind: 'MESSAGING_FAILURE_SPIKE',
     status: 'OPEN',
     ...(journeyId ? { journeyId } : {}),
   });
   if (!existingOpen) {
     await LoyaltyIncident.create({
       restaurantId,
-      type: 'MESSAGING_FAILURE_SPIKE',
+      kind: 'MESSAGING_FAILURE_SPIKE',
       ...(journeyId ? { journeyId } : {}),
       shortfallPoints: 0,
       shortfallINR: 0,
       status: 'OPEN',
-      resolutionNote: `Messaging failure spike detected${journeyKey ? ` on journey ${journeyKey}` : ''}: ${failed}/${recent.length} failed in the last hour.`,
+      notes: `Messaging failure spike detected${journeyKey ? ` on journey ${journeyKey}` : ''}: ${failed}/${recent.length} failed in the last hour.`,
     });
   }
 
@@ -1190,17 +1190,17 @@ export async function processJourneySend(
       );
       const openBudgetInc = await LoyaltyIncident.findOne({
         restaurantId,
-        type: 'MESSAGING_BUDGET_AUTO_PAUSE',
+        kind: 'MESSAGING_BUDGET_AUTO_PAUSE',
         status: 'OPEN',
       });
       if (!openBudgetInc) {
         await LoyaltyIncident.create({
           restaurantId,
-          type: 'MESSAGING_BUDGET_AUTO_PAUSE',
+          kind: 'MESSAGING_BUDGET_AUTO_PAUSE',
           shortfallPoints: 0,
           shortfallINR: Number((monthlySpendINR + unitCost - settings.monthlyBudgetINR).toFixed(2)),
           status: 'OPEN',
-          resolutionNote: `Monthly messaging budget limit (₹${settings.monthlyBudgetINR}) reached; messaging auto-paused.`,
+          notes: `Monthly messaging budget limit (₹${settings.monthlyBudgetINR}) reached; messaging auto-paused.`,
         });
       }
     }

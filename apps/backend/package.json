@@ -7,7 +7,8 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "lint": "eslint \"src/**/*.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && NODE_ENV=test node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.20.9",
@@ -64,6 +65,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/sharp": "^0.32.0",
     "@types/uuid": "^11.0.0",
+    "mongodb-memory-server": "^12.0.0",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.4.5"
   }
