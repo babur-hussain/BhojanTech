@@ -4,8 +4,10 @@ export interface ILoyaltyIncident extends Document {
     restaurantId: mongoose.Types.ObjectId;
     customerId?: mongoose.Types.ObjectId;
     orderId: mongoose.Types.ObjectId;
-    kind?: 'LOYALTY_SHORTFALL' | 'COUPON_OVERRUN';
+    kind?: 'LOYALTY_SHORTFALL' | 'COUPON_OVERRUN' | 'VOUCHER_OVERRUN' | 'STAMP_REVERSAL_AFTER_USE';
     couponId?: mongoose.Types.ObjectId;
+    voucherId?: mongoose.Types.ObjectId;
+    stampCardId?: mongoose.Types.ObjectId;
     shortfallPoints: number;
     shortfallINR: number;
     status: 'OPEN' | 'RESOLVED';
@@ -25,10 +27,12 @@ const LoyaltyIncidentSchema: Schema = new Schema(
         orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true },
         kind: {
             type: String,
-            enum: ['LOYALTY_SHORTFALL', 'COUPON_OVERRUN'],
+            enum: ['LOYALTY_SHORTFALL', 'COUPON_OVERRUN', 'VOUCHER_OVERRUN', 'STAMP_REVERSAL_AFTER_USE'],
             default: 'LOYALTY_SHORTFALL',
         },
         couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
+        voucherId: { type: Schema.Types.ObjectId, ref: 'RewardVoucher' },
+        stampCardId: { type: Schema.Types.ObjectId, ref: 'StampCard' },
         shortfallPoints: { type: Number, default: 0, min: 0 },
         shortfallINR: { type: Number, default: 0, min: 0 },
         status: { type: String, enum: ['OPEN', 'RESOLVED'], default: 'OPEN' },

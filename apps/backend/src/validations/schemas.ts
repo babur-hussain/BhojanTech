@@ -158,6 +158,12 @@ export const loyaltySettingsBodySchema = z.object({
   minimumRedemptionPoints: z.number().min(0, 'minimumRedemptionPoints must be >= 0').optional(),
   maxRedemptionPercent: z.number().min(0, 'maxRedemptionPercent must be 0-100').max(100, 'maxRedemptionPercent must be 0-100').optional(),
   reuseCodeAfterCancel: z.boolean().optional(),
+  rewardsEnabled: z.boolean().optional(),
+  stampsEnabled: z.boolean().optional(),
+  refundPointsOnVoucherExpiry: z.boolean().optional(),
+  voucherExtensionDaysOnOrderCancel: z.number().int().min(0, 'voucherExtensionDaysOnOrderCancel must be 0-30').max(30, 'voucherExtensionDaysOnOrderCancel must be 0-30').optional(),
+  maxActiveVouchersPerCustomer: z.number().int().min(1, 'maxActiveVouchersPerCustomer must be 1-50').max(50, 'maxActiveVouchersPerCustomer must be 1-50').optional(),
+  maxManualVouchersPerDay: z.number().int().min(1, 'maxManualVouchersPerDay must be 1-500').max(500, 'maxManualVouchersPerDay must be 1-500').optional(),
   expiryMonths: z.number().int().min(0, 'expiryMonths must be >= 0').optional(),
   firstVisitBonusPoints: z.number().min(0, 'firstVisitBonusPoints must be >= 0').optional(),
   referralBonusPoints: z.number().min(0, 'referralBonusPoints must be >= 0').optional(),
@@ -416,6 +422,252 @@ export const customerQuoteBodySchema = z.object({
   grandTotalINR: z.number().min(0).optional(),
   redeemPoints: z.number().int().min(0).optional().default(0),
   couponCode: z.string().trim().max(32).optional(),
+  voucherCode: z.string().trim().max(32).optional(),
+});
+
+// ─── Rewards, Vouchers, Stamps & Milestones Schemas ──────────────────────────
+
+export const rewardTemplateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    kind: z.enum(['FREE_ITEM', 'FLAT', 'PERCENT']),
+    freeItem: z
+      .object({
+        menuItemId: z.string().min(1),
+        name: z.string().optional(),
+        quantity: z.number().int().min(1).max(20).optional().default(1),
+      })
+      .optional(),
+    value: z.number().min(0).optional().default(0),
+    maxDiscountINR: z.number().positive().nullable().optional(),
+    applicability: z
+      .object({
+        categoryIds: z.array(z.string()).optional().default([]),
+        menuItemIds: z.array(z.string()).optional().default([]),
+      })
+      .optional()
+      .default({ categoryIds: [], menuItemIds: [] }),
+    conditions: z
+      .object({
+        minBillINR: z.number().min(0).nullable().optional(),
+        orderTypes: z.array(z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY'])).optional().default([]),
+        channels: z.array(z.enum(['POS', 'ONLINE', 'QR'])).optional().default([]),
+        daysOfWeek: z.array(z.number().int().min(0).max(6)).optional().default([]),
+        timeFrom: z.string().regex(hhmmRegex, 'timeFrom must be HH:mm').optional().or(z.literal('')),
+        timeTo: z.string().regex(hhmmRegex, 'timeTo must be HH:mm').optional().or(z.literal('')),
+      })
+      .optional()
+      .default({ orderTypes: [], channels: [], daysOfWeek: [] }),
+    termsText: z.string().trim().max(1000).optional(),
+  })
+  .superRefine((tpl, ctx) => {
+    if (tpl.kind === 'FREE_ITEM' && !tpl.freeItem?.menuItemId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['freeItem', 'menuItemId'],
+        message: 'freeItem.menuItemId is required for FREE_ITEM reward',
+      });
+    }
+    if (tpl.kind === 'FLAT' && tpl.value <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: 'FLAT value must be > 0',
+      });
+    }
+    if (tpl.kind === 'PERCENT' && (tpl.value <= 0 || tpl.value > 100)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: 'PERCENT value must be between 0.01 and 100',
+      });
+    }
+  });
+
+export const loyaltyRewardBodySchema = z
+  .object({
+    branchIds: z.array(z.string()).optional().default([]),
+    name: z.string().trim().min(2, 'Reward name must be at least 2 characters').max(120),
+    description: z.string().trim().max(500).optional(),
+    imageUrl: z.string().trim().max(500).optional().or(z.literal('')),
+    sortOrder: z.number().int().min(0).optional().default(0),
+    isActive: z.boolean().optional().default(true),
+    costPoints: z.number().int().min(1, 'costPoints must be > 0'),
+    minTier: z.enum(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM']).nullable().optional(),
+    validFrom: z.coerce.date().nullable().optional(),
+    validTo: z.coerce.date().nullable().optional(),
+    stockTotal: z.number().int().min(1).nullable().optional(),
+    stockRemaining: z.number().int().min(0).nullable().optional(),
+    perCustomerLimit: z.number().int().min(1).nullable().optional(),
+    perCustomerCooldownDays: z.number().int().min(0).max(3650).optional().default(0),
+    voucherValidityDays: z.number().int().min(1).max(365).optional().default(30),
+    termsText: z.string().trim().max(1000).optional(),
+    template: rewardTemplateSchema,
+  })
+  .superRefine((data, ctx) => {
+    if (data.validFrom && data.validTo && data.validFrom > data.validTo) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validTo'],
+        message: 'validTo must be on or after validFrom',
+      });
+    }
+  });
+
+export const stampProgramBodySchema = z
+  .object({
+    branchIds: z.array(z.string()).optional().default([]),
+    name: z.string().trim().min(2, 'Program name must be at least 2 characters').max(120),
+    isActive: z.boolean().optional().default(true),
+    validFrom: z.coerce.date().nullable().optional(),
+    validTo: z.coerce.date().nullable().optional(),
+    stampsRequired: z.number().int().min(2, 'stampsRequired must be 2-50').max(50, 'stampsRequired must be 2-50'),
+    earnMode: z.enum(['PER_VISIT', 'PER_ITEM', 'MIN_BILL']),
+    qualifying: z
+      .object({
+        categoryIds: z.array(z.string()).optional().default([]),
+        menuItemIds: z.array(z.string()).optional().default([]),
+      })
+      .optional()
+      .default({ categoryIds: [], menuItemIds: [] }),
+    minBillINR: z.number().min(0).nullable().optional(),
+    orderTypes: z.array(z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY'])).optional().default([]),
+    channels: z.array(z.enum(['POS', 'ONLINE', 'QR'])).optional().default([]),
+    maxStampsPerOrder: z.number().int().min(1).max(50).optional(),
+    maxStampsPerDay: z.number().int().min(1).max(100).nullable().optional(),
+    rewardTemplate: rewardTemplateSchema,
+    voucherValidityDays: z.number().int().min(1).max(365).optional().default(30),
+    cardExpiryDays: z.number().int().min(1).max(3650).nullable().optional(),
+    expiryBasis: z.enum(['FIRST_STAMP', 'LAST_STAMP']).optional().default('LAST_STAMP'),
+    carryOverExtraStamps: z.boolean().optional().default(true),
+    artwork: z
+      .object({
+        emoji: z.string().max(16).optional(),
+        imageUrl: z.string().max(500).optional().or(z.literal('')),
+      })
+      .optional()
+      .default({ emoji: '☕' }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.validFrom && data.validTo && data.validFrom > data.validTo) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validTo'],
+        message: 'validTo must be on or after validFrom',
+      });
+    }
+    if (data.earnMode === 'MIN_BILL' && (!data.minBillINR || data.minBillINR <= 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['minBillINR'],
+        message: 'minBillINR > 0 is required for MIN_BILL earn mode',
+      });
+    }
+    if (!data.rewardTemplate.name) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['rewardTemplate', 'name'],
+        message: 'rewardTemplate.name is required',
+      });
+    }
+  });
+
+export const milestoneBodySchema = z
+  .object({
+    branchIds: z.array(z.string()).optional().default([]),
+    name: z.string().trim().min(2, 'Milestone name must be at least 2 characters').max(120),
+    isActive: z.boolean().optional().default(true),
+    trigger: z.object({
+      type: z.enum(['VISIT_COUNT', 'LIFETIME_SPEND', 'TIER_REACHED', 'BIRTHDAY', 'FIRST_ORDER']),
+      threshold: z.number().min(1).nullable().optional(),
+      tier: z.enum(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM']).nullable().optional(),
+      repeat: z.enum(['ONCE', 'EVERY_N', 'YEARLY']).optional().default('ONCE'),
+      birthdayWindow: z.enum(['DAY', 'MONTH']).optional().default('DAY'),
+    }),
+    grant: z.object({
+      type: z.enum(['BONUS_POINTS', 'VOUCHER']),
+      points: z.number().int().min(1).optional(),
+      rewardTemplate: rewardTemplateSchema.nullable().optional(),
+      voucherValidityDays: z.number().int().min(1).max(365).optional().default(30),
+    }),
+    validFrom: z.coerce.date().nullable().optional(),
+    validTo: z.coerce.date().nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if ((data.trigger.type === 'VISIT_COUNT' || data.trigger.type === 'LIFETIME_SPEND') && !data.trigger.threshold) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['trigger', 'threshold'],
+        message: 'trigger.threshold is required for visit or spend milestones',
+      });
+    }
+    if (data.trigger.type === 'TIER_REACHED' && !data.trigger.tier) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['trigger', 'tier'],
+        message: 'trigger.tier is required for TIER_REACHED milestones',
+      });
+    }
+    if (data.trigger.repeat === 'EVERY_N' && data.trigger.type !== 'VISIT_COUNT') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['trigger', 'repeat'],
+        message: 'EVERY_N repeat is only valid for VISIT_COUNT triggers',
+      });
+    }
+    if (data.trigger.repeat === 'YEARLY' && data.trigger.type !== 'BIRTHDAY') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['trigger', 'repeat'],
+        message: 'YEARLY repeat is only valid for BIRTHDAY triggers',
+      });
+    }
+    if (data.grant.type === 'BONUS_POINTS' && (!data.grant.points || data.grant.points <= 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['grant', 'points'],
+        message: 'grant.points > 0 is required for BONUS_POINTS grant',
+      });
+    }
+    if (data.grant.type === 'VOUCHER' && (!data.grant.rewardTemplate || !data.grant.rewardTemplate.name)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['grant', 'rewardTemplate'],
+        message: 'grant.rewardTemplate with name is required for VOUCHER grant',
+      });
+    }
+  });
+
+export const voucherVoidBodySchema = z.object({
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+  refundPoints: z.boolean().optional().default(false),
+});
+
+export const manualVoucherIssueBodySchema = z
+  .object({
+    rewardId: z.string().optional(),
+    rewardTemplate: rewardTemplateSchema.optional(),
+    voucherValidityDays: z.number().int().min(1).max(365).optional().default(30),
+    reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+    idempotencyKey: z.string().trim().min(4, 'idempotencyKey is required').max(128),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.rewardId && (!data.rewardTemplate || !data.rewardTemplate.name)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['rewardTemplate'],
+        message: 'Provide rewardId or rewardTemplate with name',
+      });
+    }
+  });
+
+export const rewardClaimBodySchema = z.object({
+  idempotencyKey: z.string().trim().min(4, 'idempotencyKey is required').max(128),
+});
+
+export const posRewardClaimBodySchema = z.object({
+  customerPhone: z.string().trim().min(10, 'Customer phone is required').max(20),
+  idempotencyKey: z.string().trim().min(4, 'idempotencyKey is required').max(128),
 });
 
 // ─── Expense / TDS Schemas ────────────────────────────────────────────────────

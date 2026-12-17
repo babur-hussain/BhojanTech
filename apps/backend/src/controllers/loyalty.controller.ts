@@ -56,6 +56,12 @@ const LOYALTY_SETTINGS_WHITELIST = [
     'tierQualifiesOn',
     'maxManualAdjustmentPoints',
     'reuseCodeAfterCancel',
+    'rewardsEnabled',
+    'stampsEnabled',
+    'refundPointsOnVoucherExpiry',
+    'voucherExtensionDaysOnOrderCancel',
+    'maxActiveVouchersPerCustomer',
+    'maxManualVouchersPerDay',
     'smsLanguage',
     'msg91AuthKey',
     'msg91SenderId',
@@ -83,6 +89,7 @@ export const getLoyaltySettings = async (req: AuthRequest, res: Response) => {
         if (!canManage) {
             settingsObj.msg91AuthKey = maskSecret(settingsObj.msg91AuthKey);
         }
+        settingsObj.maxVouchersPerOrder = 1;
 
         return res.json({ settings: settingsObj });
     } catch (err) {
@@ -480,7 +487,25 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                             redeemed: {
                                 $sum: {
                                     $cond: [
+                                        { $in: ['$type', ['REDEEMED', 'REWARD_CLAIM']] },
+                                        { $abs: '$points' },
+                                        0,
+                                    ],
+                                },
+                            },
+                            pointsDiscountRedeemed: {
+                                $sum: {
+                                    $cond: [
                                         { $eq: ['$type', 'REDEEMED'] },
+                                        { $abs: '$points' },
+                                        0,
+                                    ],
+                                },
+                            },
+                            rewardClaimed: {
+                                $sum: {
+                                    $cond: [
+                                        { $eq: ['$type', 'REWARD_CLAIM'] },
                                         { $abs: '$points' },
                                         0,
                                     ],
@@ -537,6 +562,7 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
 
         let pointsIssued = 0;
         let pointsRedeemed = 0;
+        let pointsRedeemedOnRewards = 0;
         let pointsExpired = 0;
         let pointsReversed = 0;
 
@@ -547,6 +573,9 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                 pointsIssued += row.positivePoints || 0;
             } else if (row._id === 'REDEEMED') {
                 pointsRedeemed += row.negativePoints || 0;
+            } else if (row._id === 'REWARD_CLAIM') {
+                pointsRedeemed += row.negativePoints || 0;
+                pointsRedeemedOnRewards += row.negativePoints || 0;
             } else if (row._id === 'EXPIRED') {
                 pointsExpired += row.negativePoints || 0;
             } else if (row._id === 'REVERSAL') {
@@ -572,6 +601,7 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
             rangeDays,
             pointsIssued,
             pointsRedeemed,
+            pointsRedeemedOnRewards,
             pointsExpired,
             pointsReversed,
             redemptionRate,
@@ -594,6 +624,8 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                 date: d._id,
                 issued: d.issued,
                 redeemed: d.redeemed,
+                pointsDiscountRedeemed: d.pointsDiscountRedeemed || 0,
+                rewardClaimed: d.rewardClaimed || 0,
                 expired: d.expired,
             })),
         });

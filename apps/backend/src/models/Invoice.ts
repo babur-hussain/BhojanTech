@@ -82,6 +82,22 @@ export interface IInvoice extends Document {
       discountINR: number;
     }[];
   };
+  voucherSnapshot?: {
+    kind: 'VOUCHER';
+    voucherId: string;
+    rewardId?: string;
+    source: 'POINTS' | 'STAMP_CARD' | 'MILESTONE' | 'MANUAL';
+    name: string;
+    code: string;
+    templateKind: 'FREE_ITEM' | 'FLAT' | 'PERCENT';
+    discountINR: number;
+    allocations: {
+      menuItemId?: string;
+      categoryId?: string;
+      name?: string;
+      discountINR: number;
+    }[];
+  };
 }
 
 const InvoiceSchema: Schema = new Schema(
@@ -133,6 +149,24 @@ const InvoiceSchema: Schema = new Schema(
       name: { type: String },
       code: { type: String },
       type: { type: String, enum: ['PERCENT', 'FLAT', 'BOGO'] },
+      discountINR: { type: Number },
+      allocations: [
+        {
+          menuItemId: { type: String },
+          categoryId: { type: String },
+          name: { type: String },
+          discountINR: { type: Number },
+        },
+      ],
+    },
+    voucherSnapshot: {
+      kind: { type: String, enum: ['VOUCHER'] },
+      voucherId: { type: String },
+      rewardId: { type: String },
+      source: { type: String, enum: ['POINTS', 'STAMP_CARD', 'MILESTONE', 'MANUAL'] },
+      name: { type: String },
+      code: { type: String },
+      templateKind: { type: String, enum: ['FREE_ITEM', 'FLAT', 'PERCENT'] },
       discountINR: { type: Number },
       allocations: [
         {

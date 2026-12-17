@@ -150,6 +150,9 @@ export async function createLotAndCredit(params: {
     idempotencyKey?: string;
     actorUserId?: string | mongoose.Types.ObjectId;
     reason?: string;
+    rewardId?: string | mongoose.Types.ObjectId;
+    voucherId?: string | mongoose.Types.ObjectId;
+    milestoneId?: string | mongoose.Types.ObjectId;
     session?: ClientSession | null;
 }): Promise<{ pointsCredited: number; newBalance: number; txId?: string; alreadyApplied?: boolean }> {
     const {
@@ -165,6 +168,9 @@ export async function createLotAndCredit(params: {
         idempotencyKey,
         actorUserId,
         reason,
+        rewardId,
+        voucherId,
+        milestoneId,
         session,
     } = params;
 
@@ -216,6 +222,9 @@ export async function createLotAndCredit(params: {
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(actorUserId ? { actorUserId } : {}),
         ...(reason ? { reason } : {}),
+        ...(rewardId ? { rewardId } : {}),
+        ...(voucherId ? { voucherId } : {}),
+        ...(milestoneId ? { milestoneId } : {}),
     };
 
     let createdTx: any;
@@ -276,11 +285,13 @@ export async function consumeLotsFIFO(params: {
     description?: string;
     actorUserId?: string | mongoose.Types.ObjectId;
     reason?: string;
+    rewardId?: string | mongoose.Types.ObjectId;
+    voucherId?: string | mongoose.Types.ObjectId;
     allowHeldBalance?: boolean;
     session?: ClientSession | null;
     now?: Date;
 }): Promise<
-    | { discountINR: number; newBalance: number; consumed: { lotId: mongoose.Types.ObjectId; points: number }[]; alreadyApplied?: boolean }
+    | { discountINR: number; newBalance: number; consumed: { lotId: mongoose.Types.ObjectId; points: number }[]; txId?: string; alreadyApplied?: boolean }
     | { error: string }
 > {
     const {
@@ -295,6 +306,8 @@ export async function consumeLotsFIFO(params: {
         description,
         actorUserId,
         reason,
+        rewardId,
+        voucherId,
         allowHeldBalance = false,
         session = null,
         now = new Date(),
@@ -308,6 +321,7 @@ export async function consumeLotsFIFO(params: {
                 discountINR,
                 newBalance: existing.balanceAfter,
                 consumed: existing.consumed || [],
+                txId: existing._id.toString(),
                 alreadyApplied: true,
             };
         }
@@ -389,10 +403,13 @@ export async function consumeLotsFIFO(params: {
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(actorUserId ? { actorUserId } : {}),
         ...(reason ? { reason } : {}),
+        ...(rewardId ? { rewardId } : {}),
+        ...(voucherId ? { voucherId } : {}),
     };
 
     try {
-        await LoyaltyTransaction.create([txDoc], session ? { session } : undefined);
+        const [createdTx] = await LoyaltyTransaction.create([txDoc], session ? { session } : undefined);
+        return { discountINR, newBalance: balanceAfter, consumed, txId: createdTx._id.toString() };
     } catch (err: any) {
         if (idempotencyKey && isDuplicateKeyError(err)) {
             const existing = await LoyaltyTransaction.findOne({ idempotencyKey }).session(session);
@@ -401,14 +418,13 @@ export async function consumeLotsFIFO(params: {
                     discountINR,
                     newBalance: existing.balanceAfter,
                     consumed: existing.consumed || [],
+                    txId: existing._id.toString(),
                     alreadyApplied: true,
                 };
             }
         }
         throw err;
     }
-
-    return { discountINR, newBalance: balanceAfter, consumed };
 }
 
 /**

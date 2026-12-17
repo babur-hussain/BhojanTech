@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type LoyaltyTxType = 'EARNED' | 'REDEEMED' | 'BONUS' | 'EXPIRED' | 'APOLOGY_BONUS' | 'REVERSAL' | 'ADJUSTMENT';
+export type LoyaltyTxType = 'EARNED' | 'REDEEMED' | 'REWARD_CLAIM' | 'BONUS' | 'EXPIRED' | 'APOLOGY_BONUS' | 'REVERSAL' | 'ADJUSTMENT';
 
 export interface ILoyaltyTransaction extends Document {
     customerId: mongoose.Types.ObjectId;
@@ -16,6 +16,9 @@ export interface ILoyaltyTransaction extends Document {
     consumed?: { lotId: mongoose.Types.ObjectId; points: number }[];
     actorUserId?: mongoose.Types.ObjectId;
     reason?: string;
+    rewardId?: mongoose.Types.ObjectId;
+    voucherId?: mongoose.Types.ObjectId;
+    milestoneId?: mongoose.Types.ObjectId;
 }
 
 const LoyaltyTransactionSchema: Schema = new Schema(
@@ -23,7 +26,7 @@ const LoyaltyTransactionSchema: Schema = new Schema(
         customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
         orderId: { type: Schema.Types.ObjectId, ref: 'Order' },
-        type: { type: String, enum: ['EARNED', 'REDEEMED', 'BONUS', 'EXPIRED', 'APOLOGY_BONUS', 'REVERSAL', 'ADJUSTMENT'], required: true },
+        type: { type: String, enum: ['EARNED', 'REDEEMED', 'REWARD_CLAIM', 'BONUS', 'EXPIRED', 'APOLOGY_BONUS', 'REVERSAL', 'ADJUSTMENT'], required: true },
         points: { type: Number, required: true },
         balanceBefore: { type: Number, required: true },
         balanceAfter: { type: Number, required: true },
@@ -38,6 +41,9 @@ const LoyaltyTransactionSchema: Schema = new Schema(
         ],
         actorUserId: { type: Schema.Types.ObjectId, ref: 'User' },
         reason: { type: String },
+        rewardId: { type: Schema.Types.ObjectId, ref: 'LoyaltyReward' },
+        voucherId: { type: Schema.Types.ObjectId, ref: 'RewardVoucher' },
+        milestoneId: { type: Schema.Types.ObjectId, ref: 'LoyaltyMilestone' },
     },
     { timestamps: true }
 );

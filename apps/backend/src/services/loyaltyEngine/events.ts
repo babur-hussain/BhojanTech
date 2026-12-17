@@ -80,6 +80,77 @@ export type LoyaltyDomainEvent =
           orderId: string;
           customerId?: string;
           discountINR: number;
+      }
+    | {
+          type: 'REWARD_CLAIMED';
+          restaurantId: string;
+          customerId: string;
+          rewardId: string;
+          voucherId: string;
+          costPoints: number;
+      }
+    | {
+          type: 'VOUCHER_ISSUED';
+          restaurantId: string;
+          customerId: string;
+          voucherId: string;
+          code: string;
+          source: 'POINTS' | 'STAMP_CARD' | 'MILESTONE' | 'MANUAL';
+          expiresAt: string;
+      }
+    | {
+          type: 'VOUCHER_USED';
+          restaurantId: string;
+          customerId: string;
+          voucherId: string;
+          code: string;
+          orderId: string;
+          discountINR: number;
+      }
+    | {
+          type: 'VOUCHER_EXPIRING';
+          restaurantId: string;
+          customerId: string;
+          voucherId: string;
+          code: string;
+          expiresAt: string;
+      }
+    | {
+          type: 'VOUCHER_EXPIRED';
+          restaurantId: string;
+          customerId: string;
+          voucherId: string;
+          code: string;
+          refundedPoints?: number;
+      }
+    | {
+          type: 'STAMP_ADDED';
+          restaurantId: string;
+          customerId: string;
+          programId: string;
+          cardId: string;
+          orderId: string;
+          stampsAdded: number;
+          stampCount: number;
+          stampsRequired: number;
+      }
+    | {
+          type: 'STAMP_CARD_COMPLETED';
+          restaurantId: string;
+          customerId: string;
+          programId: string;
+          cardId: string;
+          voucherId?: string;
+      }
+    | {
+          type: 'MILESTONE_GRANTED';
+          restaurantId: string;
+          customerId: string;
+          milestoneId: string;
+          occurrenceKey: string;
+          grantType: 'BONUS_POINTS' | 'VOUCHER';
+          points?: number;
+          voucherId?: string;
       };
 
 const LOYALTY_QUEUE_NAME = 'loyalty-events';
