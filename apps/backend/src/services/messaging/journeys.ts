@@ -22,6 +22,7 @@ import { TemplateCategory } from '../../models/MessageTemplate';
 import { ConsentChannel, ConsentPurpose } from '../../models/CustomerConsent';
 import { getISTDateISO, getISTDayRange } from '../../utils/istDate';
 import { maskPhoneNumber, signUnsubscribeToken } from '../../utils/security';
+import { AppError } from '../../utils/AppError';
 import { adjust } from '../loyaltyEngine';
 import { LoyaltyDomainEvent, publishLoyaltyEvent } from '../loyaltyEngine/events';
 import { generateUniqueVoucherCode, resolveTemplateSnapshot } from '../rewardEngine/vouchers';
@@ -203,10 +204,10 @@ export const BUILT_IN_JOURNEYS: JourneyDefinition[] = [
   },
   {
     key: 'WINBACK_14',
-    name: 'Win-Back (14 Days Lapsed)',
+    name: 'Win-Back Stage 1',
     isEnabled: false,
     category: 'MARKETING',
-    trigger: { kind: 'SCHEDULE', lapsedDays: 14 },
+    trigger: { kind: 'SCHEDULE', lapsedDays: 30 },
     delayMinutes: 0,
     sendWindowHours: 48,
     conditions: { tiers: [], segments: [], branchIds: [] },
@@ -219,10 +220,10 @@ export const BUILT_IN_JOURNEYS: JourneyDefinition[] = [
   },
   {
     key: 'WINBACK_30',
-    name: 'Win-Back (30 Days Lapsed)',
+    name: 'Win-Back Stage 2',
     isEnabled: false,
     category: 'MARKETING',
-    trigger: { kind: 'SCHEDULE', lapsedDays: 30 },
+    trigger: { kind: 'SCHEDULE', lapsedDays: 60 },
     delayMinutes: 0,
     sendWindowHours: 48,
     conditions: { tiers: [], segments: [], branchIds: [] },
@@ -235,10 +236,10 @@ export const BUILT_IN_JOURNEYS: JourneyDefinition[] = [
   },
   {
     key: 'WINBACK_60',
-    name: 'Win-Back (60 Days Lapsed)',
+    name: 'Win-Back Stage 3',
     isEnabled: false,
     category: 'MARKETING',
-    trigger: { kind: 'SCHEDULE', lapsedDays: 60 },
+    trigger: { kind: 'SCHEDULE', lapsedDays: 90 },
     delayMinutes: 0,
     sendWindowHours: 48,
     conditions: { tiers: [], segments: [], branchIds: [] },
@@ -307,7 +308,13 @@ function mergeJourneyDoc(def: JourneyDefinition, override?: IJourney | null): Jo
     name: override.name || def.name,
     isEnabled: override.isEnabled,
     category: override.category || def.category,
-    trigger: def.trigger,
+    trigger:
+      def.trigger.kind === 'SCHEDULE'
+        ? {
+            kind: 'SCHEDULE',
+            lapsedDays: override.trigger?.lapsedDays ?? def.trigger.lapsedDays,
+          }
+        : def.trigger,
     delayMinutes: override.delayMinutes ?? def.delayMinutes,
     sendWindowHours: override.sendWindowHours ?? def.sendWindowHours,
     conditions: {
@@ -435,6 +442,7 @@ export async function updateJourney(
   key: string,
   patch: Partial<{
     isEnabled: boolean;
+    lapsedDays: number;
     delayMinutes: number;
     sendWindowHours: number;
     conditions: {
@@ -454,6 +462,33 @@ export async function updateJourney(
   }>
 ) {
   const doc = await ensureJourneyDoc(restaurantId, key);
+
+  if (patch.lapsedDays !== undefined) {
+    if (doc.trigger?.kind !== 'SCHEDULE') {
+      throw new AppError('lapsedDays is only configurable on win-back scheduled journeys', 400, 'INVALID_JOURNEY_PATCH');
+    }
+    const nextDays = Math.trunc(Number(patch.lapsedDays));
+    if (!Number.isFinite(nextDays) || nextDays < 7 || nextDays > 365) {
+      throw new AppError('Win-back lapsedDays must be an integer between 7 and 365', 400, 'INVALID_WINBACK_DAYS');
+    }
+    const winbackKeys = ['WINBACK_14', 'WINBACK_30', 'WINBACK_60'] as const;
+    const overrides = await Journey.find({ restaurantId, key: { $in: [...winbackKeys] } }).lean();
+    const overrideMap = new Map(overrides.map((o) => [o.key, o]));
+    const defaultByKey: Record<string, number> = { WINBACK_14: 30, WINBACK_30: 60, WINBACK_60: 90 };
+    const values = winbackKeys.map((wk) => {
+      if (wk === key) return nextDays;
+      return overrideMap.get(wk)?.trigger?.lapsedDays ?? defaultByKey[wk];
+    });
+    if (!(values[0] < values[1] && values[1] < values[2])) {
+      throw new AppError(
+        `Win-back lapsedDays must be strictly increasing across stages (${values[0]}, ${values[1]}, ${values[2]})`,
+        400,
+        'INVALID_WINBACK_DAYS'
+      );
+    }
+    doc.trigger = { kind: 'SCHEDULE', lapsedDays: nextDays };
+    doc.markModified('trigger');
+  }
 
   if (typeof patch.isEnabled === 'boolean') {
     doc.isEnabled = patch.isEnabled;
@@ -1451,7 +1486,7 @@ export async function runWinbackCron(now: Date = new Date()): Promise<{ enrolled
     const settings = await getOrInitMessagingSettings(restaurantId);
     if (!settings.messagingEnabled || settings.messagingPaused) continue;
 
-    const lapsedDays = jDoc.trigger?.lapsedDays || (jDoc.key === 'WINBACK_60' ? 60 : jDoc.key === 'WINBACK_30' ? 30 : 14);
+    const lapsedDays = jDoc.trigger?.lapsedDays || (jDoc.key === 'WINBACK_60' ? 90 : jDoc.key === 'WINBACK_30' ? 60 : 30);
     const upperCutoff = new Date(now.getTime() - lapsedDays * 24 * 60 * 60 * 1000);
     const lowerCutoff = new Date(upperCutoff.getTime() - 24 * 60 * 60 * 1000);
 

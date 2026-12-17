@@ -139,6 +139,9 @@ export default function Messaging() {
     try {
       await api.put(`/messaging/journeys/${editingJourney.key}`, {
         isEnabled: editingJourney.isEnabled,
+        ...(editingJourney.trigger?.kind === 'SCHEDULE'
+          ? { lapsedDays: Number(editingJourney.trigger.lapsedDays) }
+          : {}),
         delayMinutes: Number(editingJourney.delayMinutes),
         sendWindowHours: Number(editingJourney.sendWindowHours),
         priority: Number(editingJourney.priority),
@@ -942,6 +945,26 @@ export default function Messaging() {
             )}
 
             <div className="space-y-3 text-xs">
+              {editingJourney.trigger?.kind === 'SCHEDULE' && (
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Lapsed Days Threshold (7–365, strictly increasing across Win-Back stages)
+                  </label>
+                  <input
+                    type="number"
+                    min={7}
+                    max={365}
+                    value={editingJourney.trigger?.lapsedDays ?? 30}
+                    onChange={(e) =>
+                      setEditingJourney({
+                        ...editingJourney,
+                        trigger: { ...editingJourney.trigger, lapsedDays: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full border rounded-lg px-3 py-2"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block font-semibold mb-1">Delay (minutes)</label>
                 <input
