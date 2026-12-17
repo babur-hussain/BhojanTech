@@ -3,6 +3,7 @@ import { Permission } from '@restaurant/types';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
 import {
   adminExtendGiftCardHandler,
+  adminReissueGiftCardHandler,
   adminVoidGiftCardHandler,
   issueAdminOrPosGiftCard,
   listAdminGiftCards,
@@ -21,6 +22,7 @@ const issuePerm = requirePermission([
 router.get('/', manage, listAdminGiftCards);
 router.post('/issue', issuePerm, issueAdminOrPosGiftCard);
 router.post('/:id/void', manage, adminVoidGiftCardHandler);
+router.post('/:id/reissue', manage, adminReissueGiftCardHandler);
 router.post('/:id/extend', manage, adminExtendGiftCardHandler);
 
 export default router;

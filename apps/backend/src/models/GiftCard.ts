@@ -30,6 +30,11 @@ export interface IGiftCard extends Document {
   razorpayPaymentId?: string;
   activatedAt?: Date;
   revealedAt?: Date;
+  revealFailed?: boolean;
+  reissuedFromId?: mongoose.Types.ObjectId;
+  reissuedToId?: mongoose.Types.ObjectId;
+  reissuedBy?: mongoose.Types.ObjectId;
+  reissuedAt?: Date;
   voidedReason?: string;
   voidedBy?: mongoose.Types.ObjectId;
   issuedByUserId?: mongoose.Types.ObjectId;
@@ -74,6 +79,11 @@ const GiftCardSchema: Schema = new Schema(
     razorpayPaymentId: { type: String },
     activatedAt: { type: Date },
     revealedAt: { type: Date },
+    revealFailed: { type: Boolean, default: false },
+    reissuedFromId: { type: Schema.Types.ObjectId, ref: 'GiftCard' },
+    reissuedToId: { type: Schema.Types.ObjectId, ref: 'GiftCard' },
+    reissuedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    reissuedAt: { type: Date },
     voidedReason: { type: String },
     voidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     issuedByUserId: { type: Schema.Types.ObjectId, ref: 'User' },

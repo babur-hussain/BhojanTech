@@ -16,7 +16,8 @@ export interface ILoyaltyIncident extends Document {
       | 'WALLET_LATE_CAPTURE'
       | 'WALLET_SPEND_REVERSAL'
       | 'MESSAGING_FAILURE_SPIKE'
-      | 'MESSAGING_BUDGET_AUTO_PAUSE';
+      | 'MESSAGING_BUDGET_AUTO_PAUSE'
+      | 'GIFTCARD_REVEAL_FAILED';
     journeyId?: mongoose.Types.ObjectId;
     couponId?: mongoose.Types.ObjectId;
     voucherId?: mongoose.Types.ObjectId;
@@ -56,6 +57,7 @@ const LoyaltyIncidentSchema: Schema = new Schema(
               'WALLET_SPEND_REVERSAL',
               'MESSAGING_FAILURE_SPIKE',
               'MESSAGING_BUDGET_AUTO_PAUSE',
+              'GIFTCARD_REVEAL_FAILED',
             ],
             default: 'LOYALTY_SHORTFALL',
         },

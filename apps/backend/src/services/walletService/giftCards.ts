@@ -10,6 +10,7 @@ import {
 } from '../../utils/security';
 import { GiftCard, IGiftCard } from '../../models/GiftCard';
 import { LoyaltyIncident } from '../../models/LoyaltyIncident';
+import { AuditLog } from '../../models/AuditLog';
 import { Wallet } from '../../models/Wallet';
 import { publishLoyaltyEvent } from '../loyaltyEngine/events';
 import {
@@ -40,19 +41,50 @@ function revealRedisKey(restaurantId: string, giftCardId: string): string {
   return `gc:reveal:${restaurantId}:${giftCardId}`;
 }
 
-async function storeEncryptedReveal(restaurantId: string, giftCardId: string, rawCode: string): Promise<void> {
+async function storeEncryptedReveal(
+  restaurantId: string,
+  giftCardId: string,
+  rawCode: string
+): Promise<boolean> {
   const formatted = formatGiftCardCode(rawCode);
   const enc = encryptTransientSecret(formatted);
   const key = revealRedisKey(restaurantId, giftCardId);
   if (redis.status === 'ready') {
     try {
       await redis.set(key, enc, 'EX', REVEAL_TTL_SECONDS);
-      return;
+      return true;
     } catch {
-      // fall through
+      if (process.env.NODE_ENV === 'production') {
+        return false;
+      }
     }
+  } else if (process.env.NODE_ENV === 'production') {
+    return false;
   }
   fallbackRevealCache.set(key, { enc, expAt: Date.now() + REVEAL_TTL_SECONDS * 1000 });
+  return true;
+}
+
+async function markRevealFailedAndOpenIncident(card: IGiftCard, note: string): Promise<void> {
+  await GiftCard.updateOne({ _id: card._id }, { $set: { revealFailed: true } });
+  const existingInc = await LoyaltyIncident.findOne({
+    restaurantId: card.restaurantId,
+    giftCardId: card._id,
+    kind: 'GIFTCARD_REVEAL_FAILED',
+    status: 'OPEN',
+  });
+  if (!existingInc) {
+    await LoyaltyIncident.create({
+      restaurantId: card.restaurantId,
+      customerId: card.purchaserCustomerId,
+      giftCardId: card._id,
+      kind: 'GIFTCARD_REVEAL_FAILED',
+      shortfallPoints: 0,
+      shortfallINR: paiseToInr(card.faceValuePaise),
+      status: 'OPEN',
+      notes: note,
+    });
+  }
 }
 
 async function popEncryptedReveal(restaurantId: string, giftCardId: string): Promise<string | null> {
@@ -325,7 +357,17 @@ export async function activateGiftCardFromWebhook(params: {
     return { activated: true, alreadyActivated: true };
   }
 
-  await storeEncryptedReveal(card.restaurantId.toString(), card._id.toString(), generated.raw);
+  const revealStored = await storeEncryptedReveal(
+    card.restaurantId.toString(),
+    card._id.toString(),
+    generated.raw
+  );
+  if (!revealStored) {
+    await markRevealFailedAndOpenIncident(
+      updated,
+      `Failed to store gift card reveal in Redis during webhook activation for card ${card._id.toString()}`
+    );
+  }
 
   publishLoyaltyEvent({
     type: 'GIFTCARD_ISSUED',
@@ -375,13 +417,33 @@ export async function revealGiftCardCode(params: {
   if (card.revealedAt) {
     throw new AppError('Gift card code has already been revealed', 410, 'ALREADY_REVEALED');
   }
-  if (!card.activatedAt || now.getTime() - card.activatedAt.getTime() > REVEAL_TTL_SECONDS * 1000) {
-    throw new AppError('Gift card reveal window (10 minutes) has expired', 410, 'REVEAL_EXPIRED');
+  if (
+    card.revealFailed ||
+    !card.activatedAt ||
+    now.getTime() - card.activatedAt.getTime() > REVEAL_TTL_SECONDS * 1000
+  ) {
+    await markRevealFailedAndOpenIncident(
+      card,
+      `Gift card reveal expired or failed before buyer retrieved code for card ${card._id.toString()}`
+    );
+    throw new AppError(
+      'Gift card code reveal is unavailable. Please contact the restaurant to have your card reissued.',
+      410,
+      'REVEAL_FAILED_CONTACT_RESTAURANT'
+    );
   }
 
   const code = await popEncryptedReveal(restaurantId, giftCardId);
   if (!code) {
-    throw new AppError('Gift card code reveal is no longer available', 410, 'REVEAL_UNAVAILABLE');
+    await markRevealFailedAndOpenIncident(
+      card,
+      `Gift card transient reveal payload missing from Redis for card ${card._id.toString()}`
+    );
+    throw new AppError(
+      'Gift card code reveal is unavailable. Please contact the restaurant to have your card reissued.',
+      410,
+      'REVEAL_FAILED_CONTACT_RESTAURANT'
+    );
   }
 
   await GiftCard.updateOne({ _id: card._id }, { $set: { revealedAt: now } });
@@ -672,6 +734,138 @@ export async function voidGiftCard(params: {
     throw new AppError(`Cannot void gift card with status ${existing.status}`, 400, 'INVALID_GIFTCARD_STATUS');
   }
   return updated;
+}
+
+/**
+ * Admin reissue of an ACTIVE unredeemed gift card (e.g. after reveal expiry/Redis loss):
+ * voids original card, issues a linked replacement card with identical value/expiry/recipient,
+ * resolves open reveal incident, writes AuditLog, and returns the new plaintext code once.
+ */
+export async function reissueGiftCard(params: {
+  restaurantId: string;
+  giftCardId: string;
+  reason?: string;
+  actorUserId: string;
+  now?: Date;
+}): Promise<{ oldCard: IGiftCard; newCard: IGiftCard; code: string }> {
+  const { restaurantId, giftCardId, reason, actorUserId, now = new Date() } = params;
+  if (!mongoose.Types.ObjectId.isValid(giftCardId)) {
+    throw new AppError('Invalid giftCardId', 400, 'INVALID_GIFTCARD_ID');
+  }
+
+  const existing = await GiftCard.findOne({ _id: giftCardId, restaurantId });
+  if (!existing) throw new AppError('Gift card not found', 404, 'GIFTCARD_NOT_FOUND');
+  if (existing.status !== 'ACTIVE' || existing.balancePaise !== existing.faceValuePaise) {
+    throw new AppError(
+      `Only ACTIVE unredeemed gift cards can be reissued (current status: ${existing.status})`,
+      400,
+      'CANNOT_REISSUE_GIFTCARD'
+    );
+  }
+
+  const generated = await allocateUniqueCodeAndHash(restaurantId);
+  const voidReason = (reason && reason.trim()) || 'Reissued after reveal failure';
+
+  const result = await runInTransaction(async (session) => {
+    const voidedOld = await GiftCard.findOneAndUpdate(
+      { _id: existing._id, restaurantId, status: 'ACTIVE', balancePaise: existing.faceValuePaise },
+      {
+        $set: {
+          status: 'VOID',
+          balancePaise: 0,
+          voidedReason: voidReason,
+          voidedBy: actorUserId,
+          reissuedBy: actorUserId,
+          reissuedAt: now,
+        },
+      },
+      { new: true, ...(session ? { session } : {}) }
+    );
+    if (!voidedOld) {
+      throw new AppError('Gift card could not be voided for reissue', 409, 'CANNOT_REISSUE_GIFTCARD');
+    }
+
+    const [createdNew] = await GiftCard.create(
+      [
+        {
+          restaurantId,
+          branchId: existing.branchId,
+          codeHash: generated.codeHash,
+          codeLast4: generated.last4,
+          faceValuePaise: existing.faceValuePaise,
+          balancePaise: existing.faceValuePaise,
+          status: 'ACTIVE',
+          purchaserCustomerId: existing.purchaserCustomerId,
+          purchaserPhone: existing.purchaserPhone,
+          purchaseChannel: existing.purchaseChannel,
+          recipient: existing.recipient,
+          expiresAt: existing.expiresAt,
+          paymentRef: existing.paymentRef,
+          paymentMode: existing.paymentMode,
+          razorpayOrderId: existing.razorpayOrderId,
+          razorpayPaymentId: existing.razorpayPaymentId,
+          activatedAt: now,
+          reissuedFromId: existing._id,
+          issuedByUserId: actorUserId,
+          idempotencyKey: `reissue:${existing._id.toString()}`,
+        },
+      ],
+      session ? { session } : undefined
+    );
+
+    const linkedOld = await GiftCard.findByIdAndUpdate(
+      existing._id,
+      { $set: { reissuedToId: createdNew._id } },
+      { new: true, ...(session ? { session } : {}) }
+    );
+
+    await LoyaltyIncident.updateMany(
+      { restaurantId, giftCardId: existing._id, kind: 'GIFTCARD_REVEAL_FAILED', status: 'OPEN' },
+      {
+        $set: {
+          status: 'RESOLVED',
+          action: 'RECOVERED',
+          resolutionNote: `Reissued as gift card ${createdNew._id.toString()} (${voidReason})`,
+          resolvedAt: now,
+          resolvedBy: actorUserId,
+        },
+      },
+      session ? { session } : undefined
+    );
+
+    await AuditLog.create(
+      [
+        {
+          restaurantId,
+          actorUserId,
+          action: 'GIFTCARD_REISSUE',
+          targetType: 'GiftCard',
+          targetId: existing._id.toString(),
+          metadata: {
+            oldGiftCardId: existing._id.toString(),
+            newGiftCardId: createdNew._id.toString(),
+            faceValuePaise: existing.faceValuePaise,
+            reason: voidReason,
+          },
+          at: now,
+        },
+      ],
+      session ? { session } : undefined
+    );
+
+    return { oldCard: linkedOld || voidedOld, newCard: createdNew };
+  });
+
+  publishLoyaltyEvent({
+    type: 'GIFTCARD_ISSUED',
+    restaurantId: restaurantId.toString(),
+    giftCardId: result.newCard._id.toString(),
+    faceValuePaise: result.newCard.faceValuePaise,
+    channel: result.newCard.purchaseChannel,
+    recipientPhoneLast4: result.newCard.recipient?.phoneLast4,
+  });
+
+  return { oldCard: result.oldCard, newCard: result.newCard, code: generated.formatted };
 }
 
 export async function extendGiftCardExpiry(params: {

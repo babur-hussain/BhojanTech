@@ -37,6 +37,7 @@ import {
   redeemGiftCard,
   rejectAdjustmentRequest,
   rejectRefundRequest,
+  reissueGiftCard,
   requestPosWalletSpendOtp,
   requestRefund,
   revealGiftCardCode,
@@ -1021,6 +1022,9 @@ export const listAdminGiftCards = async (req: AuthRequest, res: Response) => {
         expiresAt: c.expiresAt,
         activatedAt: c.activatedAt,
         redeemedAt: c.redeemedAt,
+        revealFailed: Boolean(c.revealFailed),
+        reissuedFromId: c.reissuedFromId,
+        reissuedToId: c.reissuedToId,
         voidedReason: c.voidedReason,
         createdAt: c.createdAt,
       })),
@@ -1088,6 +1092,41 @@ export const adminVoidGiftCardHandler = async (req: AuthRequest, res: Response) 
       actorUserId: req.user!.userId as string,
     });
     return res.json({ giftCard: { _id: updated._id, status: updated.status, voidedReason: updated.voidedReason } });
+  } catch (err) {
+    return handleErr(res, err);
+  }
+};
+
+export const adminReissueGiftCardHandler = async (req: AuthRequest, res: Response) => {
+  try {
+    if (
+      !ensureIdempotencyOr503(res, 'giftcard_reissue', {
+        failClosed: true,
+        dbIdempotencyFallback: true,
+        dbIdempotencyNote: 'GiftCard reissue enforces unique idempotencyKey reissue:<oldId> & atomic ACTIVE->VOID flip',
+      })
+    ) {
+      return;
+    }
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
+    const out = await reissueGiftCard({
+      restaurantId: req.user!.restaurantId as string,
+      giftCardId: req.params.id,
+      reason,
+      actorUserId: req.user!.userId as string,
+    });
+    return res.status(201).json({
+      oldGiftCard: { _id: out.oldCard._id, status: out.oldCard.status, reissuedToId: out.oldCard.reissuedToId },
+      giftCard: {
+        _id: out.newCard._id,
+        codeLast4: out.newCard.codeLast4,
+        faceValueINR: paiseToInr(out.newCard.faceValuePaise),
+        status: out.newCard.status,
+        expiresAt: out.newCard.expiresAt,
+        reissuedFromId: out.newCard.reissuedFromId,
+      },
+      code: out.code,
+    });
   } catch (err) {
     return handleErr(res, err);
   }

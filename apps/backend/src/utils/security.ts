@@ -109,18 +109,39 @@ export function getGiftCardHmacSecret(): string {
   return crypto.createHash('sha256').update(`giftcard:${devBase}`).digest('hex');
 }
 
+export function getGiftCardRevealSecret(): string {
+  const secret = process.env.GIFTCARD_REVEAL_KEY;
+  if (secret && secret.length >= 16) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      (secret === process.env.JWT_SECRET || secret === process.env.GIFTCARD_HMAC_SECRET)
+    ) {
+      throw new Error(
+        'FATAL: GIFTCARD_REVEAL_KEY must be a dedicated secret, not reused from JWT_SECRET or GIFTCARD_HMAC_SECRET.'
+      );
+    }
+    return secret;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: GIFTCARD_REVEAL_KEY environment variable must be set (min 16 chars) in production.');
+  }
+  const devBase = process.env.JWT_SECRET || 'bhojantech-local-dev-giftcard-reveal-secret';
+  return crypto.createHash('sha256').update(`giftcard-reveal:${devBase}`).digest('hex');
+}
+
 export function assertProductionWalletSecrets(): void {
   if (process.env.NODE_ENV === 'production') {
     getGiftCardHmacSecret();
+    getGiftCardRevealSecret();
   }
 }
 
 /**
  * Encrypts short-lived transient sensitive values (e.g. post-webhook gift card reveal in Redis)
- * using AES-256-GCM so plaintext gift card codes are never stored unencrypted anywhere.
+ * using AES-256-GCM and the dedicated GIFTCARD_REVEAL_KEY.
  */
 export function encryptTransientSecret(plaintext: string): string {
-  const key = crypto.createHash('sha256').update(getGiftCardHmacSecret()).digest();
+  const key = crypto.createHash('sha256').update(getGiftCardRevealSecret()).digest();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
@@ -133,7 +154,7 @@ export function decryptTransientSecret(payload: string): string | null {
     const parts = payload.split('.');
     if (parts.length !== 3) return null;
     const [ivHex, tagHex, encHex] = parts;
-    const key = crypto.createHash('sha256').update(getGiftCardHmacSecret()).digest();
+    const key = crypto.createHash('sha256').update(getGiftCardRevealSecret()).digest();
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
     decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
     const dec = Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]);

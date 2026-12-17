@@ -64,13 +64,22 @@ export const GiftCards = () => {
           setPollingReveal(false);
           return;
         }
-      } catch {
-        // Wait for webhook to confirm payment
+      } catch (err: any) {
+        const code = err?.response?.data?.code || err?.response?.data?.errorCode;
+        if (code === 'REVEAL_FAILED_CONTACT_RESTAURANT') {
+          setPollingReveal(false);
+          setBuyError(
+            'Payment received! Code display expired or was unavailable. Please contact the restaurant with your payment confirmation so they can reissue your gift card code.'
+          );
+          return;
+        }
       }
       await new Promise((r) => setTimeout(r, 1500));
     }
     setPollingReveal(false);
-    setBuyError('Payment received — gift card activation is taking a moment. Please refresh shortly.');
+    setBuyError(
+      'Payment received — your gift card code is not immediately available to view here. Please contact the restaurant so they can reissue your gift card.'
+    );
   };
 
   const handleBuy = async (e: React.FormEvent) => {
