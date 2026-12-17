@@ -3,11 +3,24 @@ import mongoose, { Schema, Document } from 'mongoose';
 export interface ILoyaltyIncident extends Document {
     restaurantId: mongoose.Types.ObjectId;
     customerId?: mongoose.Types.ObjectId;
-    orderId: mongoose.Types.ObjectId;
-    kind?: 'LOYALTY_SHORTFALL' | 'COUPON_OVERRUN' | 'VOUCHER_OVERRUN' | 'STAMP_REVERSAL_AFTER_USE';
+    orderId?: mongoose.Types.ObjectId;
+    kind?:
+      | 'LOYALTY_SHORTFALL'
+      | 'COUPON_OVERRUN'
+      | 'VOUCHER_OVERRUN'
+      | 'STAMP_REVERSAL_AFTER_USE'
+      | 'WALLET_RECONCILIATION'
+      | 'WALLET_TOPUP_MISMATCH'
+      | 'WALLET_BALANCE_CAP_OVERRUN'
+      | 'WALLET_HOLD_SHORTFALL'
+      | 'WALLET_LATE_CAPTURE'
+      | 'WALLET_SPEND_REVERSAL';
     couponId?: mongoose.Types.ObjectId;
     voucherId?: mongoose.Types.ObjectId;
     stampCardId?: mongoose.Types.ObjectId;
+    walletId?: mongoose.Types.ObjectId;
+    topupId?: mongoose.Types.ObjectId;
+    giftCardId?: mongoose.Types.ObjectId;
     shortfallPoints: number;
     shortfallINR: number;
     status: 'OPEN' | 'RESOLVED';
@@ -24,15 +37,29 @@ const LoyaltyIncidentSchema: Schema = new Schema(
     {
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
         customerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
-        orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true },
+        orderId: { type: Schema.Types.ObjectId, ref: 'Order' },
         kind: {
             type: String,
-            enum: ['LOYALTY_SHORTFALL', 'COUPON_OVERRUN', 'VOUCHER_OVERRUN', 'STAMP_REVERSAL_AFTER_USE'],
+            enum: [
+              'LOYALTY_SHORTFALL',
+              'COUPON_OVERRUN',
+              'VOUCHER_OVERRUN',
+              'STAMP_REVERSAL_AFTER_USE',
+              'WALLET_RECONCILIATION',
+              'WALLET_TOPUP_MISMATCH',
+              'WALLET_BALANCE_CAP_OVERRUN',
+              'WALLET_HOLD_SHORTFALL',
+              'WALLET_LATE_CAPTURE',
+              'WALLET_SPEND_REVERSAL',
+            ],
             default: 'LOYALTY_SHORTFALL',
         },
         couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
         voucherId: { type: Schema.Types.ObjectId, ref: 'RewardVoucher' },
         stampCardId: { type: Schema.Types.ObjectId, ref: 'StampCard' },
+        walletId: { type: Schema.Types.ObjectId, ref: 'Wallet' },
+        topupId: { type: Schema.Types.ObjectId, ref: 'WalletTopup' },
+        giftCardId: { type: Schema.Types.ObjectId, ref: 'GiftCard' },
         shortfallPoints: { type: Number, default: 0, min: 0 },
         shortfallINR: { type: Number, default: 0, min: 0 },
         status: { type: String, enum: ['OPEN', 'RESOLVED'], default: 'OPEN' },

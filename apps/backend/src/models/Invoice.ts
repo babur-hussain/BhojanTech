@@ -40,12 +40,13 @@ export interface IInvoice extends Document {
   roundOff: number;
   grandTotalINR: number;
   payments: {
-    mode: 'CASH' | 'CARD' | 'UPI';
+    mode: 'CASH' | 'CARD' | 'UPI' | 'WALLET';
     amountINR: number;
     transactionRef?: string;
   }[];
-  paymentMode: 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'SPLIT' | 'ADVANCE';
+  paymentMode: 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'WALLET' | 'SPLIT' | 'ADVANCE';
   amountPaidINR: number;
+  walletPaidINR?: number;
   changeINR: number;
   totalInWords: string;
   totalInWordHindi: string;
@@ -117,8 +118,9 @@ const InvoiceSchema: Schema = new Schema(
     roundOff: { type: Number, default: 0 },
     grandTotalINR: { type: Number, required: true },
     payments: [{ mode: String, amountINR: Number, transactionRef: String }],
-    paymentMode: { type: String, enum: ['CASH', 'CARD', 'UPI', 'RAZORPAY', 'SPLIT', 'ADVANCE'], required: true },
+    paymentMode: { type: String, enum: ['CASH', 'CARD', 'UPI', 'RAZORPAY', 'WALLET', 'SPLIT', 'ADVANCE'], required: true },
     amountPaidINR: { type: Number, required: true },
+    walletPaidINR: { type: Number, default: 0 },
     changeINR: { type: Number, default: 0 },
     totalInWords: { type: String },
     totalInWordHindi: { type: String },

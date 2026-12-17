@@ -37,6 +37,8 @@ export interface IOrder extends Document {
   commissionEstimated?: number;
   requestedCouponCode?: string;
   requestedVoucherCode?: string;
+  walletPaidINR?: number;
+  walletHoldAmountINR?: number;
 }
 
 const OrderSchema: Schema = new Schema(
@@ -79,6 +81,8 @@ const OrderSchema: Schema = new Schema(
     commissionEstimated: { type: Number, default: 0 },
     requestedCouponCode: { type: String },
     requestedVoucherCode: { type: String },
+    walletPaidINR: { type: Number, default: 0 },
+    walletHoldAmountINR: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

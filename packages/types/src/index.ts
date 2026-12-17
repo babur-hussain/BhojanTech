@@ -77,13 +77,17 @@ export const Permission = {
   SETTINGS_MANAGE: 'SETTINGS_MANAGE',
   LOYALTY_MANAGE: 'LOYALTY_MANAGE',
   COUPON_MANAGE: 'COUPON_MANAGE',
+  WALLET_MANAGE: 'WALLET_MANAGE',
+  WALLET_TOPUP: 'WALLET_TOPUP',
+  WALLET_REFUND: 'WALLET_REFUND',
+  WALLET_APPROVE: 'WALLET_APPROVE',
   BRANCH_MANAGE: 'BRANCH_MANAGE',
 } as const;
 export type Permission = typeof Permission[keyof typeof Permission];
 
 const ALL_PERMISSIONS = Object.values(Permission) as Permission[];
 
-/** Explicit role-to-permission mapping; LOYALTY_MANAGE is granted to every role with SETTINGS_MANAGE. */
+/** Explicit role-to-permission mapping; LOYALTY_MANAGE and WALLET_MANAGE/REFUND/APPROVE are granted to every role with SETTINGS_MANAGE, plus WALLET_TOPUP to cashier/manager roles. */
 export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   SUPER_OWNER: ALL_PERMISSIONS,
   OWNER: ALL_PERMISSIONS,
@@ -91,6 +95,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     Permission.INVENTORY_VIEW, Permission.INVENTORY_CREATE, Permission.INVENTORY_EDIT,
     Permission.RETAIL_VIEW, Permission.RETAIL_CREATE, Permission.RETAIL_EDIT,
     Permission.POS_ACCESS, Permission.INVOICE_VIEW, Permission.INVOICE_CREATE, Permission.INVOICE_EDIT, Permission.APPLY_DISCOUNT,
+    Permission.WALLET_TOPUP,
     Permission.MENU_VIEW, Permission.MENU_CREATE, Permission.MENU_EDIT,
     Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.LIVE_ORDERS_VIEW, Permission.BOOKINGS_VIEW, Permission.TABLE_MANAGE, Permission.KITCHEN_DISPLAY_ACCESS,
     Permission.CUSTOMER_VIEW, Permission.CAMPAIGN_VIEW, Permission.CUSTOMER_ANALYTICS_VIEW,
@@ -99,6 +104,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   MANAGER: [
     Permission.INVENTORY_VIEW, Permission.RETAIL_VIEW,
     Permission.POS_ACCESS, Permission.INVOICE_VIEW, Permission.INVOICE_CREATE, Permission.APPLY_DISCOUNT,
+    Permission.WALLET_TOPUP,
     Permission.MENU_VIEW, Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.LIVE_ORDERS_VIEW, Permission.BOOKINGS_VIEW, Permission.TABLE_MANAGE,
     Permission.CUSTOMER_VIEW, Permission.DASHBOARD_VIEW, Permission.REPORTS_VIEW,
   ],
@@ -304,7 +310,7 @@ export interface KOT {
 
 // ─── Billing & Invoicing ────────────────────────────────────────────────────
 
-export type PaymentMode = 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'SPLIT' | 'ADVANCE';
+export type PaymentMode = 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'WALLET' | 'SPLIT' | 'ADVANCE';
 
 export interface GSTSlabBreakup {
   slab: 0 | 5 | 12 | 18;
@@ -369,6 +375,7 @@ export interface Invoice {
   totalInWordHindi: string;     // "पाँच सौ रुपये मात्र"
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  walletPaidINR?: number;
   customerPhone?: string;       // for WhatsApp receipt
   createdAt: Date;
 }
@@ -381,6 +388,11 @@ export interface EODSummary {
   cashCollected: number;
   cardCollected: number;
   upiCollected: number;
+  walletCollected?: number;
+  walletTopupsCashINR?: number;
+  walletTopupsUpiINR?: number;
+  walletTopupsCardINR?: number;
+  walletTopupsTotalINR?: number;
   totalGSTCollected: number;
   cgstCollected: number;
   sgstCollected: number;

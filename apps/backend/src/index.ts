@@ -4,6 +4,8 @@ dotenv.config();
 
 import { initSentry, Sentry } from './config/sentry';
 initSentry();
+import { assertProductionWalletSecrets } from './utils/security';
+assertProductionWalletSecrets();
 
 import express from 'express';
 import http from 'http';

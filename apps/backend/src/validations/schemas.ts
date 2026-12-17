@@ -81,9 +81,11 @@ export const createOnlineOrderSchema = z.object({
     customerName: z.string().min(1).max(100),
     customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid phone number'),
     pickupTime: z.string().optional(),
-    paymentMode: z.enum(['RAZORPAY', 'PAY_AT_COUNTER']),
+    paymentMode: z.enum(['RAZORPAY', 'PAY_AT_COUNTER', 'WALLET']),
     redeemPoints: z.number().int().min(0).optional(),
     couponCode: z.string().trim().max(32).optional(),
+    voucherCode: z.string().trim().max(32).optional(),
+    walletAmountINR: z.number().min(0).optional(),
   }),
 });
 
@@ -114,16 +116,19 @@ export const createRazorpayOrderSchema = z.object({
 
 export const finalizeBillSchema = z.object({
   body: z.object({
-    paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'RAZORPAY', 'SPLIT', 'ADVANCE']),
+    paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'RAZORPAY', 'WALLET', 'SPLIT', 'ADVANCE']),
     splitDetails: z.array(z.object({
-      mode: z.enum(['CASH', 'UPI', 'CARD', 'ADVANCE']),
+      mode: z.enum(['CASH', 'UPI', 'CARD', 'WALLET', 'ADVANCE']),
       amount: z.number().min(0),
     })).optional(),
     redeemPoints: z.number().int().min(0).optional(),
+    walletAmountINR: z.number().min(0).optional(),
+    walletOtpToken: z.string().trim().max(1024).optional(),
     customerPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
     customerName: z.string().max(100).optional(),
     referralCode: z.string().trim().max(32).optional(),
     couponCode: z.string().trim().max(32).optional(),
+    voucherCode: z.string().trim().max(32).optional(),
     removeAutoCoupon: z.boolean().optional(),
     sendToKitchen: z.boolean().optional(),
   }),
@@ -776,4 +781,196 @@ export const giveAdvanceSchema = z.object({
     reason: z.string().max(500).optional(),
     date: z.string().optional(),
   }),
+});
+
+// ─── Wallet & Gift Card Schemas ───────────────────────────────────────────────
+
+export const walletSettingsBodySchema = z
+  .object({
+    walletEnabled: z.boolean().optional(),
+    giftCardsEnabled: z.boolean().optional(),
+    maxWalletBalanceINR: z.number().int().min(100).max(500000).optional(),
+    maxTopupPerTransactionINR: z.number().int().min(1).max(200000).optional(),
+    maxTopupPerDayINR: z.number().int().min(1).max(500000).optional(),
+    minTopupINR: z.number().int().min(1).max(100000).optional(),
+    allowCustomTopupAmount: z.boolean().optional(),
+    customTopupGetsBonus: z.boolean().optional(),
+    walletSpendOtpThresholdINR: z.number().int().min(0).max(500000).nullable().optional(),
+    earnPointsOnWalletSpend: z.boolean().optional(),
+    earnPointsOnTopup: z.boolean().optional(),
+    earnPointsOnGiftCardPurchase: z.boolean().optional(),
+    giftCardValidityMonths: z.number().int().min(12, 'giftCardValidityMonths must be at least 12').max(120).optional(),
+    giftCardMinINR: z.number().int().min(1).max(100000).optional(),
+    giftCardMaxINR: z.number().int().min(1).max(200000).optional(),
+    bonusExpiryDefaultDays: z.number().int().min(1).max(3650).nullable().optional(),
+    walletBranchRestriction: z.boolean().optional(),
+    walletBranchIds: z.array(z.string()).optional(),
+    refundApprovalThresholdINR: z.number().int().min(0).max(500000).optional(),
+    adjustmentApprovalThresholdINR: z.number().int().min(0).max(500000).optional(),
+    maxManualAdjustmentINR: z.number().int().min(1).max(500000).optional(),
+    maxCounterTopupPerDayINR: z.number().int().min(1).max(1000000).optional(),
+    walletTermsText: z.string().max(4000).optional(),
+  })
+  .superRefine((d, ctx) => {
+    if (d.minTopupINR !== undefined && d.maxTopupPerTransactionINR !== undefined && d.minTopupINR > d.maxTopupPerTransactionINR) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['minTopupINR'],
+        message: 'minTopupINR cannot exceed maxTopupPerTransactionINR',
+      });
+    }
+    if (d.giftCardMinINR !== undefined && d.giftCardMaxINR !== undefined && d.giftCardMinINR > d.giftCardMaxINR) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['giftCardMinINR'],
+        message: 'giftCardMinINR cannot exceed giftCardMaxINR',
+      });
+    }
+  });
+
+export const walletTopupPlanBodySchema = z
+  .object({
+    name: z.string().trim().min(2, 'Plan name must be at least 2 characters').max(120),
+    amountINR: z.number().int().min(1, 'amountINR must be >= 1'),
+    bonusINR: z.number().int().min(0).nullable().optional(),
+    bonusPercent: z.number().min(0).max(500).nullable().optional(),
+    bonusExpiryDays: z.number().int().min(1).max(3650).nullable().optional(),
+    isActive: z.boolean().optional().default(true),
+    validFrom: z.coerce.date().nullable().optional(),
+    validTo: z.coerce.date().nullable().optional(),
+    minTier: z.enum(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM']).nullable().optional(),
+    perCustomerLimit: z.number().int().min(1).nullable().optional(),
+    sortOrder: z.number().int().min(0).optional().default(0),
+    badgeText: z.string().trim().max(40).optional(),
+  })
+  .superRefine((d, ctx) => {
+    const hasFlat = typeof d.bonusINR === 'number' && d.bonusINR > 0;
+    const hasPct = typeof d.bonusPercent === 'number' && d.bonusPercent > 0;
+    const hasZeroFlat = d.bonusINR === 0;
+    if ((hasFlat && hasPct) || (!hasFlat && !hasPct && !hasZeroFlat)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['bonusINR'],
+        message: 'Provide exactly one of bonusINR (> 0 or 0) or bonusPercent (> 0)',
+      });
+    }
+    if (d.validFrom && d.validTo && d.validFrom > d.validTo) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['validTo'],
+        message: 'validTo must be on or after validFrom',
+      });
+    }
+  });
+
+export const customerWalletTopupBodySchema = z.object({
+  planId: z.string().optional(),
+  amountINR: z.number().positive().optional(),
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+export const counterWalletTopupBodySchema = z
+  .object({
+    customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit customer mobile required'),
+    customerName: z.string().trim().max(100).optional(),
+    planId: z.string().optional(),
+    amountINR: z.number().positive().optional(),
+    method: z.enum(['CASH', 'UPI_COUNTER', 'CARD_COUNTER']),
+    paymentRef: z.string().trim().max(120).optional(),
+    shiftOrRegisterRef: z.string().trim().max(64).optional(),
+    idempotencyKey: z.string().trim().min(8).max(128),
+  })
+  .superRefine((d, ctx) => {
+    if ((d.method === 'UPI_COUNTER' || d.method === 'CARD_COUNTER') && !d.paymentRef) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['paymentRef'],
+        message: 'paymentRef is required for UPI_COUNTER and CARD_COUNTER',
+      });
+    }
+  });
+
+export const walletOtpRequestSchema = z.object({
+  customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit mobile required'),
+  amountINR: z.number().positive('amountINR must be positive'),
+});
+
+export const walletOtpVerifySchema = z.object({
+  customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit mobile required'),
+  amountINR: z.number().positive('amountINR must be positive'),
+  otp: z.string().regex(/^\d{6}$/, '6-digit OTP required'),
+});
+
+export const giftCardPurchaseOnlineSchema = z.object({
+  amountINR: z.number().positive('amountINR must be positive'),
+  recipient: z.object({
+    name: z.string().trim().min(1, 'Recipient name required').max(100),
+    phone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit recipient phone required'),
+    message: z.string().trim().max(300).optional(),
+  }),
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+export const giftCardIssuePosSchema = z
+  .object({
+    amountINR: z.number().positive('amountINR must be positive'),
+    recipient: z.object({
+      name: z.string().trim().min(1, 'Recipient name required').max(100),
+      phone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit recipient phone required'),
+      message: z.string().trim().max(300).optional(),
+    }),
+    paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'COMPLIMENTARY']),
+    paymentRef: z.string().trim().max(120).optional(),
+    purchaserPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
+    idempotencyKey: z.string().trim().min(8).max(128),
+  })
+  .superRefine((d, ctx) => {
+    if ((d.paymentMode === 'UPI' || d.paymentMode === 'CARD') && !d.paymentRef) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['paymentRef'],
+        message: 'paymentRef is required for UPI/CARD gift card issuance',
+      });
+    }
+  });
+
+export const giftCardRedeemSchema = z.object({
+  code: z.string().trim().min(8, 'Valid gift card code required').max(32),
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+export const giftCardVoidSchema = z.object({
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+});
+
+export const giftCardExtendSchema = z.object({
+  extendMonths: z.number().int().min(1).max(36).optional(),
+  expiresAt: z.coerce.date().optional(),
+});
+
+export const walletFreezeSchema = z.object({
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+});
+
+export const walletAdjustSchema = z.object({
+  bucket: z.enum(['PAID', 'GIFT', 'BONUS']),
+  amountINR: z.number().refine((v) => v !== 0 && Number.isFinite(v), 'amountINR must be non-zero'),
+  bonusExpiryDays: z.number().int().min(1).max(3650).nullable().optional(),
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+export const walletRefundRequestSchema = z.object({
+  amountINR: z.number().positive('amountINR must be positive'),
+  payoutMode: z.enum(['CASH', 'UPI_MANUAL', 'BANK_MANUAL']),
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+export const walletMarkPaidSchema = z.object({
+  payoutRef: z.string().trim().min(2, 'payoutRef is required').max(120),
+});
+
+export const walletApprovalRejectSchema = z.object({
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
 });

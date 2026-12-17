@@ -92,3 +92,53 @@ export function getFieldEncryptionSecret(): string {
   const devBase = process.env.JWT_SECRET || 'bhojantech-local-dev-secret-key-32ch';
   return crypto.createHash('sha256').update(devBase).digest('hex').slice(0, 32);
 }
+
+/**
+ * Resolves the HMAC secret used for Gift Card code hashing.
+ * Fails hard in production if GIFTCARD_HMAC_SECRET is missing or < 16 chars.
+ */
+export function getGiftCardHmacSecret(): string {
+  const secret = process.env.GIFTCARD_HMAC_SECRET;
+  if (secret && secret.length >= 16) {
+    return secret;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: GIFTCARD_HMAC_SECRET environment variable must be set (min 16 chars) in production.');
+  }
+  const devBase = process.env.JWT_SECRET || 'bhojantech-local-dev-giftcard-hmac-secret';
+  return crypto.createHash('sha256').update(`giftcard:${devBase}`).digest('hex');
+}
+
+export function assertProductionWalletSecrets(): void {
+  if (process.env.NODE_ENV === 'production') {
+    getGiftCardHmacSecret();
+  }
+}
+
+/**
+ * Encrypts short-lived transient sensitive values (e.g. post-webhook gift card reveal in Redis)
+ * using AES-256-GCM so plaintext gift card codes are never stored unencrypted anywhere.
+ */
+export function encryptTransientSecret(plaintext: string): string {
+  const key = crypto.createHash('sha256').update(getGiftCardHmacSecret()).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}.${tag.toString('hex')}.${enc.toString('hex')}`;
+}
+
+export function decryptTransientSecret(payload: string): string | null {
+  try {
+    const parts = payload.split('.');
+    if (parts.length !== 3) return null;
+    const [ivHex, tagHex, encHex] = parts;
+    const key = crypto.createHash('sha256').update(getGiftCardHmacSecret()).digest();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const dec = Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]);
+    return dec.toString('utf8');
+  } catch {
+    return null;
+  }
+}
