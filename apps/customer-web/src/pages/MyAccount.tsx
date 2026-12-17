@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Gift, Crown, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft } from 'lucide-react';
+import { User, Gift, Crown, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { getProfileDetails } from '../services/api';
 
@@ -119,6 +119,20 @@ export const MyAccount = () => {
 
                 {/* Menu Options */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                    <button onClick={() => navigate('/wallet')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-emerald-50 text-emerald-600 p-2 rounded-lg"><Wallet size={20} /></div>
+                            <span className="font-semibold text-gray-800">Store Wallet</span>
+                        </div>
+                        <ChevronRight size={18} className="text-gray-400" />
+                    </button>
+                    <button onClick={() => navigate('/gift-cards')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-rose-50 text-rose-600 p-2 rounded-lg"><Gift size={20} /></div>
+                            <span className="font-semibold text-gray-800">Gift Cards</span>
+                        </div>
+                        <ChevronRight size={18} className="text-gray-400" />
+                    </button>
                     <button onClick={() => navigate('/rewards')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
                         <div className="flex items-center gap-3">
                             <div className="bg-amber-50 text-amber-600 p-2 rounded-lg"><Award size={20} /></div>

@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useCartStore } from '../store/cartStore';
 import { useAuthStore } from '../store/authStore';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, Gift, Ticket, X, Plus } from 'lucide-react';
+import { ArrowLeft, Loader2, Gift, Ticket, X, Plus, Wallet } from 'lucide-react';
 import { createOrder, fetchMenu, loadRazorpay, api, updateProfile } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
 import { auth } from '../config/firebase';
@@ -46,6 +46,11 @@ export const Checkout = () => {
     const [voucherError, setVoucherError] = useState('');
     const [freeItemSuggestion, setFreeItemSuggestion] = useState<any>(null);
 
+    // Store Wallet state (logged-in online/wallet checkout)
+    const [walletInfo, setWalletInfo] = useState<any>(null);
+    const [useWallet, setUseWallet] = useState(false);
+    const [walletAmountInput, setWalletAmountInput] = useState<string>('');
+
     useEffect(() => {
         if (!isAuthenticated || !restaurantId || items.length === 0) {
             setAvailableCoupons([]);
@@ -57,6 +62,9 @@ export const Checkout = () => {
             .catch(() => {});
         api.get('/customer/vouchers?status=ISSUED')
             .then((r) => setAvailableVouchers(r.data.vouchers || []))
+            .catch(() => {});
+        api.get('/customer/wallet')
+            .then((r) => setWalletInfo(r.data))
             .catch(() => {});
     }, [isAuthenticated, restaurantId, total, tableNumber, items.length]);
 
@@ -116,6 +124,18 @@ export const Checkout = () => {
             : 0;
     const appliedLoyaltyDiscount = usePoints && !loyaltyQuote?.redemption?.error ? (loyaltyQuote?.redemption?.discountINR || 0) : 0;
     const netPayableOnline = Math.max(0, +(finalTotal - appliedCouponDiscount - appliedVoucherDiscount - appliedLoyaltyDiscount).toFixed(2));
+    const availableWalletINR = walletInfo?.enabled && walletInfo?.wallet?.status !== 'FROZEN'
+        ? Number(walletInfo.wallet?.availableINR || 0)
+        : 0;
+    const maxWalletUsableINR = Math.min(availableWalletINR, netPayableOnline);
+    const requestedWalletINR = useWallet
+        ? Math.min(Math.max(0, Number(walletAmountInput || 0)), maxWalletUsableINR)
+        : 0;
+    const remainingAfterWalletINR = Math.max(0, +(netPayableOnline - requestedWalletINR).toFixed(2));
+    const isFullWalletCheckout = Boolean(useWallet && requestedWalletINR > 0 && remainingAfterWalletINR === 0);
+    const hasRazorpayMinViolation = Boolean(
+        useWallet && requestedWalletINR > 0 && remainingAfterWalletINR > 0 && remainingAfterWalletINR < 1
+    );
 
     // Sync logged-in user to cartStore
     useEffect(() => {
@@ -201,6 +221,11 @@ export const Checkout = () => {
             }
         }
 
+        if (payOnline && hasRazorpayMinViolation) {
+            setCheckoutError(S.wallet.minRazorpayHint);
+            return;
+        }
+
         setIsProcessing(true);
         try {
             const payload = {
@@ -216,7 +241,8 @@ export const Checkout = () => {
                 })),
                 customerName,
                 customerPhone,
-                paymentMode: payOnline ? 'RAZORPAY' : 'PAY_AT_COUNTER',
+                paymentMode: payOnline ? (isFullWalletCheckout ? 'WALLET' : 'RAZORPAY') : 'PAY_AT_COUNTER',
+                ...(payOnline && useWallet && requestedWalletINR > 0 ? { walletAmountINR: requestedWalletINR } : {}),
                 ...(payOnline && usePoints && redeemPoints > 0 ? { redeemPoints } : {}),
                 ...(appliedVoucherCode
                   ? { voucherCode: appliedVoucherCode }
@@ -229,7 +255,7 @@ export const Checkout = () => {
 
             const res = await createOrder(payload);
 
-            if (payOnline) {
+            if (payOnline && res.razorpayOrderId) {
                 const scriptLoaded = await loadRazorpay();
                 if (!scriptLoaded) throw new Error('Razorpay load failed');
 
@@ -429,8 +455,17 @@ export const Checkout = () => {
                             <span>-₹{appliedLoyaltyDiscount.toFixed(2)}</span>
                         </div>
                     )}
+                    {useWallet && requestedWalletINR > 0 && !tableNumber && (
+                        <div className="flex justify-between text-sm text-emerald-700 font-semibold mb-2">
+                            <span>Store Wallet</span>
+                            <span>-₹{requestedWalletINR.toFixed(2)}</span>
+                        </div>
+                    )}
                     <div className="border-t border-dashed my-3"></div>
-                    <div className="flex justify-between font-black text-lg text-gray-900"><span>Grand Total</span><span>₹{(tableNumber ? finalTotal : netPayableOnline).toFixed(2)}</span></div>
+                    <div className="flex justify-between font-black text-lg text-gray-900">
+                        <span>{useWallet && requestedWalletINR > 0 && !tableNumber ? 'Balance Due' : 'Grand Total'}</span>
+                        <span>₹{(tableNumber ? finalTotal : remainingAfterWalletINR).toFixed(2)}</span>
+                    </div>
                 </div>
 
                 {/* Unified Offers Section (Coupon OR Voucher) */}
@@ -678,6 +713,65 @@ export const Checkout = () => {
                     </div>
                 )}
 
+                {/* Store Wallet Payment Control */}
+                {isAuthenticated && !tableNumber && walletInfo?.enabled && (
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-emerald-100 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Wallet size={18} className="text-emerald-600" />
+                                <span className="font-bold text-gray-900 text-sm">{S.wallet.payWithWalletToggle}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/wallet')}
+                                    className="text-xs font-bold text-emerald-700 underline"
+                                >
+                                    {S.wallet.topupLink}
+                                </button>
+                                <input
+                                    type="checkbox"
+                                    checked={useWallet}
+                                    disabled={maxWalletUsableINR <= 0 || walletInfo?.wallet?.status === 'FROZEN'}
+                                    onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setUseWallet(checked);
+                                        setWalletAmountInput(checked ? String(maxWalletUsableINR) : '');
+                                    }}
+                                    className="w-5 h-5 accent-emerald-600"
+                                />
+                            </div>
+                        </div>
+                        <p className="text-xs text-gray-500">
+                            {S.wallet.walletBalanceHint(availableWalletINR)}
+                            {walletInfo?.wallet?.status === 'FROZEN' ? ' · Wallet Frozen' : ''}
+                        </p>
+                        {useWallet && maxWalletUsableINR > 0 && (
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={maxWalletUsableINR}
+                                    step="0.01"
+                                    value={walletAmountInput}
+                                    onChange={(e) => setWalletAmountInput(e.target.value)}
+                                    className="w-32 border rounded-lg px-2.5 py-1.5 text-sm font-bold"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setWalletAmountInput(String(maxWalletUsableINR))}
+                                    className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                >
+                                    Max ₹{maxWalletUsableINR.toFixed(2)}
+                                </button>
+                            </div>
+                        )}
+                        {hasRazorpayMinViolation && (
+                            <p className="text-xs font-semibold text-red-600">{S.wallet.minRazorpayHint}</p>
+                        )}
+                    </div>
+                )}
+
                 {checkoutError && (
                     <div className="bg-red-50 border border-red-100 text-red-600 p-3 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm animate-pulse">
                         <span className="text-xl">⚠️</span>
@@ -705,11 +799,17 @@ export const Checkout = () => {
                 ) : (
                     <>
                         <button
-                            disabled={isProcessing}
+                            disabled={isProcessing || hasRazorpayMinViolation}
                             onClick={() => handlePlaceOrder(true)}
-                            className="w-full bg-blue-600 text-white font-bold py-4 rounded-2xl shadow-lg hover:bg-blue-700 disabled:opacity-50"
+                            className={`w-full ${isFullWalletCheckout ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'} text-white font-bold py-4 rounded-2xl shadow-lg disabled:opacity-50`}
                         >
-                            {isProcessing ? 'Processing...' : `Pay ₹${netPayableOnline.toFixed(2)} Securely`}
+                            {isProcessing
+                                ? 'Processing...'
+                                : isFullWalletCheckout
+                                  ? S.wallet.payFullWalletBtn(requestedWalletINR)
+                                  : useWallet && requestedWalletINR > 0
+                                    ? S.wallet.paySplitBtn(requestedWalletINR, remainingAfterWalletINR)
+                                    : `Pay ₹${netPayableOnline.toFixed(2)} Securely`}
                         </button>
                         <button
                             disabled={isProcessing}

@@ -6,6 +6,8 @@ import { Login } from './pages/Login';
 import { Onboarding } from './pages/Onboarding';
 import { MyAccount } from './pages/MyAccount';
 import { Rewards } from './pages/Rewards';
+import { Wallet } from './pages/Wallet';
+import { GiftCards } from './pages/GiftCards';
 import { History } from './pages/History';
 import { TableOrder } from './pages/TableOrder';
 import { ItemDetail } from './pages/ItemDetail';
@@ -49,6 +51,8 @@ function App() {
           <Route path="/tracking/:orderId" element={<Tracking />} />
           <Route path="/my-account" element={<MyAccount />} />
           <Route path="/rewards" element={<Rewards />} />
+          <Route path="/wallet" element={<Wallet />} />
+          <Route path="/gift-cards" element={<GiftCards />} />
           <Route path="/history" element={<History />} />
 
           <Route path="*" element={<Navigate to="/menu" replace />} />
