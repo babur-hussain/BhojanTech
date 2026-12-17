@@ -158,4 +158,58 @@ export const LOYALTY_STRINGS = {
     revealCopyOnce: 'Copy or share this code now — for security, the full code is shown only once.',
     shareWhatsApp: 'Share on WhatsApp',
   },
+  messaging: {
+    en: {
+      preferencesTitle: 'Notification Preferences',
+      languageLabel: 'Preferred Language',
+      channelsTitle: 'WhatsApp & SMS Updates',
+      whatsappLoyaltyLabel: 'WhatsApp: loyalty points, vouchers, stamps & wallet balance updates',
+      whatsappMarketingLabel: 'WhatsApp: special offers, birthday rewards & win-back gifts',
+      smsLoyaltyLabel: 'SMS: loyalty points & reward balance updates',
+      smsMarketingLabel: 'SMS: promotional offers & festive discounts',
+      saveBtn: 'Save Preferences',
+      savedSuccess: 'Your preferences have been updated.',
+      historyTitle: 'Consent Activity',
+      defaultNotice:
+        'By opting in, you agree to receive the selected restaurant updates. You can withdraw consent anytime here or by replying STOP on WhatsApp.',
+      loginOptInHeader: 'Communication Preferences (Optional)',
+      unsubInvalidTitle: 'Invalid or Expired Link',
+      unsubInvalidBody: 'This unsubscribe link is invalid or has expired. You can update preferences anytime from My Account.',
+      unsubConfirmTitle: (name: string) => `Unsubscribe from ${name}`,
+      unsubConfirmBody:
+        'Confirm below to stop receiving marketing and loyalty notification messages from this restaurant on WhatsApp. Order receipts remain unaffected.',
+      unsubConfirmBtn: 'Confirm Unsubscribe',
+      unsubDoneTitle: 'You have been unsubscribed',
+      unsubDoneBody: (name: string) =>
+        `You will no longer receive promotional or loyalty messages from ${name}.`,
+      resubDoneTitle: 'Welcome back!',
+      resubDoneBody: (name: string) =>
+        `You have been re-subscribed to updates and offers from ${name}.`,
+    },
+    hi: {
+      preferencesTitle: 'सूचना प्राथमिकताएं',
+      languageLabel: 'पसंदीदा भाषा',
+      channelsTitle: 'व्हाट्सऐप और एसएमएस अपडेट',
+      whatsappLoyaltyLabel: 'व्हाट्सऐप: लॉयल्टी पॉइंट्स, वाउचर, स्टैम्प और वॉलेट अपडेट',
+      whatsappMarketingLabel: 'व्हाट्सऐप: विशेष ऑफ़र और जन्मदिन उपहार',
+      smsLoyaltyLabel: 'एसएमएस: लॉयल्टी पॉइंट्स और रिवॉर्ड अपडेट',
+      smsMarketingLabel: 'एसएमएस: प्रमोशनल ऑफ़र और छूट',
+      saveBtn: 'प्राथमिकताएं सहेजें',
+      savedSuccess: 'आपकी प्राथमिकताएं सहेजी गई हैं।',
+      historyTitle: 'सहमति इतिहास',
+      defaultNotice:
+        'विकल्प चुनकर आप चयनित अपडेट प्राप्त करने के लिए सहमत हैं। आप कभी भी यहां या व्हाट्सऐप पर STOP भेजकर सहमति वापस ले सकते हैं।',
+      loginOptInHeader: 'सूचना प्राथमिकताएं (वैकल्पिक)',
+      unsubInvalidTitle: 'अमान्य या समाप्त लिंक',
+      unsubInvalidBody: 'यह अनसब्स्क्राइब लिंक अमान्य या समाप्त हो गया है।',
+      unsubConfirmTitle: (name: string) => `${name} से सदस्यता समाप्त करें`,
+      unsubConfirmBody:
+        'इस रेस्तरां से प्रमोशनल और लॉयल्टी व्हाट्सऐप संदेश बंद करने के लिए नीचे पुष्टि करें।',
+      unsubConfirmBtn: 'अनसब्स्क्राइब की पुष्टि करें',
+      unsubDoneTitle: 'आप अनसब्स्क्राइब हो गए हैं',
+      unsubDoneBody: (name: string) => `अब आपको ${name} से प्रमोशनल संदेश नहीं मिलेंगे।`,
+      resubDoneTitle: 'पुनः स्वागत है!',
+      resubDoneBody: (name: string) => `आप फिर से ${name} के अपडेट के लिए जुड़ गए हैं।`,
+    },
+  },
 };

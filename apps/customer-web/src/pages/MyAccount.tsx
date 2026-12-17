@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Gift, Crown, Award, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet } from 'lucide-react';
+import { User, Gift, Crown, Award, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet, Bell } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { getProfileDetails } from '../services/api';
 
@@ -151,6 +151,13 @@ export const MyAccount = () => {
                         <div className="flex items-center gap-3">
                             <div className="bg-blue-50 text-blue-500 p-2 rounded-lg"><HistoryIcon size={20} /></div>
                             <span className="font-semibold text-gray-800">Visit History</span>
+                        </div>
+                        <ChevronRight size={18} className="text-gray-400" />
+                    </button>
+                    <button onClick={() => navigate('/preferences')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-purple-50 text-purple-600 p-2 rounded-lg"><Bell size={20} /></div>
+                            <span className="font-semibold text-gray-800">Notification Preferences</span>
                         </div>
                         <ChevronRight size={18} className="text-gray-400" />
                     </button>

@@ -9,6 +9,8 @@ import { Rewards } from './pages/Rewards';
 import { Wallet } from './pages/Wallet';
 import { GiftCards } from './pages/GiftCards';
 import { History } from './pages/History';
+import { NotificationPreferences } from './pages/NotificationPreferences';
+import { Unsubscribe } from './pages/Unsubscribe';
 import { TableOrder } from './pages/TableOrder';
 import { ItemDetail } from './pages/ItemDetail';
 import { useCartStore } from './store/cartStore';
@@ -54,6 +56,8 @@ function App() {
           <Route path="/wallet" element={<Wallet />} />
           <Route path="/gift-cards" element={<GiftCards />} />
           <Route path="/history" element={<History />} />
+          <Route path="/preferences" element={<NotificationPreferences />} />
+          <Route path="/unsubscribe" element={<Unsubscribe />} />
 
           <Route path="*" element={<Navigate to="/menu" replace />} />
         </Routes>

@@ -10,12 +10,16 @@ import { auth } from '../config/firebase';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useCartStore } from '../store/cartStore';
+import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
 import { Smartphone, ShieldCheck, ArrowLeft, RefreshCw, Loader2 } from 'lucide-react';
 import { OTPInput } from '../components/OTPInput';
 
 export const Login = () => {
   const [phone, setPhone] = useState('');
   const [referralCode, setReferralCode] = useState('');
+  const [waMarketing, setWaMarketing] = useState(false);
+  const [waLoyalty, setWaLoyalty] = useState(false);
+  const [prefLang, setPrefLang] = useState<'en' | 'hi'>('en');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'PHONE' | 'OTP'>('PHONE');
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
@@ -141,6 +145,20 @@ export const Login = () => {
         restaurantId: useCartStore.getState().restaurantId,
         ...(referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
       });
+
+      if (data?.token && (waMarketing || waLoyalty || prefLang !== 'en')) {
+        await api
+          .put(
+            '/customer/preferences',
+            {
+              whatsappMarketing: waMarketing,
+              whatsappLoyaltyUpdates: waLoyalty,
+              preferredLanguage: prefLang,
+            },
+            { headers: { Authorization: `Bearer ${data.token}` } }
+          )
+          .catch(() => {});
+      }
 
       setUser({
         uid: firebaseUser.uid,
@@ -268,6 +286,40 @@ export const Login = () => {
                   />
                 </div>
 
+                {/* Optional Communication Preferences (unticked by default) */}
+                <div className="bg-amber-50/70 border border-amber-100 rounded-xl p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between font-bold text-gray-800">
+                    <span>{S.messaging.en.loginOptInHeader}</span>
+                    <select
+                      value={prefLang}
+                      onChange={(e) => setPrefLang(e.target.value === 'hi' ? 'hi' : 'en')}
+                      className="border rounded px-1.5 py-0.5 bg-white text-[11px]"
+                    >
+                      <option value="en">EN</option>
+                      <option value="hi">HI</option>
+                    </select>
+                  </div>
+                  <label className="flex items-start gap-2 cursor-pointer text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={waLoyalty}
+                      onChange={(e) => setWaLoyalty(e.target.checked)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <span>{S.messaging.en.whatsappLoyaltyLabel}</span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={waMarketing}
+                      onChange={(e) => setWaMarketing(e.target.checked)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <span>{S.messaging.en.whatsappMarketingLabel}</span>
+                  </label>
+                  <p className="text-[10px] text-gray-500 leading-tight">{S.messaging.en.defaultNotice}</p>
+                </div>
+
                 {/* Error */}
                 {error && (
                   <div className="flex items-start gap-2 bg-red-50 text-red-600 text-sm px-3 py-2 rounded-xl border border-red-100">
@@ -301,6 +353,40 @@ export const Login = () => {
                 {/* OTP Input */}
                 <div>
                   <OTPInput value={otp} onChange={setOtp} length={6} onComplete={handleVerifyOtp} />
+                </div>
+
+                {/* Optional Communication Preferences (unticked by default) */}
+                <div className="bg-amber-50/70 border border-amber-100 rounded-xl p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between font-bold text-gray-800">
+                    <span>{S.messaging.en.loginOptInHeader}</span>
+                    <select
+                      value={prefLang}
+                      onChange={(e) => setPrefLang(e.target.value === 'hi' ? 'hi' : 'en')}
+                      className="border rounded px-1.5 py-0.5 bg-white text-[11px]"
+                    >
+                      <option value="en">EN</option>
+                      <option value="hi">HI</option>
+                    </select>
+                  </div>
+                  <label className="flex items-start gap-2 cursor-pointer text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={waLoyalty}
+                      onChange={(e) => setWaLoyalty(e.target.checked)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <span>{S.messaging.en.whatsappLoyaltyLabel}</span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={waMarketing}
+                      onChange={(e) => setWaMarketing(e.target.checked)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <span>{S.messaging.en.whatsappMarketingLabel}</span>
+                  </label>
+                  <p className="text-[10px] text-gray-500 leading-tight">{S.messaging.en.defaultNotice}</p>
                 </div>
 
                 {/* Error */}

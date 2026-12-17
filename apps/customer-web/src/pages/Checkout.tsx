@@ -17,6 +17,9 @@ export const Checkout = () => {
     // Auth State for Inline Login
     const [dob, setDob] = useState('');
     const [otp, setOtp] = useState('');
+    const [consentRecorded, setConsentRecorded] = useState(true);
+    const [checkoutWaMarketing, setCheckoutWaMarketing] = useState(false);
+    const [checkoutWaLoyalty, setCheckoutWaLoyalty] = useState(false);
     const [otpStep, setOtpStep] = useState(false);
     const [isVerifying, setIsVerifying] = useState(false);
     const [authError, setAuthError] = useState('');
@@ -141,6 +144,9 @@ export const Checkout = () => {
     useEffect(() => {
         if (isAuthenticated && user) {
             setCustomerDetails(user.displayName || '', user.phoneNumber.replace('+91', ''));
+            api.get('/customer/preferences')
+                .then((res) => setConsentRecorded(Boolean(res.data?.hasRecordedConsent)))
+                .catch(() => setConsentRecorded(true));
         }
     }, [isAuthenticated, user, setCustomerDetails]);
 
@@ -251,6 +257,14 @@ export const Checkout = () => {
                     : !payOnline && couponInput.trim()
                       ? { couponCode: couponInput.trim().toUpperCase() }
                       : {}),
+                ...(!consentRecorded && (checkoutWaMarketing || checkoutWaLoyalty)
+                  ? {
+                      consent: {
+                        whatsappMarketing: checkoutWaMarketing,
+                        whatsappLoyaltyUpdates: checkoutWaLoyalty,
+                      },
+                    }
+                  : {}),
             };
 
             const res = await createOrder(payload);
@@ -769,6 +783,31 @@ export const Checkout = () => {
                         {hasRazorpayMinViolation && (
                             <p className="text-xs font-semibold text-red-600">{S.wallet.minRazorpayHint}</p>
                         )}
+                    </div>
+                )}
+
+                {!consentRecorded && isAuthenticated && (
+                    <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 space-y-2 text-xs">
+                        <div className="font-bold text-amber-950">{S.messaging.en.loginOptInHeader}</div>
+                        <label className="flex items-start gap-2 cursor-pointer text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={checkoutWaLoyalty}
+                                onChange={(e) => setCheckoutWaLoyalty(e.target.checked)}
+                                className="mt-0.5 accent-orange-500"
+                            />
+                            <span>{S.messaging.en.whatsappLoyaltyLabel}</span>
+                        </label>
+                        <label className="flex items-start gap-2 cursor-pointer text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={checkoutWaMarketing}
+                                onChange={(e) => setCheckoutWaMarketing(e.target.checked)}
+                                className="mt-0.5 accent-orange-500"
+                            />
+                            <span>{S.messaging.en.whatsappMarketingLabel}</span>
+                        </label>
+                        <p className="text-[10px] text-amber-900/70">{S.messaging.en.defaultNotice}</p>
                     </div>
                 )}
 
