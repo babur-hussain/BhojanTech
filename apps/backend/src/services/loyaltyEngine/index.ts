@@ -8,7 +8,7 @@ import { LoyaltyTransaction } from '../../models/LoyaltyTransaction';
 import { Order } from '../../models/Order';
 import { redis } from '../../config/redis';
 import { TierTransition } from '../../models/TierTransition';
-import { getISTDateISO, getISTDayRange } from '../../utils/istDate';
+import { getISTDateISO, getISTDateParts, getISTDayRange } from '../../utils/istDate';
 import { AppError } from '../../utils/AppError';
 import { runInTransaction } from '../../utils/transaction';
 import { publishLoyaltyEvent } from './events';
@@ -391,7 +391,7 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
     const isFirstVisit = input.isFirstVisit ?? !customer;
     const isBirthdayMonth =
         input.isBirthdayMonth ??
-        Boolean(customer?.birthdayMonth && customer.birthdayMonth === input.at.getMonth() + 1);
+        Boolean(customer?.birthdayMonth && customer.birthdayMonth === getISTDateParts(input.at).month);
 
     const earnPreview = evaluateEarnRulesPure({
         earnBaseINR,
@@ -574,7 +574,7 @@ export async function commit(
                 referralCode,
                 loyaltyPoints: 0,
                 dob: input.customerDob || undefined,
-                birthdayMonth: input.customerDob ? input.customerDob.getMonth() + 1 : undefined,
+                birthdayMonth: input.customerDob ? getISTDateParts(input.customerDob).month : undefined,
             }],
             session ? { session } : undefined
         );
@@ -598,7 +598,7 @@ export async function commit(
         customer.lastVisitDate = at;
         if (input.customerDob) {
             customer.dob = input.customerDob;
-            customer.birthdayMonth = input.customerDob.getMonth() + 1;
+            customer.birthdayMonth = getISTDateParts(input.customerDob).month;
         } else if (input.customerDob === null) {
             customer.dob = undefined;
             customer.birthdayMonth = undefined;
@@ -811,7 +811,7 @@ export async function commit(
 
     const isBirthdayMonth =
         input.isBirthdayMonth ??
-        Boolean(customer.birthdayMonth && customer.birthdayMonth === at.getMonth() + 1);
+        Boolean(customer.birthdayMonth && customer.birthdayMonth === getISTDateParts(at).month);
 
     const earnResult = evaluateEarnRulesPure({
         earnBaseINR,
@@ -1119,7 +1119,7 @@ export async function recomputeForInvoice(
         lines: params.lines,
         at,
         isFirstVisit: false,
-        isBirthdayMonth: Boolean(customer.birthdayMonth && customer.birthdayMonth === at.getMonth() + 1),
+        isBirthdayMonth: Boolean(customer.birthdayMonth && customer.birthdayMonth === getISTDateParts(at).month),
     });
 
     let pointsEarned = 0;

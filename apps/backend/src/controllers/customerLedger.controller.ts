@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { CustomerLedger, LedgerDirection, LedgerEntryType } from '../models/CustomerLedger';
 import { Customer, decryptCustomerList, decryptCustomerRecord, withEncryptedPhoneSelect } from '../models/Customer';
 import { Invoice } from '../models/Invoice';
+import { getISTDayRange } from '../utils/istDate';
 
 // ─── Helper: Get current balance for a customer ──────────────────────────────
 
@@ -84,12 +85,8 @@ export const getCustomerLedger = async (req: AuthRequest, res: Response) => {
     if (branch && branch !== 'all') filter.branchId = branch;
     if (dateFrom || dateTo) {
       filter.createdAt = {};
-      if (dateFrom) filter.createdAt.$gte = new Date(dateFrom as string);
-      if (dateTo) {
-        const end = new Date(dateTo as string);
-        end.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = end;
-      }
+      if (dateFrom) filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      if (dateTo) filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
     }
 
     const skip = (Number(page) - 1) * Number(limit);
@@ -145,9 +142,9 @@ export const getCustomerAccountSummary = async (req: AuthRequest, res: Response)
 
     // Aging analysis — get all DEBIT entries that haven't been fully offset
     const now = new Date();
-    const sevenDaysAgo = new Date(now); sevenDaysAgo.setDate(now.getDate() - 7);
-    const thirtyDaysAgo = new Date(now); thirtyDaysAgo.setDate(now.getDate() - 30);
-    const sixtyDaysAgo = new Date(now); sixtyDaysAgo.setDate(now.getDate() - 60);
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 86_400_000);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 86_400_000);
+    const sixtyDaysAgo = new Date(now.getTime() - 60 * 86_400_000);
 
     const debitEntries = await CustomerLedger.find({
       customerId, restaurantId, direction: 'DEBIT',
@@ -482,12 +479,8 @@ export const getCollectionReport = async (req: AuthRequest, res: Response) => {
 
     if (dateFrom || dateTo) {
       matchStage.createdAt = {};
-      if (dateFrom) matchStage.createdAt.$gte = new Date(dateFrom as string);
-      if (dateTo) {
-        const end = new Date(dateTo as string);
-        end.setHours(23, 59, 59, 999);
-        matchStage.createdAt.$lte = end;
-      }
+      if (dateFrom) matchStage.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      if (dateTo) matchStage.createdAt.$lte = getISTDayRange(String(dateTo)).end;
     }
 
     const collections = await CustomerLedger.aggregate([
@@ -568,7 +561,7 @@ export const getReceivablesSummary = async (req: AuthRequest, res: Response) => 
     });
 
     // Recent payments (last 30 days)
-    const thirtyDaysAgo = new Date(); thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000);
     const recentPayments = await CustomerLedger.aggregate([
       { $match: { restaurantId: rid, direction: 'CREDIT', type: 'PAYMENT', createdAt: { $gte: thirtyDaysAgo } } },
       { $group: { _id: null, total: { $sum: '$amountINR' }, count: { $sum: 1 } } },
@@ -612,12 +605,8 @@ export const generateStatement = async (req: AuthRequest, res: Response) => {
     const filter: any = { customerId, restaurantId };
     if (dateFrom || dateTo) {
       filter.createdAt = {};
-      if (dateFrom) filter.createdAt.$gte = new Date(dateFrom as string);
-      if (dateTo) {
-        const end = new Date(dateTo as string);
-        end.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = end;
-      }
+      if (dateFrom) filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      if (dateTo) filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
     }
 
     const entries = await CustomerLedger.find(filter).sort({ createdAt: 1 }).lean();

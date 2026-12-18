@@ -242,10 +242,14 @@ test('Anomalies: flags anomalous staff vs normal peers, detects referral bursts 
     });
   }
 
-  // Late-night redemptions (02:00 IST = 20:30 UTC)
-  const lateTime = new Date();
-  lateTime.setUTCHours(20, 30, 0, 0);
-  if (lateTime.getTime() > now.getTime()) lateTime.setUTCDate(lateTime.getUTCDate() - 1);
+  // Late-night redemptions (02:00 IST anchored relative to `now`, independent of server TZ)
+  const { getISTDateISO } = await import('../dist/utils/istDate.js');
+  const todayIST = getISTDateISO(now);
+  const candidateLate = new Date(`${todayIST}T02:00:00.000+05:30`);
+  const lateTime =
+    candidateLate.getTime() > now.getTime()
+      ? new Date(candidateLate.getTime() - 86_400_000)
+      : candidateLate;
   for (let k = 0; k < 6; k++) {
     await LoyaltyTransaction.create({
       restaurantId: rest._id,

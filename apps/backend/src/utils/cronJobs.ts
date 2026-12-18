@@ -40,11 +40,15 @@ export const initCronJobs = () => {
   );
 
   // Run every 5 minutes for caching real-time dashboards (single worker via Redis lock)
-  cron.schedule('*/5 * * * *', async () => {
-    await withRedisLock('agg_stats', 240, async () => {
-      await computeAndCacheAggregatedStats();
-    });
-  });
+  cron.schedule(
+    '*/5 * * * *',
+    async () => {
+      await withRedisLock('agg_stats', 240, async () => {
+        await computeAndCacheAggregatedStats();
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
 
   // Run every day at 9:00 AM IST
   cron.schedule(

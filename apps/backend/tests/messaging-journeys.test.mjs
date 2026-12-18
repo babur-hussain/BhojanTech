@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import { withFrozenClock } from './helpers/clock.mjs';
 
 // Configure test environment before importing backend modules
 process.env.NODE_ENV = 'test';
@@ -306,6 +307,14 @@ describe('Messaging Journeys, Compliance, Webhooks & HTTP API Integration', () =
         resolve();
       });
     });
+
+    // Ensure unique indexes (including JourneyEnrollment dedupe) exist before any subtest runs
+    await Promise.all([
+      JourneyEnrollment.init(),
+      Journey.init(),
+      MessageSuppression.init(),
+      MessageTemplate.init(),
+    ]);
 
     // Ensure Permission.MARKETING_MANAGE exists on default owner roles
     assert.ok(DEFAULT_ROLE_PERMISSIONS[UserRole.OWNER].includes(Permission.MARKETING_MANAGE));
@@ -1077,202 +1086,210 @@ describe('Messaging Journeys, Compliance, Webhooks & HTTP API Integration', () =
 
     // Guard: POINTS_EXPIRING skipped when points were redeemed before send (loyaltyPoints === 0)
     const jPtsExp = await updateJourney(restA._id.toString(), 'POINTS_EXPIRING', { isEnabled: true });
-    const enrPts = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jPtsExp._id,
-      journeyKey: 'POINTS_EXPIRING',
-      customerId: c._id,
-      occurrenceKey: `pts_exp_guard_${Date.now()}`,
-      triggerPayload: { points: 100 },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    const resPts = await processJourneySend(enrPts._id.toString(), { now: new Date() });
-    assert.equal(resPts.reasonCode, 'POINTS_ALREADY_REDEEMED');
+    // Guard paths checked at a fixed daytime IST instant (tomorrow 14:00 IST >= createdAt) so server wall clock & quiet hours never interfere.
+    const { getISTDateISO: getIstIsoForGuard, shiftISTDateISO: shiftIstIsoForGuard } = await import('../dist/utils/istDate.js');
+    const guardDaytimeIso = `${shiftIstIsoForGuard(getIstIsoForGuard(new Date()), 1)}T14:00:00.000+05:30`;
+    await withFrozenClock(guardDaytimeIso, async (dayNow) => {
+      const enrPts = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jPtsExp._id,
+        journeyKey: 'POINTS_EXPIRING',
+        customerId: c._id,
+        occurrenceKey: `pts_exp_guard_${dayNow.getTime()}`,
+        triggerPayload: { points: 100 },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      const resPts = await processJourneySend(enrPts._id.toString(), { now: dayNow });
+      assert.equal(resPts.reasonCode, 'POINTS_ALREADY_REDEEMED');
 
-    // Guard: VOUCHER_EXPIRING skipped when voucher already USED
-    const usedVoucher = await RewardVoucher.create({
-      restaurantId: restA._id,
-      customerId: c._id,
-      source: 'MANUAL',
-      code: 'USEDVCH1',
-      status: 'USED',
-      templateSnapshot: { name: 'Free Tea', kind: 'FLAT', value: 50, applicability: { categoryIds: [], menuItemIds: [] }, conditions: {} },
-      costPoints: 0,
-      issuedAt: new Date(),
-      expiresAt: new Date(Date.now() + 86400_000),
-    });
-    const jVchExp = await updateJourney(restA._id.toString(), 'VOUCHER_EXPIRING', { isEnabled: true });
-    const enrVch = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jVchExp._id,
-      journeyKey: 'VOUCHER_EXPIRING',
-      customerId: c._id,
-      occurrenceKey: `vch_exp_guard_${Date.now()}`,
-      triggerPayload: { voucherId: usedVoucher._id.toString(), code: 'USEDVCH1' },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    const resVch = await processJourneySend(enrVch._id.toString(), { now: new Date() });
-    assert.equal(resVch.reasonCode, 'VOUCHER_NO_LONGER_ACTIVE');
+      // Guard: VOUCHER_EXPIRING skipped when voucher already USED
+      const usedVoucher = await RewardVoucher.create({
+        restaurantId: restA._id,
+        customerId: c._id,
+        source: 'MANUAL',
+        code: 'USEDVCH1',
+        status: 'USED',
+        templateSnapshot: { name: 'Free Tea', kind: 'FLAT', value: 50, applicability: { categoryIds: [], menuItemIds: [] }, conditions: {} },
+        costPoints: 0,
+        issuedAt: dayNow,
+        expiresAt: new Date(dayNow.getTime() + 86400_000),
+      });
+      const jVchExp = await updateJourney(restA._id.toString(), 'VOUCHER_EXPIRING', { isEnabled: true });
+      const enrVch = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jVchExp._id,
+        journeyKey: 'VOUCHER_EXPIRING',
+        customerId: c._id,
+        occurrenceKey: `vch_exp_guard_${dayNow.getTime()}`,
+        triggerPayload: { voucherId: usedVoucher._id.toString(), code: 'USEDVCH1' },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      const resVch = await processJourneySend(enrVch._id.toString(), { now: dayNow });
+      assert.equal(resVch.reasonCode, 'VOUCHER_NO_LONGER_ACTIVE');
 
-    // Guard: TIER_UPGRADED skipped when tier changed before send
-    const jTier = await updateJourney(restA._id.toString(), 'TIER_UPGRADED', { isEnabled: true });
-    const enrTier = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jTier._id,
-      journeyKey: 'TIER_UPGRADED',
-      customerId: c._id,
-      occurrenceKey: `tier_guard_${Date.now()}`,
-      triggerPayload: { from: 'BRONZE', to: 'GOLD' },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    const resTier = await processJourneySend(enrTier._id.toString(), { now: new Date() });
-    assert.equal(resTier.reasonCode, 'TIER_CHANGED');
+      // Guard: TIER_UPGRADED skipped when tier changed before send
+      const jTier = await updateJourney(restA._id.toString(), 'TIER_UPGRADED', { isEnabled: true });
+      const enrTier = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jTier._id,
+        journeyKey: 'TIER_UPGRADED',
+        customerId: c._id,
+        occurrenceKey: `tier_guard_${dayNow.getTime()}`,
+        triggerPayload: { from: 'BRONZE', to: 'GOLD' },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      const resTier = await processJourneySend(enrTier._id.toString(), { now: dayNow });
+      assert.equal(resTier.reasonCode, 'TIER_CHANGED');
 
-    // Guard: WINBACK skipped when customer ordered/visited since enrollment
-    const jWinback = await updateJourney(restA._id.toString(), 'WINBACK_14', { isEnabled: true });
-    await setTemplateLanguageStatus({
-      restaurantId: restA._id.toString(),
-      key: 'WINBACK',
-      lang: 'en',
-      status: 'APPROVED',
-      metaTemplateName: 'bhojantech_winback_en',
-    });
-    const prevVisit = new Date(Date.now() - 40 * 86400_000);
-    await Customer.updateOne({ _id: c._id }, { $set: { lastVisitDate: new Date() } });
-    const enrWin = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jWinback._id,
-      journeyKey: 'WINBACK_14',
-      customerId: c._id,
-      occurrenceKey: `win_guard_${Date.now()}`,
-      triggerPayload: { lastVisitAt: prevVisit.toISOString() },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    const resWin = await processJourneySend(enrWin._id.toString(), { now: new Date() });
-    assert.equal(resWin.reasonCode, 'CUSTOMER_ORDERED_SINCE');
+      // Guard: WINBACK skipped when customer ordered/visited since enrollment
+      const jWinback = await updateJourney(restA._id.toString(), 'WINBACK_14', {
+        isEnabled: true,
+        holdoutPercent: 0,
+      });
+      await setTemplateLanguageStatus({
+        restaurantId: restA._id.toString(),
+        key: 'WINBACK',
+        lang: 'en',
+        status: 'APPROVED',
+        metaTemplateName: 'bhojantech_winback_en',
+      });
+      const prevVisit = new Date(dayNow.getTime() - 40 * 86400_000);
+      await Customer.updateOne({ _id: c._id }, { $set: { lastVisitDate: dayNow } });
+      const enrWin = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jWinback._id,
+        journeyKey: 'WINBACK_14',
+        customerId: c._id,
+        occurrenceKey: `win_guard_${dayNow.getTime()}`,
+        triggerPayload: { lastVisitAt: prevVisit.toISOString() },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      const resWin = await processJourneySend(enrWin._id.toString(), { now: dayNow });
+      assert.equal(resWin.reasonCode, 'CUSTOMER_ORDERED_SINCE');
 
-    // Guard: consent withdrawn between schedule and send
-    await Customer.updateOne({ _id: c._id }, { $set: { lastVisitDate: prevVisit } });
-    await recordCustomerConsent({
-      restaurantId: restA._id,
-      customerId: c._id,
-      channel: 'WHATSAPP',
-      purpose: 'MARKETING',
-      status: 'GRANTED',
-      source: 'CUSTOMER_WEB',
-      noticeVersion: 'v1',
-    });
-    const enrWithdrawn = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jWinback._id,
-      journeyKey: 'WINBACK_14',
-      customerId: c._id,
-      occurrenceKey: `win_withdrawn_${Date.now()}`,
-      triggerPayload: { lastVisitAt: prevVisit.toISOString() },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    await recordCustomerConsent({
-      restaurantId: restA._id,
-      customerId: c._id,
-      channel: 'WHATSAPP',
-      purpose: 'MARKETING',
-      status: 'WITHDRAWN',
-      source: 'CUSTOMER_WEB',
-      noticeVersion: 'v1',
-    });
-    const resWithdrawn = await processJourneySend(enrWithdrawn._id.toString(), { now: new Date() });
-    assert.equal(resWithdrawn.reasonCode, 'CONSENT_WITHDRAWN');
+      // Guard: consent withdrawn between schedule and send
+      await Customer.updateOne({ _id: c._id }, { $set: { lastVisitDate: prevVisit } });
+      await recordCustomerConsent({
+        restaurantId: restA._id,
+        customerId: c._id,
+        channel: 'WHATSAPP',
+        purpose: 'MARKETING',
+        status: 'GRANTED',
+        source: 'CUSTOMER_WEB',
+        noticeVersion: 'v1',
+      });
+      const enrWithdrawn = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jWinback._id,
+        journeyKey: 'WINBACK_14',
+        customerId: c._id,
+        occurrenceKey: `win_withdrawn_${dayNow.getTime()}`,
+        triggerPayload: { lastVisitAt: prevVisit.toISOString() },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      await recordCustomerConsent({
+        restaurantId: restA._id,
+        customerId: c._id,
+        channel: 'WHATSAPP',
+        purpose: 'MARKETING',
+        status: 'WITHDRAWN',
+        source: 'CUSTOMER_WEB',
+        noticeVersion: 'v1',
+      });
+      const resWithdrawn = await processJourneySend(enrWithdrawn._id.toString(), { now: dayNow });
+      assert.equal(resWithdrawn.reasonCode, 'CONSENT_WITHDRAWN');
 
-    // Unapproved template skipped with TEMPLATE_NOT_APPROVED
-    await recordCustomerConsent({
-      restaurantId: restA._id,
-      customerId: c._id,
-      channel: 'WHATSAPP',
-      purpose: 'MARKETING',
-      status: 'GRANTED',
-      source: 'CUSTOMER_WEB',
-      noticeVersion: 'v1',
-    });
-    await setTemplateLanguageStatus({
-      restaurantId: restA._id.toString(),
-      key: 'WINBACK',
-      lang: 'en',
-      status: 'DRAFT',
-      metaTemplateName: 'bhojantech_winback_en',
-    });
-    const enrUnapproved = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jWinback._id,
-      journeyKey: 'WINBACK_14',
-      customerId: c._id,
-      occurrenceKey: `win_unapproved_${Date.now()}`,
-      triggerPayload: { lastVisitAt: new Date(Date.now() - 1000).toISOString() },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    const resUnapproved = await processJourneySend(enrUnapproved._id.toString(), { now: new Date() });
-    assert.equal(resUnapproved.reasonCode, 'TEMPLATE_NOT_APPROVED');
+      // Unapproved template skipped with TEMPLATE_NOT_APPROVED
+      await recordCustomerConsent({
+        restaurantId: restA._id,
+        customerId: c._id,
+        channel: 'WHATSAPP',
+        purpose: 'MARKETING',
+        status: 'GRANTED',
+        source: 'CUSTOMER_WEB',
+        noticeVersion: 'v1',
+      });
+      await setTemplateLanguageStatus({
+        restaurantId: restA._id.toString(),
+        key: 'WINBACK',
+        lang: 'en',
+        status: 'DRAFT',
+        metaTemplateName: 'bhojantech_winback_en',
+      });
+      const enrUnapproved = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jWinback._id,
+        journeyKey: 'WINBACK_14',
+        customerId: c._id,
+        occurrenceKey: `win_unapproved_${dayNow.getTime()}`,
+        triggerPayload: { lastVisitAt: new Date(dayNow.getTime() - 1000).toISOString() },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      const resUnapproved = await processJourneySend(enrUnapproved._id.toString(), { now: dayNow });
+      assert.equal(resUnapproved.reasonCode, 'TEMPLATE_NOT_APPROVED');
 
-    // Language fallback: customer prefers 'hi', 'hi' is DRAFT, 'en' is APPROVED -> resolves 'en'
-    assert.equal(resolveCustomerLanguage('fr', 'en'), 'en');
-    assert.equal(resolveCustomerLanguage('hi', 'en'), 'hi');
-    await setTemplateLanguageStatus({
-      restaurantId: restA._id.toString(),
-      key: 'WINBACK',
-      lang: 'en',
-      status: 'APPROVED',
-      metaTemplateName: 'bhojantech_winback_en',
-    });
-    const fallbackTpl = await resolveSendableTemplate(restA._id.toString(), 'WINBACK', 'hi');
-    assert.ok(fallbackTpl);
-    assert.equal(fallbackTpl.langEntry.lang, 'en');
+      // Language fallback: customer prefers 'hi', 'hi' is DRAFT, 'en' is APPROVED -> resolves 'en'
+      assert.equal(resolveCustomerLanguage('fr', 'en'), 'en');
+      assert.equal(resolveCustomerLanguage('hi', 'en'), 'hi');
+      await setTemplateLanguageStatus({
+        restaurantId: restA._id.toString(),
+        key: 'WINBACK',
+        lang: 'en',
+        status: 'APPROVED',
+        metaTemplateName: 'bhojantech_winback_en',
+      });
+      const fallbackTpl = await resolveSendableTemplate(restA._id.toString(), 'WINBACK', 'hi');
+      assert.ok(fallbackTpl);
+      assert.equal(fallbackTpl.langEntry.lang, 'en');
 
-    // Daily send cap enforced (DAILY_CAP_REACHED)
-    await updateMessagingSettings(
-      restA._id.toString(),
-      { dailySendCapPerRestaurant: 0 },
-      ownerA._id.toString()
-    );
-    const enrCap = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jWinback._id,
-      journeyKey: 'WINBACK_14',
-      customerId: c._id,
-      occurrenceKey: `win_cap_${Date.now()}`,
-      triggerPayload: { lastVisitAt: new Date(Date.now() - 1000).toISOString() },
-      status: 'SCHEDULED',
-      scheduledFor: new Date(),
-    });
-    const resCap = await processJourneySend(enrCap._id.toString(), { now: new Date() });
-    assert.equal(resCap.reasonCode, 'DAILY_CAP_REACHED');
+      // Daily send cap enforced (DAILY_CAP_REACHED)
+      await updateMessagingSettings(
+        restA._id.toString(),
+        { dailySendCapPerRestaurant: 0 },
+        ownerA._id.toString()
+      );
+      const enrCap = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jWinback._id,
+        journeyKey: 'WINBACK_14',
+        customerId: c._id,
+        occurrenceKey: `win_cap_${dayNow.getTime()}`,
+        triggerPayload: { lastVisitAt: new Date(dayNow.getTime() - 1000).toISOString() },
+        status: 'SCHEDULED',
+        scheduledFor: dayNow,
+      });
+      const resCap = await processJourneySend(enrCap._id.toString(), { now: dayNow });
+      assert.equal(resCap.reasonCode, 'DAILY_CAP_REACHED');
 
-    // Holdout conversion attribution
-    const holdoutEnr = await JourneyEnrollment.create({
-      restaurantId: restA._id,
-      journeyId: jWinback._id,
-      journeyKey: 'WINBACK_14',
-      customerId: c._id,
-      occurrenceKey: `win_holdout_attr_${Date.now()}`,
-      status: 'HOLDOUT',
-      isHoldout: true,
-      sentAt: new Date(Date.now() - 3600_000),
-      scheduledFor: new Date(Date.now() - 3600_000),
+      // Holdout conversion attribution
+      const holdoutEnr = await JourneyEnrollment.create({
+        restaurantId: restA._id,
+        journeyId: jWinback._id,
+        journeyKey: 'WINBACK_14',
+        customerId: c._id,
+        occurrenceKey: `win_holdout_attr_${dayNow.getTime()}`,
+        status: 'HOLDOUT',
+        isHoldout: true,
+        sentAt: new Date(dayNow.getTime() - 3600_000),
+        scheduledFor: new Date(dayNow.getTime() - 3600_000),
+      });
+      const holdoutOrdId = new mongoose.Types.ObjectId().toString();
+      const holdoutAttr = await attributeConversion({
+        restaurantId: restA._id.toString(),
+        customerId: c._id.toString(),
+        orderId: holdoutOrdId,
+        amountINR: 640,
+        at: dayNow,
+      });
+      assert.equal(holdoutAttr.journeyAttributedId, holdoutEnr._id.toString());
+      const refreshedHoldout = await JourneyEnrollment.findById(holdoutEnr._id).lean();
+      assert.equal(refreshedHoldout.converted.amountINR, 640);
     });
-    const holdoutOrdId = new mongoose.Types.ObjectId().toString();
-    const holdoutAttr = await attributeConversion({
-      restaurantId: restA._id.toString(),
-      customerId: c._id.toString(),
-      orderId: holdoutOrdId,
-      amountINR: 640,
-      at: new Date(),
-    });
-    assert.equal(holdoutAttr.journeyAttributedId, holdoutEnr._id.toString());
-    const refreshedHoldout = await JourneyEnrollment.findById(holdoutEnr._id).lean();
-    assert.equal(refreshedHoldout.converted.amountINR, 640);
   });
 });

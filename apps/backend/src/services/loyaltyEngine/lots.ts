@@ -4,6 +4,7 @@ import { LoyaltyLot, LoyaltyLotSource } from '../../models/LoyaltyLot';
 import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { LoyaltyTransaction, LoyaltyTxType } from '../../models/LoyaltyTransaction';
 import { publishLoyaltyEvent } from './events';
+import { addISTMonths } from '../../utils/istDate';
 
 export function isDuplicateKeyError(err: any): boolean {
     return err?.code === 11000 || err?.code === 11001;
@@ -11,9 +12,7 @@ export function isDuplicateKeyError(err: any): boolean {
 
 export function computeExpiryDate(expiryMonths: number, from: Date = new Date()): Date | null {
     if (!expiryMonths || expiryMonths <= 0) return null;
-    const expiresAt = new Date(from);
-    expiresAt.setMonth(expiresAt.getMonth() + expiryMonths);
-    return expiresAt;
+    return addISTMonths(from, expiryMonths);
 }
 
 /** Sorts active lots soonest-expiry-first, with null (never-expiring) lots last. */

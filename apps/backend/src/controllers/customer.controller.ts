@@ -12,6 +12,7 @@ import { CustomerConsent } from '../models/CustomerConsent';
 import { MessageSuppression } from '../models/MessageSuppression';
 import { recordConsentChangesBatch, suppressPhone } from '../services/messaging';
 import { getCustomerInsightsAndSuggestions } from '../services/insights/customerInsights';
+import { getISTDateParts, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
 
 // ─── Lookup by phone (for billing screen) ────────────────────────────────────
 
@@ -366,7 +367,7 @@ export const getSegmentSummary = async (req: AuthRequest, res: Response) => {
 export const getBirthdayList = async (req: AuthRequest, res: Response) => {
     try {
         const restaurantId = req.user!.restaurantId;
-        const currentMonth = new Date().getMonth() + 1;
+        const currentMonth = getISTDateParts().month;
 
         const customers = decryptCustomerList(
             await Customer.find({ restaurantId, birthdayMonth: currentMonth })
@@ -387,8 +388,9 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
         const restaurantId = req.user!.restaurantId;
         const rid = new mongoose.Types.ObjectId(restaurantId as string);
         const now = new Date();
-        const thirtyDaysAgo = new Date(now); thirtyDaysAgo.setDate(now.getDate() - 30);
-        const sixtyDaysAgo = new Date(now); sixtyDaysAgo.setDate(now.getDate() - 60);
+        const curMonthIso = getISTMonthISO(now);
+        const sixMonthsStart = getISTMonthRange(shiftISTMonthISO(curMonthIso, -5)).start;
+        const curMonthStart = getISTMonthRange(curMonthIso).start;
 
         // All customers
         const all = await Customer.find({ restaurantId });
@@ -430,15 +432,17 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
 
         // Monthly new customers (last 6 months)
         const monthlyNew = await Customer.aggregate([
-            { $match: { restaurantId: rid, firstVisitDate: { $gte: new Date(now.getFullYear(), now.getMonth() - 5, 1) } } },
+            { $match: { restaurantId: rid, firstVisitDate: { $gte: sixMonthsStart } } },
             {
                 $group: {
-                    _id: { year: { $year: '$firstVisitDate' }, month: { $month: '$firstVisitDate' } },
+                    _id: {
+                        $dateToString: { format: '%Y-%m', date: '$firstVisitDate', timezone: 'Asia/Kolkata' }
+                    },
                     count: { $sum: 1 },
                     revenue: { $sum: '$totalSpend' }
                 }
             },
-            { $sort: { '_id.year': 1, '_id.month': 1 } }
+            { $sort: { '_id': 1 } }
         ]);
 
         // Loyalty points totals
@@ -475,9 +479,9 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
         });
 
         // Birthday this month
-        const currentMonth = now.getMonth() + 1;
+        const currentMonth = getISTDateParts(now).month;
         const birthdayCount = all.filter(c => c.birthdayMonth === currentMonth).length;
-        const newThisMonth = all.filter(c => new Date(c.firstVisitDate) >= new Date(now.getFullYear(), now.getMonth(), 1)).length;
+        const newThisMonth = all.filter(c => new Date(c.firstVisitDate) >= curMonthStart).length;
         const lapsedCount = segments.LAPSED;
         const retentionRate = all.length > 0 ? +((1 - lapsedCount / all.length) * 100).toFixed(1) : 0;
 
@@ -499,8 +503,8 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
             top10ByVisits,
             visitBuckets,
             spendBuckets: spendBuckets.map(b => ({ label: b.label, count: b.count })),
-            monthlyNew: monthlyNew.map(m => ({
-                label: new Date(m._id.year, m._id.month - 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+            monthlyNew: monthlyNew.map((m: any) => ({
+                label: new Date(`${m._id}-15T12:00:00.000+05:30`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'Asia/Kolkata' }),
                 count: m.count,
                 revenue: m.revenue,
             })),

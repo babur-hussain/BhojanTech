@@ -18,6 +18,7 @@ import {
     validateRedemptionRequest,
 } from './loyaltyEngine';
 import { evaluateEarnRulesPure, resolveTierPure } from './loyaltyEngine/rules';
+import { getISTDateParts } from '../utils/istDate';
 
 // Thin compatibility wrappers delegating all money movement and calculations to LoyaltyEngine.
 
@@ -176,7 +177,7 @@ export async function upsertCustomer(
 
     const customer = (await Customer.findOne({ _id: snap.customerId, restaurantId }).session(session || null))!;
     const tierConfig = resolveTier(customer.totalSpend, settings.tiers);
-    const isBirthdayMonth = !!(customer.birthdayMonth && customer.birthdayMonth === now.getMonth() + 1);
+    const isBirthdayMonth = !!(customer.birthdayMonth && customer.birthdayMonth === getISTDateParts(now).month);
     return { customer, isFirstVisit, isBirthdayMonth, tierConfig, settings };
 }
 

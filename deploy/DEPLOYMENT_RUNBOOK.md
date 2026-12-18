@@ -77,6 +77,13 @@ pm2 startup ubuntu
 
 ## 3. Application Deployment
 
+0. **MongoDB Index Rollout Sequence (Mandatory for Production)**:
+   Ensure `MONGO_AUTO_INDEX=false` is set in production (`NODE_ENV=production` defaults to `false`):
+   1. **Preflight (read-only)**: `pnpm --filter @restaurant/backend exec tsx scripts/preflight-indexes.ts` — verify `totalViolations: 0` across all unique & partial-unique indexes (see `docs/rollout/index-inventory.md`).
+   2. **Fix duplicates** manually if any violation is reported before proceeding.
+   3. **Sync indexes**: run `pnpm --filter @restaurant/backend exec tsx scripts/sync-indexes.ts --dry-run` first, review missing/differing/extra indexes, then run `--apply` (never drops existing indexes automatically).
+   4. **Deploy code** and confirm `GET /api/ops/readiness` passes `expectedIndexes` and `transactionsSupported`.
+
 1. Clone Repository:
 ```bash
 sudo mkdir -p /var/www/RestaurantSystem

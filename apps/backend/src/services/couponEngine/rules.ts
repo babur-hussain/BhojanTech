@@ -1,4 +1,4 @@
-import { getISTDayOfWeek, isWithinISTTimeWindow } from '../../utils/istDate';
+import { formatISTDateIN, getISTDayOfWeek, isWithinISTTimeWindow } from '../../utils/istDate';
 import type { CouponAudienceType, CouponBogoScope, CouponType } from '../../models/Coupon';
 
 export type CouponReasonCode =
@@ -253,7 +253,7 @@ export function evaluateCoupon(
 
   const validFrom = new Date(coupon.validFrom);
   if (now < validFrom) {
-    return fail('NOT_STARTED', `This coupon starts on ${validFrom.toLocaleDateString()}`);
+    return fail('NOT_STARTED', `This coupon starts on ${formatISTDateIN(validFrom)}`);
   }
 
   if (coupon.validTo) {

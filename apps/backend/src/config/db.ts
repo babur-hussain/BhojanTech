@@ -1,9 +1,20 @@
 import mongoose from 'mongoose';
+import { probeTransactionSupport } from '../utils/transaction';
+
+export function resolveMongoAutoIndex(): boolean {
+  if (process.env.MONGO_AUTO_INDEX === 'true') return true;
+  if (process.env.MONGO_AUTO_INDEX === 'false') return false;
+  return process.env.NODE_ENV !== 'production';
+}
 
 export const connectDB = async () => {
   const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/restaurant_db';
   const MAX_RETRIES = 10;
   const RETRY_DELAY_MS = 5000;
+
+  const autoIndex = resolveMongoAutoIndex();
+  mongoose.set('autoIndex', autoIndex);
+  console.log(`[Mongo] autoIndex=${autoIndex} (NODE_ENV=${process.env.NODE_ENV || 'development'})`);
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
@@ -12,8 +23,10 @@ export const connectDB = async () => {
         socketTimeoutMS: 45000,
         connectTimeoutMS: 20000,
         maxPoolSize: 10,
+        autoIndex,
       });
       console.log('MongoDB Connected successfully.');
+      await probeTransactionSupport();
       return;
     } catch (err: any) {
       const remaining = MAX_RETRIES - attempt;
@@ -23,14 +36,13 @@ export const connectDB = async () => {
       );
 
       if (remaining === 0) {
-        // Log but do NOT process.exit — keep server alive so it can serve
-        // non-DB routes and reconnect automatically via Mongoose's built-in
-        // reconnect logic once the network recovers.
-        console.error('MongoDB: all initial connection attempts exhausted. Server staying alive — Mongoose will retry automatically.');
+        console.error(
+          'MongoDB: all initial connection attempts exhausted. Server staying alive — Mongoose will retry automatically.'
+        );
         return;
       }
 
-      await new Promise(res => setTimeout(res, RETRY_DELAY_MS));
+      await new Promise((res) => setTimeout(res, RETRY_DELAY_MS));
     }
   }
 };

@@ -13,6 +13,7 @@ import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
 import { withIdempotency } from '../utils/idempotency';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
+import { getISTDayRange } from '../utils/istDate';
 import { reverseLoyaltyForOrder } from '../services/loyaltyService';
 import { releaseHoldForOrder } from '../services/loyaltyEngine/holds';
 import { releaseOrReverseCoupon } from '../services/couponEngine';
@@ -59,12 +60,8 @@ export const getAllOrders = async (req: AuthRequest, res: Response) => {
 
     if (dateFrom || dateTo) {
       query.createdAt = {};
-      if (dateFrom) query.createdAt.$gte = new Date(dateFrom);
-      if (dateTo) {
-        const end = new Date(dateTo);
-        end.setHours(23, 59, 59, 999);
-        query.createdAt.$lte = end;
-      }
+      if (dateFrom) query.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      if (dateTo) query.createdAt.$lte = getISTDayRange(String(dateTo)).end;
     }
 
     if (search) {

@@ -1,0 +1,64 @@
+name: Nightly Stability & Soak
+
+on:
+  schedule:
+    - cron: '30 21 * * *' # 03:00 IST daily
+  workflow_dispatch:
+
+jobs:
+  nightly-3x-redis-and-mobile:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared types & backend
+        run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build
+
+      - name: Typecheck all packages
+        run: |
+          pnpm --filter @restaurant/backend typecheck
+          pnpm --filter @restaurant/web exec tsc --noEmit
+          pnpm --filter customer-web exec tsc --b --noEmit
+          pnpm --filter @restaurant/mobile-rn exec tsc --noEmit
+
+      - name: Mobile Jest tests
+        run: pnpm --filter @restaurant/mobile-rn test
+
+      - name: Backend 3x Redis soak suite (strict non-flaky)
+        env:
+          REDIS_URL: redis://localhost:6379
+          REQUIRE_REDIS_TESTS: 'true'
+          FUZZ_OPS: '300'
+        run: |
+          for run in 1 2 3; do
+            echo "=== Nightly Backend Run $run / 3 ==="
+            TZ=$( [ "$run" = "1" ] && echo "UTC" || [ "$run" = "2" ] && echo "Asia/Kolkata" || echo "America/Los_Angeles" )
+            export TZ
+            pnpm --filter @restaurant/backend test
+          done

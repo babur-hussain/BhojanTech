@@ -7,6 +7,7 @@ import { Order } from '../models/Order';
 import { getOrInitSettings, resolveTier } from '../services/loyaltyService';
 import { computeRollingSpend } from '../services/loyaltyEngine';
 import { sendOTP } from '../services/smsService';
+import { getISTDateParts } from '../utils/istDate';
 
 const OTP_EXPIRY_MINUTES = 10;
 const OTP_HASH_ROUNDS = 10;
@@ -250,7 +251,7 @@ export const updateMyProfile = async (req: Request, res: Response) => {
         customer.name = name;
         if (dob) {
             customer.dob = new Date(dob);
-            customer.birthdayMonth = customer.dob.getMonth() + 1; // 1-12
+            customer.birthdayMonth = getISTDateParts(customer.dob).month; // 1-12
         }
 
         await customer.save();

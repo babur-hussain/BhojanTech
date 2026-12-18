@@ -10,7 +10,7 @@ import { WastageLog } from '../models/WastageLog';
 import { PurchaseLog } from '../models/PurchaseLog';
 import { redis } from '../config/redis';
 import { getBaseQuery } from '../utils/queryHelpers';
-import { getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTMonthRange } from '../utils/istDate';
+import { formatISTDateIN, getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -385,7 +385,7 @@ export const revenueByCategory = async (req: AuthRequest, res: Response) => {
 export const gstReport = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const month = (req.query.month as string) || getISTMonthISO();
     const { start, end } = monthRange(month);
 
     const query = getBaseQuery(req);
@@ -414,7 +414,7 @@ export const gstReport = async (req: AuthRequest, res: Response) => {
       totalSGST: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(2),
       slabBreakup: Object.entries(slabMap).map(([slab, v]) => ({ slab: +slab, ...v })),
       invoices: invoices.map(i => ({
-        date: (i.createdAt as Date).toLocaleDateString('en-IN'),
+        date: formatISTDateIN(i.createdAt as Date),
         invoiceNumber: i.invoiceNumber,
         tableNumber: i.tableNumber,
         grandTotal: i.grandTotalINR,
@@ -433,7 +433,7 @@ export const gstReport = async (req: AuthRequest, res: Response) => {
 export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const month = (req.query.month as string) || getISTMonthISO();
     const { start, end } = monthRange(month);
 
     const query = getBaseQuery(req);
@@ -465,7 +465,7 @@ export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
       inv.gstBreakup.forEach(g => {
         ws.addRow({
           inv: inv.invoiceNumber,
-          date: (inv.createdAt as Date).toLocaleDateString('en-IN'),
+          date: formatISTDateIN(inv.createdAt as Date),
           table: inv.tableNumber,
           hsn: '9963',
           rate: `${g.slab}%`,
@@ -604,10 +604,8 @@ export const monthlyComparison = async (req: AuthRequest, res: Response) => {
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const months = Array.from({ length: 6 }, (_, i) => {
-      const d = new Date(); d.setMonth(d.getMonth() - (5 - i));
-      return getISTMonthISO(d);
-    });
+    const curMonth = getISTMonthISO();
+    const months = Array.from({ length: 6 }, (_, i) => shiftISTMonthISO(curMonth, -(5 - i)));
     const { start } = monthRange(months[0]);
     const { end } = monthRange(months[months.length - 1]);
 

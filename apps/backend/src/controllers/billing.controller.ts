@@ -16,7 +16,7 @@ import { buildLineItems, computeGSTBreakup, computeGSTBreakupWithLineAllocation,
 import { amountInWords } from '../utils/numberToWords';
 import { emitToRoom } from '../utils/socket';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
-import { getISTDateISO, getISTDayRange } from '../utils/istDate';
+import { getISTDateISO, getISTDateParts, getISTDayRange } from '../utils/istDate';
 import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
 import { getCustomerInsightsAndSuggestions } from '../services/insights/customerInsights';
@@ -1212,7 +1212,7 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
       
       if (customerDob) {
          customer.dob = new Date(customerDob);
-         customer.birthdayMonth = customer.dob.getMonth() + 1;
+         customer.birthdayMonth = getISTDateParts(customer.dob).month;
       } else if (customerDob === null) {
          customer.dob = undefined;
          customer.birthdayMonth = undefined;

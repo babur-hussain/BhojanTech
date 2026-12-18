@@ -195,7 +195,8 @@ test('Task 0a: real encrypted Customer.phone reaches WhatsApp sender, SMS sender
   });
 
   const plainPhone = '9876543219';
-  const curMonth = new Date().getMonth() + 1;
+const { getISTDateParts } = await import('../dist/utils/istDate.js');
+  const curMonth = getISTDateParts().month;
   const cust = await Customer.create({
     restaurantId: rest._id,
     name: 'Ananya Rao',
@@ -380,8 +381,8 @@ test('Task 0a: real encrypted Customer.phone reaches WhatsApp sender, SMS sender
   assert.equal(campPrev.json.eligible, 1);
 
   // Ensure now is outside IST quiet window (set quiet hours away from current IST minute)
-  const istNow = new Date(Date.now() + 330 * 60_000);
-  const qStartMin = (istNow.getUTCHours() * 60 + istNow.getUTCMinutes() + 180) % 1440;
+  const istParts = getISTDateParts();
+  const qStartMin = (istParts.hours * 60 + istParts.minutes + 180) % 1440;
   const qEndMin = (qStartMin + 60) % 1440;
   const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   await updateMessagingSettings(

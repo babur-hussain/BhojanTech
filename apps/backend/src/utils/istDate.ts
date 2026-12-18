@@ -56,13 +56,41 @@ export function getISTDayRange(dateStr: string): { start: Date; end: Date } {
 /** Exact UTC start/end Date bounds for a YYYY-MM month in IST (+05:30). */
 export function getISTMonthRange(ym: string): { start: Date; end: Date } {
   const [y, m] = ym.split('-').map(Number);
-  const daysInMonth = new Date(y, m, 0).getDate();
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const mm = String(m).padStart(2, '0');
   const dd = String(daysInMonth).padStart(2, '0');
   return {
     start: new Date(`${y}-${mm}-01T00:00:00.000+05:30`),
     end: new Date(`${y}-${mm}-${dd}T23:59:59.999+05:30`),
   };
+}
+
+/** Shifts a YYYY-MM IST month string by `deltaMonths` cleanly without local server TZ. */
+export function shiftISTMonthISO(ym: string, deltaMonths: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Adds calendar months preserving IST day-of-month (clamped to month end) & time-of-day. */
+export function addISTMonths(date: Date, months: number): Date {
+  const { year, month, day, hours, minutes } = getISTDateParts(date);
+  const secs = new Date(date.getTime() + IST_OFFSET_MS).getUTCSeconds();
+  const ms = new Date(date.getTime() + IST_OFFSET_MS).getUTCMilliseconds();
+  const targetFirst = new Date(Date.UTC(year, month - 1 + months, 1));
+  const targetY = targetFirst.getUTCFullYear();
+  const targetM = targetFirst.getUTCMonth() + 1;
+  const maxDay = new Date(Date.UTC(targetY, targetM, 0)).getUTCDate();
+  const clampedDay = Math.min(day, maxDay);
+  const iso =
+    `${targetY}-${String(targetM).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}` +
+    `T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(ms).padStart(3, '0')}+05:30`;
+  return new Date(iso);
+}
+
+/** Formats a Date strictly in Asia/Kolkata locale. */
+export function formatISTDateIN(date: Date): string {
+  return date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
 }
 
 /** 0 (Sun) - 6 (Sat) day of week in IST. */

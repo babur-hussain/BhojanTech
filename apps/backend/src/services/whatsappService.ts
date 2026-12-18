@@ -21,6 +21,7 @@
  */
 
 import crypto from 'crypto';
+import { formatISTDateIN } from '../utils/istDate';
 import logger from '../utils/logger';
 import { Integration } from '../models/Integration';
 
@@ -369,7 +370,7 @@ export const sendInvoiceWA = async (
                         case 'InvoiceNumber': text = invoiceNumber; break;
                         case 'InvoiceUrl': text = invoiceUrl; break;
                         case 'Amount': text = context.amount ? context.amount.toString() : '0'; break;
-                        case 'Date': text = context.date ? context.date.toLocaleDateString() : new Date().toLocaleDateString(); break;
+                        case 'Date': text = context.date ? formatISTDateIN(context.date) : formatISTDateIN(new Date()); break;
                         case 'RestaurantName': text = context.restaurantName || 'Our Restaurant'; break;
                         case 'PaymentStatus': text = context.paymentStatus || 'Completed'; break;
                         default: text = 'N/A';
@@ -451,7 +452,7 @@ export const sendBookingWA = async (
                 switch (mappedField) {
                     case 'CustomerName': text = context.customerName || 'Customer'; break;
                     case 'CustomerPhone': text = phone; break;
-                    case 'BookingDate': text = context.bookingDate ? context.bookingDate.toLocaleDateString() : new Date().toLocaleDateString(); break;
+                    case 'BookingDate': text = context.bookingDate ? formatISTDateIN(context.bookingDate) : formatISTDateIN(new Date()); break;
                     case 'BookingTime': text = context.bookingTime || 'N/A'; break;
                     case 'Guests': text = context.guests ? context.guests.toString() : '1'; break;
                     case 'TableNumber': text = context.tableNumber || 'N/A'; break;
