@@ -107,6 +107,8 @@ const { buildCustomerNudgesForSummary, getCustomerInsightsAndSuggestions } = awa
 const { processJourneySend } = await import('../dist/services/messaging/journeys.js');
 const { handleInboundWhatsAppMessage } = await import('../dist/services/messaging/webhooks.js');
 const { stopLoyaltyEventWorker } = await import('../dist/services/loyaltyEngine/events.js');
+const { stopAwardsWorker } = await import('../dist/services/rewardEngine/awardsQueue.js');
+const { stopMessagingWorkers } = await import('../dist/services/messaging/queue.js');
 
 function unwrapRouter(mod) {
   if (typeof mod === 'function') return mod;
@@ -290,13 +292,17 @@ after(async () => {
     }
   }
   invalidateKillSwitchCache();
+  await stopMessagingWorkers().catch(() => {});
+  await stopAwardsWorker().catch(() => {});
   await stopLoyaltyEventWorker().catch(() => {});
   if (server) {
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
   }
   await mongoose.disconnect().catch(() => {});
   await replSet?.stop().catch(() => {});
   await redis.quit().catch(() => {});
+  try { redis.disconnect(); } catch {}
 });
 
 beforeEach(async () => {

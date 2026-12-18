@@ -24,6 +24,8 @@ const { diagnoseInvariants, formatInvariantsCsv } = await import(
 );
 const { createLotAndCredit } = await import('../dist/services/loyaltyEngine/lots.js');
 const { stopLoyaltyEventWorker } = await import('../dist/services/loyaltyEngine/events.js');
+const { stopAwardsWorker } = await import('../dist/services/rewardEngine/awardsQueue.js');
+const { stopMessagingWorkers } = await import('../dist/services/messaging/queue.js');
 
 const { Restaurant } = await import('../dist/models/Restaurant.js');
 const { Branch } = await import('../dist/models/Branch.js');
@@ -150,11 +152,17 @@ before(async () => {
 
 after(async () => {
   delete process.env.METRICS_TOKEN;
+  await stopMessagingWorkers().catch(() => {});
+  await stopAwardsWorker().catch(() => {});
   await stopLoyaltyEventWorker().catch(() => {});
-  if (server) await new Promise((resolve) => server.close(resolve));
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
   await mongoose.disconnect().catch(() => {});
   await replSet?.stop().catch(() => {});
   await redis.quit().catch(() => {});
+  try { redis.disconnect(); } catch {}
 });
 
 beforeEach(async () => {

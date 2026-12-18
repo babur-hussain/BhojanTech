@@ -1524,7 +1524,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     const effectiveBranchId = order.branchId?.toString() || req.user!.branchId;
     let branchPrefix: string | undefined;
     if (effectiveBranchId) {
-      const branch = await Branch.findById(effectiveBranchId).select('invoicePrefix').lean() as any;
+      const branch = await Branch.findOne({ _id: effectiveBranchId, restaurantId }).select('invoicePrefix').lean() as any;
       branchPrefix = branch?.invoicePrefix;
     }
 
@@ -2280,7 +2280,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
 
       let branchPrefix: string | undefined;
       if (branchId) {
-        const branch = await Branch.findById(branchId).select('invoicePrefix').lean() as any;
+        const branch = await Branch.findOne({ _id: branchId, restaurantId }).select('invoicePrefix').lean() as any;
         branchPrefix = branch?.invoicePrefix;
       }
 

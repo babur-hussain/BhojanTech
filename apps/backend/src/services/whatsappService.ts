@@ -137,7 +137,13 @@ async function callLoomiFlow(
     const activeApiSecret = customApiSecret || LOOMIFLOW_API_SECRET;
 
     if (!LOOMIFLOW_URL || !activeApiKey || !activeApiSecret) {
-        logger.info(`[WhatsApp] LoomiFlow not configured — message logged: ${JSON.stringify(payload)}`);
+        const rawTo = String((payload as any)?.to || '');
+        const maskedTo = rawTo.length > 4 ? `***${rawTo.slice(-4)}` : '***';
+        logger.info(`[WhatsApp] LoomiFlow not configured — dry-run skipped`, {
+            to: maskedTo,
+            endpoint,
+            correlationId: (payload as any)?.correlationId,
+        });
         return { success: false, messageId: null, fallback: true };
     }
 

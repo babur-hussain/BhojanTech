@@ -84,7 +84,7 @@ export async function seedAnalyticsDemoDataset(opts?: {
       invoicePrefix: 'JAY',
       isActive: true,
     },
-  ]);
+  ] as any[]);
 
   const staffUsers = await User.insertMany(
     Array.from({ length: 6 }, (_, i) => ({

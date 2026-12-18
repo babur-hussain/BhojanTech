@@ -23,6 +23,8 @@ const { generateTokens } = await import('../dist/utils/jwt.js');
 const { RedisRateLimitStore } = await import('../dist/utils/redisCluster.js');
 const { withIdempotency } = await import('../dist/utils/idempotency.js');
 const { stopLoyaltyEventWorker } = await import('../dist/services/loyaltyEngine/events.js');
+const { stopAwardsWorker } = await import('../dist/services/rewardEngine/awardsQueue.js');
+const { stopMessagingWorkers } = await import('../dist/services/messaging/queue.js');
 const { errorHandler } = await import('../dist/middleware/error.middleware.js');
 const { requireAuth } = await import('../dist/middleware/auth.middleware.js');
 
@@ -287,11 +289,17 @@ before(async () => {
 });
 
 after(async () => {
+  await stopMessagingWorkers().catch(() => {});
+  await stopAwardsWorker().catch(() => {});
   await stopLoyaltyEventWorker().catch(() => {});
-  if (server) await new Promise((resolve) => server.close(resolve));
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
   await mongoose.disconnect().catch(() => {});
   await replSet?.stop().catch(() => {});
   await redis.quit().catch(() => {});
+  try { redis.disconnect(); } catch {}
 });
 
 beforeEach(async () => {
@@ -589,13 +597,14 @@ test('Task 9j: Static PII-in-logs regression check across backend new modules & 
   const filesToCheck = [
     'src/controllers/auth.controller.ts',
     'src/services/fcmService.ts',
+    'src/services/whatsappService.ts',
     'src/services/loyaltyEngine/events.ts',
     'src/services/walletService/otp.ts',
     'src/services/walletService/giftCards.ts',
     'src/services/dpdpService.ts',
     '../mobile-rn/src/services/notifications.ts',
   ];
-  const forbiddenLogRx = /(console\.(log|warn|error|info)|logger\.(info|warn|error|debug))\([^;\n]*(?:\bphoneNumber\b(?!\s*\))|\botp\b|\bplaintextCode\b|\btoken\?\.slice|\bJSON\.stringify\(job\.data\))/;
+  const forbiddenLogRx = /(console\.(log|warn|error|info)|logger\.(info|warn|error|debug))\([^;\n]*(?:\bphoneNumber\b(?!\s*\))|\botp\b|\bplaintextCode\b|\btoken\?\.slice|\bJSON\.stringify\((job\.data|payload)\))/;
   for (const rel of filesToCheck) {
     const abs = path.resolve(rel);
     const txt = fs.readFileSync(abs, 'utf8');

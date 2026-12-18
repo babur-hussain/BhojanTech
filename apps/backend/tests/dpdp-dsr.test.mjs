@@ -42,6 +42,8 @@ const { applyBucketCredit } = await import('../dist/services/walletService/core.
 const { createLotAndCredit } = await import('../dist/services/loyaltyEngine/lots.js');
 const { checkCustomerCanSend, recordCustomerConsent } = await import('../dist/services/messaging/consent.js');
 const { stopLoyaltyEventWorker } = await import('../dist/services/loyaltyEngine/events.js');
+const { stopAwardsWorker } = await import('../dist/services/rewardEngine/awardsQueue.js');
+const { stopMessagingWorkers } = await import('../dist/services/messaging/queue.js');
 const { errorHandler } = await import('../dist/middleware/error.middleware.js');
 
 function unwrapRouter(mod) {
@@ -217,11 +219,17 @@ before(async () => {
 });
 
 after(async () => {
+  await stopMessagingWorkers().catch(() => {});
+  await stopAwardsWorker().catch(() => {});
   await stopLoyaltyEventWorker().catch(() => {});
-  if (server) await new Promise((resolve) => server.close(resolve));
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
   await mongoose.disconnect().catch(() => {});
   await replSet?.stop().catch(() => {});
   await redis.quit().catch(() => {});
+  try { redis.disconnect(); } catch {}
 });
 
 beforeEach(async () => {

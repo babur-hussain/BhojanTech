@@ -76,6 +76,11 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
 
   useEffect(() => {
     let isMounted = true;
+    setDsrBanner('');
+    setShowAnonymizeModal(false);
+    setAnonReason('');
+    setAnonConfirmed(false);
+    setAnonError('');
     const fetchDetail = async () => {
       try {
         setLoading(true);

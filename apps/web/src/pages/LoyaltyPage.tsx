@@ -29,6 +29,8 @@ import {
 } from 'recharts';
 import { api } from '../utils/api';
 import { toast, confirmDialog } from '../utils/feedback';
+import { useAuth } from '../context/AuthContext';
+import { Permission, DEFAULT_ROLE_PERMISSIONS } from '@restaurant/types';
 
 type TabId = 'overview' | 'rules' | 'simulator' | 'settings' | 'readiness';
 
@@ -103,6 +105,16 @@ const emptyRuleForm = (): Partial<LoyaltyRule> => ({
 });
 
 export default function LoyaltyPage() {
+  const { user } = useAuth();
+  const effectivePerms = user?.permissions?.length
+    ? user.permissions
+    : user?.role
+      ? (DEFAULT_ROLE_PERMISSIONS[user.role] || [])
+      : [];
+  const canViewReadiness =
+    user?.role === 'OWNER' ||
+    user?.role === 'SUPER_OWNER' ||
+    effectivePerms.includes(Permission.SETTINGS_MANAGE);
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => toast[type](msg);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
 
@@ -240,8 +252,8 @@ export default function LoyaltyPage() {
     if (activeTab === 'overview') fetchOverview(range);
     else if (activeTab === 'rules') fetchRules();
     else if (activeTab === 'settings') fetchSettings();
-    else if (activeTab === 'readiness') fetchReadiness();
-  }, [activeTab]);
+    else if (activeTab === 'readiness' && canViewReadiness) fetchReadiness();
+  }, [activeTab, canViewReadiness]);
 
   useEffect(() => {
     if (activeTab === 'overview') fetchOverview(range);
@@ -498,7 +510,7 @@ export default function LoyaltyPage() {
             { id: 'rules', label: 'Rules', icon: Sliders },
             { id: 'simulator', label: 'Simulator', icon: Play },
             { id: 'settings', label: 'Tiers & Settings', icon: SettingsIcon },
-            { id: 'readiness', label: 'Readiness', icon: ShieldCheck },
+            ...(canViewReadiness ? [{ id: 'readiness', label: 'Readiness', icon: ShieldCheck }] : []),
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -1541,7 +1553,7 @@ export default function LoyaltyPage() {
       )}
 
       {/* READINESS TAB */}
-      {activeTab === 'readiness' && (
+      {activeTab === 'readiness' && canViewReadiness && (
         <div className="space-y-4">
           <div className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
