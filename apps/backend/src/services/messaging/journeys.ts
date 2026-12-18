@@ -739,11 +739,26 @@ async function attachJourneyReward(params: {
     return enrollment.rewardRef;
   }
 
-  const rType = journey.rewardAttach?.type || 'NONE';
-  const cfg = journey.rewardAttach?.config || {};
+  let rType = journey.rewardAttach?.type || 'NONE';
+  let cfg = journey.rewardAttach?.config || {};
   const restaurantId = enrollment.restaurantId.toString();
   const customerId = customer._id.toString();
   const enrollmentId = enrollment._id.toString();
+
+  if (rType === 'BY_SEGMENT') {
+    const { CustomerMetrics } = await import('../../models/CustomerMetrics');
+    const metrics = await CustomerMetrics.findOne({ restaurantId, customerId: customer._id })
+      .select('rfm.segment')
+      .lean();
+    const segName = metrics?.rfm?.segment || customer.segment || 'default';
+    const segMap = (cfg.segmentMap || {}) as Record<string, { type?: string; config?: Record<string, any> }>;
+    const matched = segMap[segName] || segMap.default || cfg.default;
+    if (!matched || !matched.type || matched.type === 'NONE') {
+      return { type: 'NONE' };
+    }
+    rType = matched.type as JourneyRewardAttachType;
+    cfg = matched.config || {};
+  }
 
   if (rType === 'NONE') {
     return { type: 'NONE' };

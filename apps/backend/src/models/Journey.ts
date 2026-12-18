@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import type { TemplateCategory } from './MessageTemplate';
 
-export type JourneyRewardAttachType = 'NONE' | 'COUPON_UNIQUE' | 'VOUCHER' | 'BONUS_POINTS';
+export type JourneyRewardAttachType = 'NONE' | 'COUPON_UNIQUE' | 'VOUCHER' | 'BONUS_POINTS' | 'BY_SEGMENT';
 
 export interface IJourney extends Document {
   restaurantId: mongoose.Types.ObjectId;
@@ -59,7 +59,7 @@ const JourneySchema = new Schema<IJourney>(
     rewardAttach: {
       type: {
         type: String,
-        enum: ['NONE', 'COUPON_UNIQUE', 'VOUCHER', 'BONUS_POINTS'],
+        enum: ['NONE', 'COUPON_UNIQUE', 'VOUCHER', 'BONUS_POINTS', 'BY_SEGMENT'],
         default: 'NONE',
       },
       config: { type: Schema.Types.Mixed, default: {} },

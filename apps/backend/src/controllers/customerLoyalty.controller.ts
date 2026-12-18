@@ -14,6 +14,7 @@ import { resolveTierPure } from '../services/loyaltyEngine/rules';
 import { resolveAndEvaluateCoupon } from '../services/couponEngine';
 import { resolveAndEvaluateVoucher } from '../services/rewardEngine';
 import { computeDiscountPipeline } from '../services/discountPipeline';
+import { buildCustomerNudgesForSummary } from '../services/insights/customerInsights';
 import { customerQuoteBodySchema } from '../validations/schemas';
 
 export interface CustomerAuthRequest extends Request {
@@ -118,12 +119,24 @@ export const getCustomerLoyaltySummary = async (
 
         const heldPoints = customer.heldPoints || 0;
         const availablePoints = Math.max(0, (customer.loyaltyPoints || 0) - heldPoints);
+        const nudges = await buildCustomerNudgesForSummary({
+            restaurantId,
+            customerId,
+            availablePoints,
+            expiringPoints: evalRes.expiringSoon?.points || 0,
+            soonestExpiryISO: evalRes.expiringSoon?.soonestExpiry
+                ? new Date(evalRes.expiringSoon.soonestExpiry).toISOString()
+                : null,
+            nextTier: nextTierCfg ? { name: nextTierCfg.name, spendNeededINR: spendNeeded } : null,
+            birthdayMonth: customer.birthdayMonth,
+        }).catch(() => []);
 
         return res.json({
             isLoyaltyEnabled: settings.isEnabled !== false,
             balance: customer.loyaltyPoints,
             heldPoints,
             availablePoints,
+            nudges,
             tier: customer.tier,
             tierMode,
             tierValidUntil: customer.tierValidUntil || null,

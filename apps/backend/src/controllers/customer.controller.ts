@@ -11,6 +11,7 @@ import { escapeRegex } from '../utils/security';
 import { CustomerConsent } from '../models/CustomerConsent';
 import { MessageSuppression } from '../models/MessageSuppression';
 import { recordConsentChangesBatch, suppressPhone } from '../services/messaging';
+import { getCustomerInsightsAndSuggestions } from '../services/insights/customerInsights';
 
 // ─── Lookup by phone (for billing screen) ────────────────────────────────────
 
@@ -28,6 +29,10 @@ export const lookupCustomerByPhone = async (req: AuthRequest, res: Response) => 
             .select('items createdAt');
 
         const lastOrdered = lastOrder?.items.map((i) => i.name).join(', ') || '';
+        const insightsPayload = await getCustomerInsightsAndSuggestions({
+            restaurantId: String(restaurantId),
+            customerId: customer._id.toString(),
+        }).catch(() => ({ insights: null, suggestions: [] }));
 
         return res.json({
             found: true,
@@ -46,6 +51,8 @@ export const lookupCustomerByPhone = async (req: AuthRequest, res: Response) => 
             },
             lastOrdered,
             lastVisitDate: customer.lastVisitDate,
+            insights: insightsPayload.insights,
+            suggestions: insightsPayload.suggestions,
         });
     } catch (err) {
         return res.status(500).json({ error: 'Server error' });
@@ -197,10 +204,17 @@ export const getCustomerDetail = async (req: AuthRequest, res: Response) => {
             ? computeWalletBalances(walletDoc as any)
             : { paid: 0, gift: 0, bonus: 0, held: 0, total: 0, available: 0 };
 
+        const insightsPayload = await getCustomerInsightsAndSuggestions({
+            restaurantId: String(restaurantId),
+            customerId: customer._id.toString(),
+        }).catch(() => ({ insights: null, suggestions: [] }));
+
         return res.json({
             customer,
             transactions,
             orders,
+            insights: insightsPayload.insights,
+            suggestions: insightsPayload.suggestions,
             wallet: {
                 enabled: walletSettings.walletEnabled,
                 status: walletDoc?.status || 'ACTIVE',
