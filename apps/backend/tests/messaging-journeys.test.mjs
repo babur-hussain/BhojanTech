@@ -49,11 +49,13 @@ const {
   arbitratePriority,
   sanitizeTemplateVar,
   renderTemplateVariables,
+  resolveCustomerLanguage,
   mapMessagingError,
   getOrInitMessagingSettings,
   updateMessagingSettings,
   recordCustomerConsent,
   setTemplateLanguageStatus,
+  resolveSendableTemplate,
   setWhatsAppSenderForTesting,
   listMergedJourneys,
   updateJourney,
@@ -65,6 +67,7 @@ const {
   attributeConversion,
   reverseAttributionForOrder,
 } = await import('../dist/services/messaging/index.js');
+const { redis } = await import('../dist/config/redis.js');
 
 const { evaluate: evaluateLoyalty, commit: commitLoyalty } = await import('../dist/services/loyaltyEngine/index.js');
 const unwrap = (m) => (typeof m?.default === 'function' ? m.default : m?.default?.default || m);
@@ -314,6 +317,7 @@ describe('Messaging Journeys, Compliance, Webhooks & HTTP API Integration', () =
     if (server) await new Promise((resolve) => server.close(resolve));
     await mongoose.disconnect();
     if (replSet) await replSet.stop();
+    try { await redis.quit(); } catch { try { redis.disconnect(); } catch {} }
   });
 
   beforeEach(async () => {
@@ -899,6 +903,9 @@ describe('Messaging Journeys, Compliance, Webhooks & HTTP API Integration', () =
     assert.equal(sendCmp.status, 200);
     const sendBody = await sendCmp.json();
     assert.equal(sendBody.totalTargeted, 1); // Only cConsented eligible, cNoConsent excluded!
+    assert.equal(sendBody.eligibilitySummary.totalMatching, 2);
+    assert.equal(sendBody.eligibilitySummary.eligible, 1);
+    assert.ok(sendBody.eligibilitySummary.ineligibleReasons.NO_CONSENT >= 1);
 
     // RBAC check: cashier without MARKETING_MANAGE gets 403
     const forbidden = await fetch(`${baseUrl}/api/messaging/settings`, {
@@ -971,5 +978,301 @@ describe('Messaging Journeys, Compliance, Webhooks & HTTP API Integration', () =
     assert.equal(cust.smsOptIn, false);
     assert.equal(cust.whatsappOptIn, false);
     assert.equal(fakeSent.length, 0);
+  });
+
+  test('Task 0d gap-fill: consent matrix, stale-state guards, bad webhook signature, reward attach once, and token expiry', async () => {
+    // 1. Full canSend consent matrix (purpose x channel x legacyMode x suppression)
+    for (const purpose of ['MARKETING', 'LOYALTY_UPDATES', 'TRANSACTIONAL']) {
+      for (const channel of ['WHATSAPP', 'SMS']) {
+        assert.equal(
+          canSend({ purpose, channel, consentState: {}, legacyMode: 'EXPLICIT_ONLY', suppressed: true }).allowed,
+          false
+        );
+        assert.equal(
+          canSend({
+            purpose,
+            channel,
+            consentState: { [channel]: { [purpose]: 'GRANTED' } },
+            legacyMode: 'EXPLICIT_ONLY',
+            suppressed: false,
+          }).allowed,
+          true
+        );
+      }
+    }
+
+    // Expired unsubscribe token rejected
+    const expiredTok = signUnsubscribeToken({
+      restaurantId: restA._id.toString(),
+      customerId: new mongoose.Types.ObjectId().toString(),
+      ttlDays: -1,
+    });
+    assert.equal(verifyUnsubscribeToken(expiredTok), null);
+
+    // Bad HMAC webhook signature rejected with 401
+    const badSigRes = await fetch(`${baseUrl}/api/whatsapp/status-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-webhook-signature': 'deadbeef',
+      },
+      body: JSON.stringify({ metaMessageId: 'wamid.x', status: 'DELIVERED' }),
+    });
+    assert.equal(badSigRes.status, 401);
+
+    // Valid HMAC signature + STOP ALL withdraws TRANSACTIONAL when no active open order exists
+    process.env.JOURNEYS_ENABLED = 'true';
+    await updateMessagingSettings(restA._id.toString(), { messagingEnabled: true }, ownerA._id.toString());
+    const c = await makeCust(restA._id, PHONE_1, 'Raghav', 'GAP001', { loyaltyPoints: 0, tier: 'BRONZE' });
+    await recordCustomerConsent({
+      restaurantId: restA._id,
+      customerId: c._id,
+      channel: 'WHATSAPP',
+      purpose: 'MARKETING',
+      status: 'GRANTED',
+      source: 'CUSTOMER_WEB',
+      noticeVersion: 'v1',
+    });
+    const stopAll = await handleInboundWhatsAppMessage({
+      from: PHONE_1,
+      text: 'STOP ALL',
+      restaurantId: restA._id.toString(),
+    });
+    assert.equal(stopAll.action, 'OPT_OUT_ALL');
+    const cAfterStopAll = await Customer.findById(c._id).lean();
+    assert.equal(cAfterStopAll.consentState.WHATSAPP.TRANSACTIONAL, 'WITHDRAWN');
+
+    // Re-grant & clear suppression for stale-state guard checks
+    await MessageSuppression.deleteMany({ restaurantId: restA._id });
+    await recordCustomerConsent({
+      restaurantId: restA._id,
+      customerId: c._id,
+      channel: 'WHATSAPP',
+      purpose: 'LOYALTY_UPDATES',
+      status: 'GRANTED',
+      source: 'CUSTOMER_WEB',
+      noticeVersion: 'v1',
+    });
+    await setTemplateLanguageStatus({
+      restaurantId: restA._id.toString(),
+      key: 'POINTS_EXPIRING',
+      lang: 'en',
+      status: 'APPROVED',
+      metaTemplateName: 'bhojantech_points_exp_en',
+    });
+    await setTemplateLanguageStatus({
+      restaurantId: restA._id.toString(),
+      key: 'VOUCHER_EXPIRING',
+      lang: 'en',
+      status: 'APPROVED',
+      metaTemplateName: 'bhojantech_voucher_exp_en',
+    });
+    await setTemplateLanguageStatus({
+      restaurantId: restA._id.toString(),
+      key: 'TIER_UPGRADED',
+      lang: 'en',
+      status: 'APPROVED',
+      metaTemplateName: 'bhojantech_tier_up_en',
+    });
+
+    // Guard: POINTS_EXPIRING skipped when points were redeemed before send (loyaltyPoints === 0)
+    const jPtsExp = await updateJourney(restA._id.toString(), 'POINTS_EXPIRING', { isEnabled: true });
+    const enrPts = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jPtsExp._id,
+      journeyKey: 'POINTS_EXPIRING',
+      customerId: c._id,
+      occurrenceKey: `pts_exp_guard_${Date.now()}`,
+      triggerPayload: { points: 100 },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    const resPts = await processJourneySend(enrPts._id.toString(), { now: new Date() });
+    assert.equal(resPts.reasonCode, 'POINTS_ALREADY_REDEEMED');
+
+    // Guard: VOUCHER_EXPIRING skipped when voucher already USED
+    const usedVoucher = await RewardVoucher.create({
+      restaurantId: restA._id,
+      customerId: c._id,
+      source: 'MANUAL',
+      code: 'USEDVCH1',
+      status: 'USED',
+      templateSnapshot: { name: 'Free Tea', kind: 'FLAT', value: 50, applicability: { categoryIds: [], menuItemIds: [] }, conditions: {} },
+      costPoints: 0,
+      issuedAt: new Date(),
+      expiresAt: new Date(Date.now() + 86400_000),
+    });
+    const jVchExp = await updateJourney(restA._id.toString(), 'VOUCHER_EXPIRING', { isEnabled: true });
+    const enrVch = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jVchExp._id,
+      journeyKey: 'VOUCHER_EXPIRING',
+      customerId: c._id,
+      occurrenceKey: `vch_exp_guard_${Date.now()}`,
+      triggerPayload: { voucherId: usedVoucher._id.toString(), code: 'USEDVCH1' },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    const resVch = await processJourneySend(enrVch._id.toString(), { now: new Date() });
+    assert.equal(resVch.reasonCode, 'VOUCHER_NO_LONGER_ACTIVE');
+
+    // Guard: TIER_UPGRADED skipped when tier changed before send
+    const jTier = await updateJourney(restA._id.toString(), 'TIER_UPGRADED', { isEnabled: true });
+    const enrTier = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jTier._id,
+      journeyKey: 'TIER_UPGRADED',
+      customerId: c._id,
+      occurrenceKey: `tier_guard_${Date.now()}`,
+      triggerPayload: { from: 'BRONZE', to: 'GOLD' },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    const resTier = await processJourneySend(enrTier._id.toString(), { now: new Date() });
+    assert.equal(resTier.reasonCode, 'TIER_CHANGED');
+
+    // Guard: WINBACK skipped when customer ordered/visited since enrollment
+    const jWinback = await updateJourney(restA._id.toString(), 'WINBACK_14', { isEnabled: true });
+    await setTemplateLanguageStatus({
+      restaurantId: restA._id.toString(),
+      key: 'WINBACK',
+      lang: 'en',
+      status: 'APPROVED',
+      metaTemplateName: 'bhojantech_winback_en',
+    });
+    const prevVisit = new Date(Date.now() - 40 * 86400_000);
+    await Customer.updateOne({ _id: c._id }, { $set: { lastVisitDate: new Date() } });
+    const enrWin = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jWinback._id,
+      journeyKey: 'WINBACK_14',
+      customerId: c._id,
+      occurrenceKey: `win_guard_${Date.now()}`,
+      triggerPayload: { lastVisitAt: prevVisit.toISOString() },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    const resWin = await processJourneySend(enrWin._id.toString(), { now: new Date() });
+    assert.equal(resWin.reasonCode, 'CUSTOMER_ORDERED_SINCE');
+
+    // Guard: consent withdrawn between schedule and send
+    await Customer.updateOne({ _id: c._id }, { $set: { lastVisitDate: prevVisit } });
+    await recordCustomerConsent({
+      restaurantId: restA._id,
+      customerId: c._id,
+      channel: 'WHATSAPP',
+      purpose: 'MARKETING',
+      status: 'GRANTED',
+      source: 'CUSTOMER_WEB',
+      noticeVersion: 'v1',
+    });
+    const enrWithdrawn = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jWinback._id,
+      journeyKey: 'WINBACK_14',
+      customerId: c._id,
+      occurrenceKey: `win_withdrawn_${Date.now()}`,
+      triggerPayload: { lastVisitAt: prevVisit.toISOString() },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    await recordCustomerConsent({
+      restaurantId: restA._id,
+      customerId: c._id,
+      channel: 'WHATSAPP',
+      purpose: 'MARKETING',
+      status: 'WITHDRAWN',
+      source: 'CUSTOMER_WEB',
+      noticeVersion: 'v1',
+    });
+    const resWithdrawn = await processJourneySend(enrWithdrawn._id.toString(), { now: new Date() });
+    assert.equal(resWithdrawn.reasonCode, 'CONSENT_WITHDRAWN');
+
+    // Unapproved template skipped with TEMPLATE_NOT_APPROVED
+    await recordCustomerConsent({
+      restaurantId: restA._id,
+      customerId: c._id,
+      channel: 'WHATSAPP',
+      purpose: 'MARKETING',
+      status: 'GRANTED',
+      source: 'CUSTOMER_WEB',
+      noticeVersion: 'v1',
+    });
+    await setTemplateLanguageStatus({
+      restaurantId: restA._id.toString(),
+      key: 'WINBACK',
+      lang: 'en',
+      status: 'DRAFT',
+      metaTemplateName: 'bhojantech_winback_en',
+    });
+    const enrUnapproved = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jWinback._id,
+      journeyKey: 'WINBACK_14',
+      customerId: c._id,
+      occurrenceKey: `win_unapproved_${Date.now()}`,
+      triggerPayload: { lastVisitAt: new Date(Date.now() - 1000).toISOString() },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    const resUnapproved = await processJourneySend(enrUnapproved._id.toString(), { now: new Date() });
+    assert.equal(resUnapproved.reasonCode, 'TEMPLATE_NOT_APPROVED');
+
+    // Language fallback: customer prefers 'hi', 'hi' is DRAFT, 'en' is APPROVED -> resolves 'en'
+    assert.equal(resolveCustomerLanguage('fr', 'en'), 'en');
+    assert.equal(resolveCustomerLanguage('hi', 'en'), 'hi');
+    await setTemplateLanguageStatus({
+      restaurantId: restA._id.toString(),
+      key: 'WINBACK',
+      lang: 'en',
+      status: 'APPROVED',
+      metaTemplateName: 'bhojantech_winback_en',
+    });
+    const fallbackTpl = await resolveSendableTemplate(restA._id.toString(), 'WINBACK', 'hi');
+    assert.ok(fallbackTpl);
+    assert.equal(fallbackTpl.langEntry.lang, 'en');
+
+    // Daily send cap enforced (DAILY_CAP_REACHED)
+    await updateMessagingSettings(
+      restA._id.toString(),
+      { dailySendCapPerRestaurant: 0 },
+      ownerA._id.toString()
+    );
+    const enrCap = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jWinback._id,
+      journeyKey: 'WINBACK_14',
+      customerId: c._id,
+      occurrenceKey: `win_cap_${Date.now()}`,
+      triggerPayload: { lastVisitAt: new Date(Date.now() - 1000).toISOString() },
+      status: 'SCHEDULED',
+      scheduledFor: new Date(),
+    });
+    const resCap = await processJourneySend(enrCap._id.toString(), { now: new Date() });
+    assert.equal(resCap.reasonCode, 'DAILY_CAP_REACHED');
+
+    // Holdout conversion attribution
+    const holdoutEnr = await JourneyEnrollment.create({
+      restaurantId: restA._id,
+      journeyId: jWinback._id,
+      journeyKey: 'WINBACK_14',
+      customerId: c._id,
+      occurrenceKey: `win_holdout_attr_${Date.now()}`,
+      status: 'HOLDOUT',
+      isHoldout: true,
+      sentAt: new Date(Date.now() - 3600_000),
+      scheduledFor: new Date(Date.now() - 3600_000),
+    });
+    const holdoutOrdId = new mongoose.Types.ObjectId().toString();
+    const holdoutAttr = await attributeConversion({
+      restaurantId: restA._id.toString(),
+      customerId: c._id.toString(),
+      orderId: holdoutOrdId,
+      amountINR: 640,
+      at: new Date(),
+    });
+    assert.equal(holdoutAttr.journeyAttributedId, holdoutEnr._id.toString());
+    const refreshedHoldout = await JourneyEnrollment.findById(holdoutEnr._id).lean();
+    assert.equal(refreshedHoldout.converted.amountINR, 640);
   });
 });

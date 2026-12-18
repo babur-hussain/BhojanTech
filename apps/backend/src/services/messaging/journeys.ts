@@ -14,6 +14,8 @@ import { CouponCode } from '../../models/CouponCode';
 import { RewardVoucher } from '../../models/RewardVoucher';
 import { LoyaltyMilestone } from '../../models/LoyaltyMilestone';
 import { LoyaltyIncident } from '../../models/LoyaltyIncident';
+import { WalletBonusLot } from '../../models/WalletBonusLot';
+import { Order } from '../../models/Order';
 import { MessagingSettings, IMessagingSettings } from '../../models/MessagingSettings';
 import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { Campaign } from '../../models/Campaign';
@@ -1098,6 +1100,76 @@ export async function processJourneySend(
     return { status: 'SKIPPED', reasonCode: 'CONDITIONS_NOT_MET' };
   }
 
+  // 4b. Context freshness guards (prevent stale delayed messages)
+  const tPayload = enrollment.triggerPayload || {};
+  if (journey.key === 'POINTS_EXPIRING' && (customer.loyaltyPoints || 0) <= 0) {
+    await JourneyEnrollment.updateOne(
+      { _id: enrollment._id },
+      { $set: { status: 'SKIPPED', reasonCode: 'POINTS_ALREADY_REDEEMED' } }
+    );
+    return { status: 'SKIPPED', reasonCode: 'POINTS_ALREADY_REDEEMED' };
+  }
+  if (journey.key === 'WALLET_BONUS_EXPIRING' && tPayload.lotId) {
+    const activeLot = await WalletBonusLot.findOne({
+      _id: tPayload.lotId,
+      restaurantId,
+      status: 'ACTIVE',
+      remainingPaise: { $gt: 0 },
+    })
+      .select('_id')
+      .lean();
+    if (!activeLot) {
+      await JourneyEnrollment.updateOne(
+        { _id: enrollment._id },
+        { $set: { status: 'SKIPPED', reasonCode: 'BONUS_LOT_CONSUMED' } }
+      );
+      return { status: 'SKIPPED', reasonCode: 'BONUS_LOT_CONSUMED' };
+    }
+  }
+  if (journey.key === 'VOUCHER_EXPIRING' && tPayload.voucherId) {
+    const activeVoucher = await RewardVoucher.findOne({
+      _id: tPayload.voucherId,
+      restaurantId,
+      status: 'ISSUED',
+    })
+      .select('_id')
+      .lean();
+    if (!activeVoucher) {
+      await JourneyEnrollment.updateOne(
+        { _id: enrollment._id },
+        { $set: { status: 'SKIPPED', reasonCode: 'VOUCHER_NO_LONGER_ACTIVE' } }
+      );
+      return { status: 'SKIPPED', reasonCode: 'VOUCHER_NO_LONGER_ACTIVE' };
+    }
+  }
+  if (journey.key.startsWith('WINBACK_')) {
+    const baselineVisitMs = tPayload.lastVisitAt
+      ? new Date(tPayload.lastVisitAt).getTime()
+      : enrollment.createdAt.getTime();
+    const hasVisitSince =
+      customer.lastVisitDate && new Date(customer.lastVisitDate).getTime() > baselineVisitMs;
+    const recentOrder = await Order.exists({
+      restaurantId,
+      createdAt: { $gt: enrollment.createdAt },
+      customerPhone: customer.phone,
+      status: { $ne: 'CANCELLED' },
+    });
+    if (hasVisitSince || recentOrder) {
+      await JourneyEnrollment.updateOne(
+        { _id: enrollment._id },
+        { $set: { status: 'SKIPPED', reasonCode: 'CUSTOMER_ORDERED_SINCE' } }
+      );
+      return { status: 'SKIPPED', reasonCode: 'CUSTOMER_ORDERED_SINCE' };
+    }
+  }
+  if (journey.key === 'TIER_UPGRADED' && tPayload.to && customer.tier !== tPayload.to) {
+    await JourneyEnrollment.updateOne(
+      { _id: enrollment._id },
+      { $set: { status: 'SKIPPED', reasonCode: 'TIER_CHANGED' } }
+    );
+    return { status: 'SKIPPED', reasonCode: 'TIER_CHANGED' };
+  }
+
   // 5. Consent & Suppression check
   const purpose: ConsentPurpose = journey.category === 'UTILITY' ? 'LOYALTY_UPDATES' : 'MARKETING';
   const consentRes = await checkCustomerCanSend({
@@ -1744,11 +1816,18 @@ export async function processCampaignSendJob(
     return { status: 'SKIPPED', reasonCode: 'TEMPLATE_NOT_APPROVED' };
   }
 
+  const defaultExpiryStr = campaign.expiresAt
+    ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }).format(
+        new Date(campaign.expiresAt)
+      )
+    : 'Limited time';
+
   const varContext: Record<string, unknown> = {
     firstName,
     restaurantName,
     offerText: campaign.variableMapping?.offerText || campaign.message || campaign.name,
     couponCode: campaign.variableMapping?.couponCode || 'OFFER',
+    expiryDate: campaign.variableMapping?.expiryDate || defaultExpiryStr,
     link: unsub.url,
     ...(campaign.variableMapping || {}),
   };
