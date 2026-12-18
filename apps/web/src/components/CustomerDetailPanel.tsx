@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../utils/api';
+import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { 
   X, User, Phone, Mail, Calendar, Crown, Star, 
@@ -14,6 +15,8 @@ interface CustomerDetailPanelProps {
 }
 
 export default function CustomerDetailPanel({ customerId, onClose }: CustomerDetailPanelProps) {
+  const { user } = useAuth();
+  const isOwner = user?.role === 'OWNER' || user?.role === 'SUPER_OWNER';
   const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -43,6 +46,14 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
   const [giftReason, setGiftReason] = useState('');
   const [giftError, setGiftError] = useState('');
   const [giftSubmitting, setGiftSubmitting] = useState(false);
+
+  const [exportingDsr, setExportingDsr] = useState(false);
+  const [showAnonymizeModal, setShowAnonymizeModal] = useState(false);
+  const [anonReason, setAnonReason] = useState('');
+  const [anonConfirmed, setAnonConfirmed] = useState(false);
+  const [anonError, setAnonError] = useState('');
+  const [anonSubmitting, setAnonSubmitting] = useState(false);
+  const [dsrBanner, setDsrBanner] = useState('');
 
   const loadCustomer = async () => {
     try {
@@ -240,7 +251,57 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 }`}>
                   {data.customer.segment} Segment
                 </span>
+                {data.customer.isAnonymized && (
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">
+                    Anonymized (DPDP)
+                  </span>
+                )}
               </div>
+              {isOwner && (
+                <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingDsr}
+                    onClick={async () => {
+                      setExportingDsr(true);
+                      setDsrBanner('');
+                      try {
+                        const res = await api.get(`/customers/${customerId}/data-export`);
+                        const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `customer-dpdp-export-${customerId.slice(-6)}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        setDsrBanner('Customer data export downloaded.');
+                      } catch (e: any) {
+                        setDsrBanner(e?.response?.data?.error || 'Export failed.');
+                      } finally {
+                        setExportingDsr(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                  >
+                    {exportingDsr ? 'Exporting...' : 'Export DPDP Data (JSON)'}
+                  </button>
+                  {!data.customer.isAnonymized && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnonReason('');
+                        setAnonConfirmed(false);
+                        setAnonError('');
+                        setShowAnonymizeModal(true);
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold border border-red-300 text-red-700 rounded-lg hover:bg-red-50"
+                    >
+                      Anonymize Customer (DPDP)
+                    </button>
+                  )}
+                  {dsrBanner && <span className="text-xs text-gray-600">{dsrBanner}</span>}
+                </div>
+              )}
             </div>
 
             {/* Quick Stats Grid */}
@@ -856,6 +917,88 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 className="px-4 py-2 bg-maroon text-white rounded-lg text-sm font-bold disabled:opacity-50"
               >
                 {adjSubmitting ? 'Applying...' : 'Apply Adjustment'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showAnonymizeModal && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setAnonError('');
+              if (anonReason.trim().length < 10) {
+                setAnonError('Reason must be at least 10 characters.');
+                return;
+              }
+              if (!anonConfirmed) {
+                setAnonError('Please confirm irreversible anonymisation.');
+                return;
+              }
+              setAnonSubmitting(true);
+              try {
+                await api.post(`/customers/${customerId}/anonymize`, {
+                  reason: anonReason.trim(),
+                  confirm: true,
+                });
+                setShowAnonymizeModal(false);
+                setDsrBanner('Customer anonymised and messaging permanently suppressed.');
+                await loadCustomer();
+              } catch (err: any) {
+                setAnonError(err?.response?.data?.error || 'Anonymisation blocked or failed.');
+              } finally {
+                setAnonSubmitting(false);
+              }
+            }}
+            className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-red-700">Anonymize Customer (DPDP Erasure)</h3>
+              <button type="button" onClick={() => setShowAnonymizeModal(false)} className="text-gray-400 hover:text-gray-700">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-gray-600 leading-relaxed">
+              This replaces personal identifiers (name, phone, email, DOB, referral code) with pseudonyms, withdraws all
+              consents, suppresses future marketing/loyalty messages, and deletes derived Insights metrics. Retained GST
+              tax invoices keep historical ledger integrity.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Reason (min 10 chars) *</label>
+              <textarea
+                rows={3}
+                placeholder="DPDP data erasure request verified from guest..."
+                value={anonReason}
+                onChange={(e) => setAnonReason(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <label className="flex items-start gap-2 text-xs text-gray-700">
+              <input
+                type="checkbox"
+                checked={anonConfirmed}
+                onChange={(e) => setAnonConfirmed(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>I understand this irreversibly anonymizes the customer profile and cannot be undone.</span>
+            </label>
+            {anonError && <p className="text-xs font-semibold text-red-600">{anonError}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAnonymizeModal(false)}
+                className="px-4 py-2 border rounded-lg text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={anonSubmitting}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold disabled:opacity-50"
+              >
+                {anonSubmitting ? 'Anonymizing...' : 'Confirm Anonymize'}
               </button>
             </div>
           </form>

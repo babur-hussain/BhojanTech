@@ -13,6 +13,9 @@ import { MessageSuppression } from '../models/MessageSuppression';
 import { recordConsentChangesBatch, suppressPhone } from '../services/messaging';
 import { getCustomerInsightsAndSuggestions } from '../services/insights/customerInsights';
 import { getISTDateParts, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
+import { z } from 'zod';
+import { AppError } from '../utils/AppError';
+import { anonymizeCustomerData, exportCustomerData } from '../services/dpdpService';
 
 // ─── Lookup by phone (for billing screen) ────────────────────────────────────
 
@@ -612,5 +615,60 @@ export const updateCustomerConsent = async (req: AuthRequest, res: Response) => 
         return res.json({ customer: updated });
     } catch (err: any) {
         return res.status(500).json({ error: err.message });
+    }
+};
+
+const anonymizeCustomerSchema = z.object({
+    reason: z.string().trim().min(10, 'Reason must be at least 10 characters').max(500),
+    confirm: z.literal(true, { message: 'confirm must be true' }),
+});
+
+export const exportCustomerDataHandler = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = String(req.user!.restaurantId);
+        const actorUserId = String(req.user!.userId);
+        const payload = await exportCustomerData({
+            restaurantId,
+            customerId: String(req.params.id),
+            actorUserId,
+        });
+        return res.json(payload);
+    } catch (err: any) {
+        if (err instanceof AppError || err?.isOperational) {
+            return res.status(err.statusCode || 400).json({
+                error: err.message,
+                ...(err.errorCode ? { errorCode: err.errorCode } : {}),
+            });
+        }
+        return res.status(500).json({ error: err?.message || 'Export failed' });
+    }
+};
+
+export const anonymizeCustomerHandler = async (req: AuthRequest, res: Response) => {
+    try {
+        const parsed = anonymizeCustomerSchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid anonymisation request',
+                details: parsed.error.issues,
+            });
+        }
+        const restaurantId = String(req.user!.restaurantId);
+        const actorUserId = String(req.user!.userId);
+        const result = await anonymizeCustomerData({
+            restaurantId,
+            customerId: String(req.params.id),
+            actorUserId,
+            reason: parsed.data.reason,
+        });
+        return res.json(result);
+    } catch (err: any) {
+        if (err instanceof AppError || err?.isOperational) {
+            return res.status(err.statusCode || 400).json({
+                error: err.message,
+                ...(err.errorCode ? { errorCode: err.errorCode } : {}),
+            });
+        }
+        return res.status(500).json({ error: err?.message || 'Anonymisation failed' });
     }
 };

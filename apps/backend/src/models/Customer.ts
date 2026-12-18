@@ -77,6 +77,8 @@ export interface ICustomer extends Document {
     notes: string;
     otp?: string;
     otpExpiresAt?: Date;
+    isAnonymized?: boolean;
+    anonymizedAt?: Date;
     decryptFieldsSync?: () => void;
     encryptFieldsSync?: () => void;
 }
@@ -131,6 +133,8 @@ const CustomerSchema: Schema = new Schema(
         notes: { type: String, default: '' },
         otp: { type: String },
         otpExpiresAt: { type: Date },
+        isAnonymized: { type: Boolean, default: false },
+        anonymizedAt: { type: Date },
     },
     { timestamps: true }
 );

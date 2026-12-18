@@ -313,11 +313,17 @@ export async function unsuppressPhone(params: {
 
 export async function checkCustomerCanSend(params: {
   restaurantId: string | mongoose.Types.ObjectId;
-  customer: Pick<ICustomer, '_id' | 'phoneHash' | 'phone' | 'smsOptIn' | 'whatsappOptIn' | 'consentState'>;
+  customer: Pick<ICustomer, '_id' | 'phoneHash' | 'phone' | 'smsOptIn' | 'whatsappOptIn' | 'consentState' | 'isAnonymized'>;
   channel: ConsentChannel;
   purpose: ConsentPurpose;
   settings?: IMessagingSettings;
 }): Promise<CanSendResult> {
+  if (
+    params.customer.isAnonymized ||
+    (typeof params.customer.phone === 'string' && params.customer.phone.startsWith('ANON_'))
+  ) {
+    return { allowed: false, reasonCode: 'SUPPRESSED_CHANNEL' };
+  }
   const settings = params.settings || (await getOrInitMessagingSettings(params.restaurantId));
   const hash = params.customer.phoneHash || computePhoneHash(params.customer.phone || '');
   const suppressedDoc = hash

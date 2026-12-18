@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
 import { Permission } from '@restaurant/types';
 import {
@@ -11,11 +12,21 @@ import {
     customerAnalytics,
     getCustomerConsentLedger,
     updateCustomerConsent,
+    exportCustomerDataHandler,
+    anonymizeCustomerHandler,
 } from '../controllers/customer.controller';
 import { adminIssueManualVoucher } from '../controllers/reward.controller';
 
 const router: Router = Router();
 router.use(requireAuth);
+
+const dsrRateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 15,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many data subject requests. Please wait a minute.' },
+});
 
 router.get('/lookup/:phone', requirePermission([Permission.CUSTOMER_VIEW, Permission.INVOICE_CREATE, Permission.POS_ACCESS]), lookupCustomerByPhone);
 router.get('/analytics', requirePermission([Permission.CUSTOMER_ANALYTICS_VIEW, Permission.CUSTOMER_VIEW]), customerAnalytics);
@@ -26,6 +37,8 @@ router.get('/:id', requirePermission(Permission.CUSTOMER_VIEW), getCustomerDetai
 router.put('/:id', requirePermission(Permission.CUSTOMER_VIEW), updateCustomer);
 router.get('/:id/consent', requirePermission([Permission.CUSTOMER_VIEW, Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE]), getCustomerConsentLedger);
 router.post('/:id/consent', requirePermission([Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE, Permission.INVOICE_CREATE, Permission.POS_ACCESS]), updateCustomerConsent);
+router.get('/:id/data-export', requirePermission([Permission.LOYALTY_MANAGE]), dsrRateLimiter, exportCustomerDataHandler);
+router.post('/:id/anonymize', requirePermission([Permission.LOYALTY_MANAGE]), dsrRateLimiter, anonymizeCustomerHandler);
 router.post('/:customerId/vouchers/issue', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), adminIssueManualVoucher);
 
 export default router;
