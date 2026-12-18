@@ -4,8 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { 
   X, User, Phone, Mail, Calendar, Crown, Star, 
   ShoppingBag, Award, Clock, Receipt, IndianRupee,
-  Activity, MapPin, ChevronRight, Hash, ShieldCheck
+  Activity, MapPin, ChevronRight, Hash, ShieldCheck, Sparkles
 } from 'lucide-react';
+import { CustomerSuggestions } from './insights/CustomerSuggestions';
 
 interface CustomerDetailPanelProps {
   customerId: string;
@@ -265,6 +266,60 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 </div>
               </div>
             </div>
+
+            {/* Customer Insights & Next-Best-Offer Card */}
+            {(data.insights || (data.suggestions && data.suggestions.length > 0)) && (
+              <div className="p-4 bg-white border-b border-gray-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-gray-600 flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-maroon" /> Customer Insights
+                  </h3>
+                  {data.insights?.rfm?.segment && (
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-maroon border border-red-200">
+                      {data.insights.rfm.segment} (R{data.insights.rfm.r}·F{data.insights.rfm.f}·M{data.insights.rfm.m})
+                    </span>
+                  )}
+                </div>
+                {data.insights && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                    <div className="bg-gray-50 rounded-lg p-2.5">
+                      <div className="text-gray-500">Churn Risk</div>
+                      <div className="font-bold text-gray-900">
+                        {data.insights.churn?.level} ({data.insights.churn?.score}/100)
+                      </div>
+                      {data.insights.churn?.expectedNextVisitAt && (
+                        <div className="text-[11px] text-gray-500">
+                          Next visit ~{new Date(data.insights.churn.expectedNextVisitAt).toLocaleDateString()}
+                        </div>
+                      )}
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2.5">
+                      <div className="text-gray-500">Est. 12m Revenue</div>
+                      <div className="font-bold text-gray-900">
+                        ₹{Number(data.insights.clv12mINR || 0).toLocaleString()}
+                      </div>
+                      <div className="text-[11px] text-gray-500">
+                        AOV ₹{Number(data.insights.aovINR || 0).toLocaleString()} · {data.insights.preferredDaypart}
+                      </div>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2.5 col-span-2 sm:col-span-1">
+                      <div className="text-gray-500">Favourites</div>
+                      <div className="font-semibold text-gray-800 truncate">
+                        {(data.insights.favoriteItems || []).slice(0, 2).map((i: any) => i.name).join(', ') || '—'}
+                      </div>
+                      <div className="text-[11px] text-gray-500 truncate">
+                        {(data.insights.favoriteCategories || []).slice(0, 2).map((c: any) => c.name).join(', ') || '—'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <CustomerSuggestions
+                  customerId={data.customer._id}
+                  suggestions={data.suggestions}
+                  onVoucherIssued={() => loadCustomer()}
+                />
+              </div>
+            )}
 
             {/* Tabs */}
             <div className="flex border-b border-gray-200 bg-white px-4">

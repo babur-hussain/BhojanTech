@@ -29,6 +29,9 @@ export function useLoyaltyBilling() {
   const [referralCode, setReferralCode] = useState('');
   const [loyaltyError, setLoyaltyError] = useState('');
   const [lastLookupData, setLastLookupData] = useState<any>(null);
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [redemptionOtpThresholdPoints, setRedemptionOtpThresholdPoints] = useState<number | null>(null);
+  const [pointsOtpToken, setPointsOtpToken] = useState('');
 
   const resetLoyalty = useCallback(() => {
     setCustomer(null);
@@ -40,6 +43,9 @@ export function useLoyaltyBilling() {
     setReferralCode('');
     setLoyaltyError('');
     setLastLookupData(null);
+    setSuggestions([]);
+    setRedemptionOtpThresholdPoints(null);
+    setPointsOtpToken('');
   }, []);
 
   const lookupCustomer = useCallback(async (phone: string, subtotalHint = 0): Promise<LoyaltyLookupCustomer | null> => {
@@ -68,6 +74,13 @@ export function useLoyaltyBilling() {
         setEarnPreview(res.data.earnPreview || null);
         setExpiringSoon(res.data.expiringSoon || null);
         setLastLookupData(res.data);
+        setSuggestions(Array.isArray(res.data.suggestions) ? res.data.suggestions : []);
+        setRedemptionOtpThresholdPoints(
+          typeof res.data.redemptionOtpThresholdPoints === 'number'
+            ? res.data.redemptionOtpThresholdPoints
+            : null
+        );
+        setPointsOtpToken('');
         return res.data.customer;
       }
       setCustomer(null);
@@ -125,6 +138,10 @@ export function useLoyaltyBilling() {
     setReferralCode,
     loyaltyError,
     lastLookupData,
+    suggestions,
+    redemptionOtpThresholdPoints,
+    pointsOtpToken,
+    setPointsOtpToken,
     setLoyaltyError,
     lookupCustomer,
     resetLoyalty,

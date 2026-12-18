@@ -243,6 +243,25 @@ export const Rewards = () => {
               </div>
             )}
 
+            {Array.isArray(summary.nudges) && summary.nudges.length > 0 && (
+              <div className="bg-white rounded-2xl p-4 shadow-sm border border-amber-100 space-y-2">
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-amber-600" /> {S.nudges.en.title}
+                </h3>
+                <div className="space-y-1.5">
+                  {summary.nudges.map((n: any) => {
+                    const fmt = (S.nudges.en as any)[n.kind];
+                    if (typeof fmt !== 'function') return null;
+                    return (
+                      <div key={n.id} className="text-xs text-gray-800 bg-amber-50/70 rounded-xl px-3 py-2 font-medium">
+                        {fmt(n.params || {})}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Rewards Catalogue */}
             {rewardsEnabled && (
               <div className="space-y-3">

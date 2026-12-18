@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api';
 import { toast } from '../utils/feedback';
 import {
@@ -45,6 +45,7 @@ const SEGMENTS = [
 ];
 
 export default function Campaigns() {
+  const [searchParams] = useSearchParams();
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,6 +87,23 @@ export default function Campaigns() {
   useEffect(() => {
     fetchCampaigns();
   }, []);
+
+  useEffect(() => {
+    const seg = searchParams.get('segment');
+    const rfm = searchParams.get('rfm');
+    const winback = searchParams.get('winback');
+    if (seg || rfm || winback) {
+      if (seg && ['ALL', 'VIP', 'REGULAR', 'OCCASIONAL', 'LAPSED', 'NEW'].includes(seg)) {
+        setTargetSegment(seg);
+      }
+      if (rfm) {
+        setName(`Win-Back: ${rfm}`);
+      } else if (winback) {
+        setName('Win-Back Offer');
+      }
+      setShowCreate(true);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (!showCreate) return;

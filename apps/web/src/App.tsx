@@ -53,6 +53,7 @@ const RewardsPage = lazyRetry(() => import('./pages/RewardsPage'));
 const CouponsPage = lazyRetry(() => import('./pages/CouponsPage'));
 const WalletPage = lazyRetry(() => import('./pages/WalletPage'));
 const LiveAnalytics = lazyRetry(() => import('./pages/LiveAnalytics'));
+const Insights = lazyRetry(() => import('./pages/Insights'));
 const AccountantDashboard = lazyRetry(() => import('./pages/accounting/AccountantDashboard'));
 const GSTFiling = lazyRetry(() => import('./pages/accounting/GSTFiling'));
 const ProfitLoss = lazyRetry(() => import('./pages/accounting/ProfitLoss'));
@@ -109,6 +110,7 @@ function App() {
               <Route path="inventory" element={pg([Permission.INVENTORY_VIEW], <Inventory />)} />
               <Route path="staff" element={pg([Permission.STAFF_VIEW], <StaffManagement />)} />
               <Route path="analytics" element={pg([Permission.ANALYTICS_VIEW], <LiveAnalytics />)} />
+              <Route path="insights" element={pg([Permission.ANALYTICS_VIEW], <Insights />)} />
               <Route path="dashboard" element={pg([Permission.DASHBOARD_VIEW], <AnalyticsDashboard />)} />
               <Route path="customers" element={pg([Permission.CUSTOMER_VIEW], <Customers />)} />
               <Route path="customer-ledger/:customerId" element={pg([Permission.CUSTOMER_VIEW], <CustomerLedger />)} />

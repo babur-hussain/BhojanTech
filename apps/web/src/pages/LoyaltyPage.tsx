@@ -415,6 +415,21 @@ export default function LoyaltyPage() {
         voucherExtensionDaysOnOrderCancel: Number(settings.voucherExtensionDaysOnOrderCancel ?? 7),
         maxActiveVouchersPerCustomer: Number(settings.maxActiveVouchersPerCustomer ?? 10),
         maxManualVouchersPerDay: Number(settings.maxManualVouchersPerDay ?? 20),
+        offerBudgetPerCustomerQuarterINR: Number(settings.offerBudgetPerCustomerQuarterINR ?? 500),
+        maxOffersPerCustomerPerMonth: Number(settings.maxOffersPerCustomerPerMonth ?? 2),
+        maxPointsRedeemedPerCustomerPerDay: settings.maxPointsRedeemedPerCustomerPerDay
+          ? Number(settings.maxPointsRedeemedPerCustomerPerDay)
+          : null,
+        redemptionOtpThresholdPoints: settings.redemptionOtpThresholdPoints
+          ? Number(settings.redemptionOtpThresholdPoints)
+          : null,
+        anomalySettings: {
+          minSampleSize: Number(settings.anomalySettings?.minSampleSize ?? 5),
+          zScoreThreshold: Number(settings.anomalySettings?.zScoreThreshold ?? 3.5),
+          ownerWhatsAppAlerts: Boolean(settings.anomalySettings?.ownerWhatsAppAlerts),
+        },
+        aiInsightsEnabled: Boolean(settings.aiInsightsEnabled),
+        aiDailyLimit: Number(settings.aiDailyLimit ?? 5),
         tiers: (settings.tiers || []).map((t: any) => ({
           name: t.name,
           minSpend: Number(t.minSpend),
@@ -1281,6 +1296,151 @@ export default function LoyaltyPage() {
                 value="1 (fixed)"
                 className="w-full border rounded-lg px-3 py-2 text-sm bg-gray-100 text-gray-500"
               />
+            </div>
+          </div>
+
+          {/* Insights, NBO, Preventive Controls & Optional AI */}
+          <div className="pt-4 border-t space-y-4">
+            <h4 className="text-sm font-bold text-gray-900">Insights, Preventive Controls &amp; Optional AI</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Offer Budget / Customer / Qtr (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={settings.offerBudgetPerCustomerQuarterINR ?? 500}
+                  onChange={(e) => setSettings({ ...settings, offerBudgetPerCustomerQuarterINR: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Max Offers / Customer / Month</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={settings.maxOffersPerCustomerPerMonth ?? 2}
+                  onChange={(e) => setSettings({ ...settings, maxOffersPerCustomerPerMonth: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Max Pts Redeemed / Cust / Day (blank = off)</label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Unlimited"
+                  value={settings.maxPointsRedeemedPerCustomerPerDay ?? ''}
+                  onChange={(e) => setSettings({ ...settings, maxPointsRedeemedPerCustomerPerDay: e.target.value || null })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Redemption OTP Threshold (pts, blank = off)</label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="No OTP"
+                  value={settings.redemptionOtpThresholdPoints ?? ''}
+                  onChange={(e) => setSettings({ ...settings, redemptionOtpThresholdPoints: e.target.value || null })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Anomaly Min Sample (3-100)</label>
+                <input
+                  type="number"
+                  min={3}
+                  max={100}
+                  value={settings.anomalySettings?.minSampleSize ?? 5}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      anomalySettings: { ...(settings.anomalySettings || {}), minSampleSize: e.target.value },
+                    })
+                  }
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Anomaly Z-Score Threshold</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1.5}
+                  max={10}
+                  value={settings.anomalySettings?.zScoreThreshold ?? 3.5}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      anomalySettings: { ...(settings.anomalySettings || {}), zScoreThreshold: e.target.value },
+                    })
+                  }
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">AI Daily Limit (1-50)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={settings.aiDailyLimit ?? 5}
+                  onChange={(e) => setSettings({ ...settings, aiDailyLimit: e.target.value })}
+                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm pb-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.anomalySettings?.ownerWhatsAppAlerts)}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      anomalySettings: { ...(settings.anomalySettings || {}), ownerWhatsAppAlerts: e.target.checked },
+                    })
+                  }
+                />
+                WhatsApp Owner on Alerts
+              </label>
+            </div>
+
+            <div className="bg-gray-50 rounded-xl p-3 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 font-bold text-gray-800">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.aiInsightsEnabled)}
+                    onChange={async (e) => {
+                      const nextVal = e.target.checked;
+                      if (nextVal && !settings.aiConsentAcknowledged?.acknowledged) {
+                        try {
+                          const ackRes = await api.post('/insights/ai/acknowledge', { enable: true });
+                          setSettings(ackRes.data.settings);
+                          showToast('AI disclosure acknowledged & enabled', 'success');
+                        } catch {
+                          showToast('Could not acknowledge AI disclosure', 'error');
+                        }
+                      } else {
+                        setSettings({ ...settings, aiInsightsEnabled: nextVal });
+                      }
+                    }}
+                  />
+                  Enable Optional AI Insights &amp; Template Copy Assistant (aggregates only, never PII)
+                </label>
+                {settings.aiConsentAcknowledged?.acknowledged && (
+                  <span className="text-emerald-700 font-semibold">
+                    Disclosure acknowledged {settings.aiConsentAcknowledged.acknowledgedAt ? new Date(settings.aiConsentAcknowledged.acknowledgedAt).toLocaleDateString() : ''}
+                  </span>
+                )}
+              </div>
+              <p className="text-gray-500">
+                Disclosure: aggregated business metrics, never customer personal data, are sent to the configured AI provider.
+              </p>
             </div>
           </div>
 

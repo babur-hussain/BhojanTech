@@ -12,6 +12,7 @@ import {
   Send,
   Shield,
   Sliders,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { toast } from '../utils/feedback';
@@ -58,15 +59,31 @@ export default function Messaging() {
   });
   const [legacyAckChecked, setLegacyAckChecked] = useState(false);
 
+  // Optional AI Copy Assistant (only shown when AI insights are enabled & configured)
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [copyModal, setCopyModal] = useState<{
+    templateKey: string;
+    lang: 'en' | 'hi';
+    category: 'UTILITY' | 'MARKETING';
+    variables: string[];
+    currentBody: string;
+  } | null>(null);
+  const [copyObjective, setCopyObjective] = useState('Friendly reminder about reward or visit');
+  const [copyTone, setCopyTone] = useState<'WARM' | 'PROFESSIONAL' | 'FESTIVE' | 'CONCISE'>('WARM');
+  const [copyDrafts, setCopyDrafts] = useState<{ body: string; warnings: string[] }[]>([]);
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [editedBodies, setEditedBodies] = useState<Record<string, string>>({});
+
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [ovRes, jRes, tRes, sRes, cRes] = await Promise.all([
+      const [ovRes, jRes, tRes, sRes, cRes, aiRes] = await Promise.all([
         api.get(`/messaging/overview?range=${range}`),
         api.get('/messaging/journeys'),
         api.get('/messaging/templates'),
         api.get('/messaging/settings'),
         api.get('/messaging/consents'),
+        api.get('/insights/ai/summary').catch(() => ({ data: { available: false } })),
       ]);
       setOverview(ovRes.data);
       setJourneys(jRes.data.journeys || []);
@@ -75,6 +92,7 @@ export default function Messaging() {
       setKillSwitchEnabled(Boolean(sRes.data.killSwitchEnabled));
       setLegacyAckChecked(Boolean(sRes.data.settings?.legacyOptInAck?.confirmed));
       setConsentsData(cRes.data);
+      setAiAvailable(Boolean(aiRes.data?.available && aiRes.data?.acknowledged));
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to load messaging data');
     } finally {
@@ -532,13 +550,44 @@ export default function Messaging() {
                           {lang.status}
                         </span>
                       </div>
-                      <p className="text-gray-700 leading-relaxed">{lang.bodyPreview}</p>
-                      <button
-                        onClick={() => openExportModal(t.key, lang.lang)}
-                        className="text-maroon font-semibold hover:underline"
-                      >
-                        Export for Meta / Set Template Name
-                      </button>
+                      <p className="text-gray-700 leading-relaxed">
+                        {editedBodies[`${t.key}:${lang.lang}`] ?? lang.bodyPreview}
+                      </p>
+                      {editedBodies[`${t.key}:${lang.lang}`] && (
+                        <textarea
+                          rows={2}
+                          value={editedBodies[`${t.key}:${lang.lang}`]}
+                          onChange={(e) =>
+                            setEditedBodies({ ...editedBodies, [`${t.key}:${lang.lang}`]: e.target.value })
+                          }
+                          className="w-full border rounded p-1.5 text-xs bg-white"
+                        />
+                      )}
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          onClick={() => openExportModal(t.key, lang.lang)}
+                          className="text-maroon font-semibold hover:underline"
+                        >
+                          Export for Meta / Set Template Name
+                        </button>
+                        {aiAvailable && (
+                          <button
+                            onClick={() => {
+                              setCopyDrafts([]);
+                              setCopyModal({
+                                templateKey: t.key,
+                                lang: lang.lang,
+                                category: t.category || 'MARKETING',
+                                variables: (lang.variables || []).map((v: any) => v.source || `var${v.index}`),
+                                currentBody: editedBodies[`${t.key}:${lang.lang}`] ?? lang.bodyPreview,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 text-indigo-700 font-semibold hover:underline"
+                          >
+                            <Sparkles size={11} /> AI Copy Assistant
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1018,8 +1067,33 @@ export default function Messaging() {
                   <option value="BONUS_POINTS">Bonus Points</option>
                   <option value="VOUCHER">Flat / Percent Voucher</option>
                   <option value="COUPON_UNIQUE">Unique Coupon Pool</option>
+                  <option value="BY_SEGMENT">By RFM Segment</option>
                 </select>
               </div>
+              {editingJourney.rewardAttach?.type === 'BY_SEGMENT' && (
+                <div className="p-2.5 bg-gray-50 rounded-lg border text-[11px] text-gray-600 space-y-1">
+                  <div className="font-bold text-gray-800">Segment Reward Mapping (JSON)</div>
+                  <textarea
+                    rows={4}
+                    value={JSON.stringify(editingJourney.rewardAttach?.config?.segmentMap || {}, null, 2)}
+                    onChange={(e) => {
+                      try {
+                        const parsed = JSON.parse(e.target.value);
+                        setEditingJourney({
+                          ...editingJourney,
+                          rewardAttach: {
+                            type: 'BY_SEGMENT',
+                            config: { ...(editingJourney.rewardAttach?.config || {}), segmentMap: parsed },
+                          },
+                        });
+                      } catch {
+                        // Ignore invalid intermediate JSON while typing
+                      }
+                    }}
+                    className="w-full font-mono border rounded p-1.5 bg-white"
+                  />
+                </div>
+              )}
               {editingJourney.rewardAttach?.type === 'BONUS_POINTS' && (
                 <div>
                   <label className="block font-semibold mb-1">Bonus Points</label>
@@ -1097,6 +1171,89 @@ export default function Messaging() {
                 Save Name &amp; Mark SUBMITTED
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Optional AI Copy Assistant Modal */}
+      {copyModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black flex items-center gap-1.5">
+                <Sparkles size={16} className="text-maroon" /> AI Copy Assistant ({copyModal.templateKey} · {copyModal.lang.toUpperCase()})
+              </h3>
+              <button onClick={() => setCopyModal(null)} className="text-gray-500">Close</button>
+            </div>
+            <p className="text-gray-500">
+              Generates editable drafts with exact placeholders ({copyModal.variables.map((_, i) => `{{${i + 1}}}`).join(', ') || 'none'}). Always review before Export for Meta.
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={copyObjective}
+                onChange={(e) => setCopyObjective(e.target.value)}
+                placeholder="Objective"
+                className="col-span-2 border rounded-lg px-2.5 py-1.5"
+              />
+              <select
+                value={copyTone}
+                onChange={(e) => setCopyTone(e.target.value as any)}
+                className="border rounded-lg px-2 py-1.5"
+              >
+                <option value="WARM">Warm</option>
+                <option value="PROFESSIONAL">Professional</option>
+                <option value="FESTIVE">Festive</option>
+                <option value="CONCISE">Concise</option>
+              </select>
+            </div>
+            <button
+              disabled={copyBusy}
+              onClick={async () => {
+                setCopyBusy(true);
+                try {
+                  const res = await api.post('/insights/ai/copy-assistant', {
+                    objective: copyObjective,
+                    tone: copyTone,
+                    language: copyModal.lang,
+                    category: copyModal.category,
+                    variables: copyModal.variables,
+                  });
+                  setCopyDrafts(res.data.drafts || []);
+                } catch (err: any) {
+                  toast.error(err?.response?.data?.error || 'Failed to generate drafts');
+                } finally {
+                  setCopyBusy(false);
+                }
+              }}
+              className="w-full bg-maroon text-white py-2 rounded-lg font-bold disabled:opacity-50"
+            >
+              {copyBusy ? 'Generating Drafts…' : 'Generate 2–3 Drafts'}
+            </button>
+            {copyDrafts.length > 0 && (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {copyDrafts.map((d, idx) => (
+                  <div key={idx} className="border rounded-xl p-2.5 space-y-1.5 bg-gray-50">
+                    <p className="text-gray-800">{d.body}</p>
+                    {(d.warnings || []).map((w, wi) => (
+                      <div key={wi} className="text-[11px] text-amber-700 font-semibold">
+                        ⚠ {w}
+                      </div>
+                    ))}
+                    <button
+                      onClick={() => {
+                        setEditedBodies({ ...editedBodies, [`${copyModal.templateKey}:${copyModal.lang}`]: d.body });
+                        setCopyModal(null);
+                        toast.success('Draft inserted for human review');
+                      }}
+                      className="text-maroon font-bold hover:underline"
+                    >
+                      Insert Editable Draft
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

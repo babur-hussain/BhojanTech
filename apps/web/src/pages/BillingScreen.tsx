@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
+import { CustomerSuggestions } from '../components/insights/CustomerSuggestions';
 import {
   ConsentCapture,
   ConsentSelection,
@@ -107,6 +108,10 @@ export default function BillingScreen() {
     setReferralCode,
     loyaltyError,
     lastLookupData,
+    suggestions: nboSuggestions,
+    redemptionOtpThresholdPoints,
+    pointsOtpToken,
+    setPointsOtpToken,
     lookupCustomer,
     handleLoyaltyApiError,
     computePointsDiscount,
@@ -683,6 +688,7 @@ export default function BillingScreen() {
         }
       }
       if (redeemPoints && +redeemPoints > 0) body.redeemPoints = +redeemPoints;
+      if (pointsOtpToken) body.pointsOtpToken = pointsOtpToken;
       if (!customer && referralCode.trim()) body.referralCode = referralCode.trim().toUpperCase();
       if (!customer && customerPhone.length === 10 && (posConsent.whatsappMarketing || posConsent.whatsappLoyaltyUpdates)) {
         body.consent = posConsent;
@@ -870,6 +876,9 @@ export default function BillingScreen() {
                 isBilled={preview?.order?.status === 'BILLED'}
                 pointValue={pointValue}
                 maxRedeemablePoints={maxRedeemablePoints}
+                redemptionOtpThresholdPoints={redemptionOtpThresholdPoints}
+                pointsOtpToken={pointsOtpToken}
+                onPointsOtpTokenChange={setPointsOtpToken}
                 earnPreview={loyaltyEarnPreview}
                 expiringSoon={expiringSoon}
                 redeemPoints={redeemPoints}
@@ -885,6 +894,11 @@ export default function BillingScreen() {
                   setPosConsent({ ...DEFAULT_CONSENT_SELECTION });
                   resetWalletBilling();
                 }}
+              />
+              <CustomerSuggestions
+                customerId={customer?._id}
+                suggestions={nboSuggestions}
+                onVoucherIssued={() => lookupCustomer(customerPhone, preview?.subtotalINR || 0)}
               />
               <ConsentCapture
                 visible={!customer && customerPhone.length === 10 && !customerLoading}

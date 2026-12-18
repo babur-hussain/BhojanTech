@@ -1,5 +1,6 @@
-import React from 'react';
-import { Gift } from 'lucide-react';
+import React, { useState } from 'react';
+import { Gift, ShieldCheck } from 'lucide-react';
+import { api } from '../../utils/api';
 import type { LoyaltyLookupCustomer } from './useLoyaltyBilling';
 
 interface LoyaltyPanelProps {
@@ -10,6 +11,9 @@ interface LoyaltyPanelProps {
   isBilled?: boolean;
   pointValue: number;
   maxRedeemablePoints: number | null;
+  redemptionOtpThresholdPoints?: number | null;
+  pointsOtpToken?: string;
+  onPointsOtpTokenChange?: (token: string) => void;
   earnPreview: { totalPoints: number } | null;
   expiringSoon: { points: number; soonestExpiry?: string | null } | null;
   redeemPoints: string;
@@ -28,6 +32,9 @@ export function LoyaltyPanel({
   isBilled = false,
   pointValue,
   maxRedeemablePoints,
+  redemptionOtpThresholdPoints,
+  pointsOtpToken,
+  onPointsOtpTokenChange,
   earnPreview,
   expiringSoon,
   redeemPoints,
@@ -37,9 +44,54 @@ export function LoyaltyPanel({
   loyaltyError,
   onClearCustomer,
 }: LoyaltyPanelProps) {
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpMsg, setOtpMsg] = useState('');
+
   if (customer) {
     const avail = customer.availablePoints ?? customer.loyaltyPoints ?? 0;
     const maxCap = maxRedeemablePoints !== null ? Math.min(avail, maxRedeemablePoints) : avail;
+    const ptsNum = Math.trunc(Number(redeemPoints || 0));
+    const needsOtp =
+      !isBilled &&
+      redemptionOtpThresholdPoints != null &&
+      redemptionOtpThresholdPoints > 0 &&
+      ptsNum >= redemptionOtpThresholdPoints;
+
+    const handleSendOtp = async () => {
+      if (!customer._id || ptsNum <= 0 || otpBusy) return;
+      setOtpBusy(true);
+      setOtpMsg('');
+      try {
+        const res = await api.post('/loyalty/otp/request', { customerId: customer._id, points: ptsNum });
+        setOtpSent(true);
+        setOtpMsg(res.data?.message || 'OTP sent');
+      } catch (err: any) {
+        setOtpMsg(err?.response?.data?.error || 'Failed to send OTP');
+      } finally {
+        setOtpBusy(false);
+      }
+    };
+
+    const handleVerifyOtp = async () => {
+      if (!customer._id || !otpCode.trim() || otpBusy) return;
+      setOtpBusy(true);
+      setOtpMsg('');
+      try {
+        const res = await api.post('/loyalty/otp/verify', {
+          customerId: customer._id,
+          points: ptsNum,
+          otp: otpCode.trim(),
+        });
+        onPointsOtpTokenChange?.(res.data.pointsOtpToken);
+        setOtpMsg('Points OTP verified');
+      } catch (err: any) {
+        setOtpMsg(err?.response?.data?.error || 'Invalid OTP');
+      } finally {
+        setOtpBusy(false);
+      }
+    };
 
     return (
       <div className="rounded-xl overflow-hidden border border-red-100">
@@ -84,18 +136,72 @@ export function LoyaltyPanel({
                   min={0}
                   max={maxCap}
                   value={redeemPoints}
-                  onChange={(e) => onRedeemPointsChange(e.target.value)}
+                  onChange={(e) => {
+                    onPointsOtpTokenChange?.('');
+                    setOtpSent(false);
+                    setOtpCode('');
+                    onRedeemPointsChange(e.target.value);
+                  }}
                   className="w-20 text-sm border border-maroon/30 rounded-lg px-2 py-1.5 bg-white text-center font-semibold"
                 />
                 <button
                   type="button"
-                  onClick={() => onRedeemPointsChange(String(maxCap))}
+                  onClick={() => {
+                    onPointsOtpTokenChange?.('');
+                    setOtpSent(false);
+                    setOtpCode('');
+                    onRedeemPointsChange(String(maxCap));
+                  }}
                   className="text-xs font-black bg-maroon text-white px-2.5 py-1.5 rounded-lg hover:bg-opacity-90 transition"
                 >
                   MAX
                 </button>
               </div>
             </div>
+
+            {needsOtp && (
+              <div className="bg-amber-50 border-t border-amber-200 px-4 py-2.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-900 flex items-center gap-1">
+                    <ShieldCheck size={13} />
+                    OTP required for redeeming ≥ {redemptionOtpThresholdPoints} pts
+                  </span>
+                  {pointsOtpToken ? (
+                    <span className="text-emerald-700 font-black">Verified ✓</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={otpBusy}
+                      onClick={handleSendOtp}
+                      className="px-2.5 py-1 rounded bg-amber-700 text-white font-bold hover:bg-amber-800 disabled:opacity-50"
+                    >
+                      {otpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  )}
+                </div>
+                {!pointsOtpToken && otpSent && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="Enter 6-digit OTP"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      className="flex-1 border border-amber-300 rounded-md px-2.5 py-1 bg-white font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={otpBusy || otpCode.trim().length < 4}
+                      onClick={handleVerifyOtp}
+                      className="px-3 py-1 rounded bg-maroon text-white font-bold disabled:opacity-50"
+                    >
+                      Verify
+                    </button>
+                  </div>
+                )}
+                {otpMsg && <p className="text-[11px] text-amber-800 font-medium">{otpMsg}</p>}
+              </div>
+            )}
 
             {(earnPreview || (expiringSoon && expiringSoon.points > 0)) && (
               <div className="bg-amber-50 px-4 py-2 border-t border-amber-100 flex items-center justify-between text-xs">

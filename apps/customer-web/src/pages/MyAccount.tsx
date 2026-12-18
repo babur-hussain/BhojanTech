@@ -2,12 +2,14 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Gift, Crown, Award, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet, Bell } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
-import { getProfileDetails } from '../services/api';
+import { api, getProfileDetails } from '../services/api';
+import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
 
 export const MyAccount = () => {
     const navigate = useNavigate();
     const { user, isAuthenticated, logout } = useAuthStore();
     const [profilePayload, setProfilePayload] = useState<any>(null);
+    const [nudges, setNudges] = useState<any[]>([]);
 
     // Redirect to login if not authenticated
     useEffect(() => {
@@ -26,6 +28,9 @@ export const MyAccount = () => {
             getProfileDetails()
                 .then(data => setProfilePayload(data))
                 .catch(err => console.error('Failed to load profile', err));
+            api.get('/customer/loyalty/summary')
+                .then(res => setNudges(Array.isArray(res.data?.nudges) ? res.data.nudges : []))
+                .catch(() => {});
         }
     }, [isAuthenticated]);
 
@@ -97,6 +102,21 @@ export const MyAccount = () => {
             </div>
 
             <div className="px-5 pt-24 pb-8 space-y-4">
+                {nudges.length > 0 && (
+                    <div className="bg-white rounded-2xl p-4 shadow-sm border border-amber-100 space-y-2">
+                        <h3 className="font-bold text-amber-800 text-xs uppercase tracking-wider">{S.nudges.en.title}</h3>
+                        {nudges.map((n: any) => {
+                            const fmt = (S.nudges.en as any)[n.kind];
+                            if (typeof fmt !== 'function') return null;
+                            return (
+                                <p key={n.id} className="text-xs text-gray-800 bg-amber-50/70 rounded-xl px-3 py-2 font-medium">
+                                    {fmt(n.params || {})}
+                                </p>
+                            );
+                        })}
+                    </div>
+                )}
+
                 {/* Referral Section */}
                 {isLoyaltyEnabled && (
                     <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">

@@ -238,6 +238,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         keywords: 'realtime charts hourly',
       },
       {
+        name: 'Insights',
+        to: '/insights',
+        icon: BarChart2,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER, UserRole.MANAGER, UserRole.ACCOUNTANT],
+        permissions: [Permission.ANALYTICS_VIEW],
+        keywords: 'insights rfm cohorts churn anomalies nbo roi ai',
+      },
+      {
         name: 'Reports',
         to: '/reports',
         icon: Receipt,
@@ -331,7 +339,7 @@ export function resolveEffectivePermissions(user: NavUserLike | null): Permissio
   if (!user) return [];
   const explicit = user.permissions || [];
   if (user.role === UserRole.ACCOUNTANT && explicit.length === 0) {
-    return [Permission.REPORTS_VIEW, Permission.INVOICE_VIEW];
+    return [Permission.REPORTS_VIEW, Permission.ANALYTICS_VIEW, Permission.INVOICE_VIEW];
   }
   return explicit;
 }

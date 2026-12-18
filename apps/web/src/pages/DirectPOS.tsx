@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useLoyaltyBilling } from '../components/loyalty/useLoyaltyBilling';
 import { LoyaltyPanel } from '../components/loyalty/LoyaltyPanel';
+import { CustomerSuggestions } from '../components/insights/CustomerSuggestions';
 import {
   ConsentCapture,
   ConsentSelection,
@@ -247,6 +248,10 @@ export default function DirectPOS() {
     setReferralCode,
     loyaltyError,
     lastLookupData,
+    suggestions: nboSuggestions,
+    redemptionOtpThresholdPoints,
+    pointsOtpToken,
+    setPointsOtpToken,
     lookupCustomer,
     resetLoyalty,
     handleLoyaltyApiError,
@@ -709,6 +714,7 @@ export default function DirectPOS() {
           customerName: customerName.trim() || 'Walk-in Customer',
           customerDob: customerDob ? customerDob.split('/').reverse().join('-') : undefined,
           ...(redeemPoints && +redeemPoints > 0 ? { redeemPoints: +redeemPoints } : {}),
+          ...(redeemPoints && +redeemPoints > 0 && pointsOtpToken ? { pointsOtpToken } : {}),
           ...(!customer && referralCode.trim() ? { referralCode: referralCode.trim().toUpperCase() } : {}),
           ...(appliedVoucher?.code ? { voucherCode: appliedVoucher.code, removeAutoCoupon: true } : appliedCoupon?.code ? { couponCode: appliedCoupon.code } : removeAutoCoupon ? { removeAutoCoupon: true } : {}),
           ...(!customer && customerPhone.length === 10 && (posConsent.whatsappMarketing || posConsent.whatsappLoyaltyUpdates) ? { consent: posConsent } : {}),
@@ -985,6 +991,9 @@ export default function DirectPOS() {
             isLoyaltyEnabled={isLoyaltyEnabled}
             pointValue={pointValue}
             maxRedeemablePoints={maxRedeemablePoints}
+            redemptionOtpThresholdPoints={redemptionOtpThresholdPoints}
+            pointsOtpToken={pointsOtpToken}
+            onPointsOtpTokenChange={setPointsOtpToken}
             earnPreview={earnPreview}
             expiringSoon={expiringSoon}
             redeemPoints={redeemPoints}
@@ -997,6 +1006,11 @@ export default function DirectPOS() {
               setPosConsent({ ...DEFAULT_CONSENT_SELECTION });
               updateActiveTab({ customerPhone: '', customerName: '' });
             }}
+          />
+          <CustomerSuggestions
+            customerId={customer?._id}
+            suggestions={nboSuggestions}
+            onVoucherIssued={() => lookupCustomer(customerPhone, subtotal)}
           />
 
           <ConsentCapture

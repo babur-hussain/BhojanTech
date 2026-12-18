@@ -212,4 +212,38 @@ export const LOYALTY_STRINGS = {
       resubDoneBody: (name: string) => `आप फिर से ${name} के अपडेट के लिए जुड़ गए हैं।`,
     },
   },
+  nudges: {
+    en: {
+      title: 'Personal Reminders',
+      POINTS_NEAR_REWARD: (p: Record<string, any>) =>
+        `You are just ${p.pointsNeeded} points away from claiming "${p.rewardName}"!`,
+      POINTS_EXPIRING: (p: Record<string, any>) =>
+        `${p.points} points expiring on ${p.date}. Redeem before they expire!`,
+      VOUCHER_EXPIRING: (p: Record<string, any>) =>
+        `You have ${p.count} voucher(s) expiring within 3 days.`,
+      BONUS_EXPIRING: (p: Record<string, any>) =>
+        `₹${p.amountINR} wallet bonus expiring soon — use it on your next order!`,
+      STAMP_NEAR: (p: Record<string, any>) =>
+        `Only ${p.remaining} more stamp(s) needed to complete ${p.programName}!`,
+      TIER_NEAR: (p: Record<string, any>) =>
+        `Spend ₹${Number(p.amountINR || 0).toLocaleString()} more to unlock ${p.tierName} tier.`,
+      BIRTHDAY: () => 'Happy Birthday Month! Enjoy your special celebration rewards.',
+    },
+    hi: {
+      title: 'आपके लिए रिमाइंडर',
+      POINTS_NEAR_REWARD: (p: Record<string, any>) =>
+        `"${p.rewardName}" पाने के लिए बस ${p.pointsNeeded} पॉइंट्स और चाहिए!`,
+      POINTS_EXPIRING: (p: Record<string, any>) =>
+        `${p.points} पॉइंट्स ${p.date} को समाप्त हो रहे हैं। समय से पहले रिडीम करें!`,
+      VOUCHER_EXPIRING: (p: Record<string, any>) =>
+        `आपके ${p.count} वाउचर अगले 3 दिनों में समाप्त हो रहे हैं।`,
+      BONUS_EXPIRING: (p: Record<string, any>) =>
+        `₹${p.amountINR} वॉलेट बोनस जल्द समाप्त हो रहा है — अगले ऑर्डर पर उपयोग करें!`,
+      STAMP_NEAR: (p: Record<string, any>) =>
+        `${p.programName} पूरा करने के लिए बस ${p.remaining} और स्टैम्प चाहिए!`,
+      TIER_NEAR: (p: Record<string, any>) =>
+        `${p.tierName} टियर अनलॉक करने के लिए ₹${Number(p.amountINR || 0).toLocaleString()} और खर्च करें।`,
+      BIRTHDAY: () => 'जन्मदिन माह की शुभकामनाएं! अपने विशेष रिवॉर्ड का आनंद लें।',
+    },
+  },
 };
