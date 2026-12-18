@@ -1,6 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import SidebarLayout from '../components/SidebarLayout';
-import { SidebarCategory } from '../components/SidebarDrawer';
+import { SidebarCategory, SidebarNavItem } from '../components/SidebarDrawer';
+import { Permission, hasAnyPermission, useCapabilities } from '../loyalty';
+import { useAuthStore } from '../store/authStore';
+import WalletTopupScreen from '../screens/owner/WalletTopupScreen';
+import GiftCardIssueScreen from '../screens/owner/GiftCardIssueScreen';
 
 import TablesScreen from '../screens/waiter/TablesScreen';
 import DirectPOSScreen from '../screens/owner/DirectPOSScreen';
@@ -27,8 +31,47 @@ const WAITER_CATEGORIES: SidebarCategory[] = [
 ];
 
 export default function WaiterWorkspace() {
+    const user = useAuthStore((s) => s.user);
+    const capabilities = useCapabilities();
+
+    const categories = useMemo<SidebarCategory[]>(() => {
+        if (capabilities.legacyMode) return WAITER_CATEGORIES;
+        const capPerms = capabilities.permissions;
+        const extra: SidebarNavItem[] = [];
+        if (
+            capabilities.flags.walletEnabled &&
+            hasAnyPermission(
+                [Permission.WALLET_TOPUP, Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE],
+                user,
+                capPerms,
+            )
+        ) {
+            extra.push({ key: 'WalletTopup', label: 'Wallet Top-up', icon: '👛' });
+        }
+        if (
+            capabilities.flags.giftCardsEnabled &&
+            hasAnyPermission(
+                [Permission.WALLET_MANAGE, Permission.WALLET_TOPUP, Permission.SETTINGS_MANAGE],
+                user,
+                capPerms,
+            )
+        ) {
+            extra.push({ key: 'GiftCardIssue', label: 'Issue Gift Card', icon: '🎁' });
+        }
+        if (extra.length === 0) return WAITER_CATEGORIES;
+        return [
+            WAITER_CATEGORIES[0],
+            { id: 'wallet_counter', label: 'Counter Wallet', items: extra },
+            ...WAITER_CATEGORIES.slice(1),
+        ];
+    }, [user, capabilities.legacyMode, capabilities.permissions, capabilities.flags]);
+
     const renderScreen = (routeKey: string) => {
         switch (routeKey) {
+            case 'WalletTopup':
+                return <WalletTopupScreen />;
+            case 'GiftCardIssue':
+                return <GiftCardIssueScreen />;
             case 'DirectPOS':
                 return <DirectPOSScreen />;
             case 'MyOrders':
@@ -45,7 +88,7 @@ export default function WaiterWorkspace() {
 
     return (
         <SidebarLayout
-            categories={WAITER_CATEGORIES}
+            categories={categories}
             initialRoute="Tables"
             renderScreen={renderScreen}
         />

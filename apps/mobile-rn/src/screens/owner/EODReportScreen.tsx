@@ -21,6 +21,11 @@ interface EODResponse {
     cashCollected: number;
     cardCollected: number;
     upiCollected: number;
+    walletCollected?: number;
+    walletTopupsCashINR?: number;
+    walletTopupsUpiINR?: number;
+    walletTopupsCardINR?: number;
+    walletTopupsTotalINR?: number;
     totalGSTCollected: number;
     cgstCollected: number;
     sgstCollected: number;
@@ -142,7 +147,48 @@ export default function EODReportScreen() {
                                 {inrFormat(report.cardCollected || 0)}
                             </Text>
                         </View>
+                        {(report.walletCollected || 0) > 0 && (
+                            <View style={styles.modeCard}>
+                                <Text style={styles.modeLabel}>Wallet</Text>
+                                <Text style={styles.modeVal}>
+                                    {inrFormat(report.walletCollected || 0)}
+                                </Text>
+                            </View>
+                        )}
                     </View>
+
+                    {((report.walletTopupsTotalINR || 0) > 0 ||
+                        (report.walletTopupsCashINR || 0) > 0 ||
+                        (report.walletTopupsUpiINR || 0) > 0 ||
+                        (report.walletTopupsCardINR || 0) > 0) && (
+                        <View style={styles.card}>
+                            <Text style={styles.sectionTitle}>Counter Wallet Top-ups</Text>
+                            <View style={styles.row}>
+                                <Text style={styles.rowLabel}>Cash Top-ups</Text>
+                                <Text style={styles.rowVal}>
+                                    {inrFormat(report.walletTopupsCashINR || 0)}
+                                </Text>
+                            </View>
+                            <View style={styles.row}>
+                                <Text style={styles.rowLabel}>UPI Top-ups</Text>
+                                <Text style={styles.rowVal}>
+                                    {inrFormat(report.walletTopupsUpiINR || 0)}
+                                </Text>
+                            </View>
+                            <View style={styles.row}>
+                                <Text style={styles.rowLabel}>Card Top-ups</Text>
+                                <Text style={styles.rowVal}>
+                                    {inrFormat(report.walletTopupsCardINR || 0)}
+                                </Text>
+                            </View>
+                            <View style={[styles.row, { borderBottomWidth: 0 }]}>
+                                <Text style={styles.rowLabel}>Total Counter Top-ups</Text>
+                                <Text style={[styles.rowVal, { color: Colors.vegGreen }]}>
+                                    {inrFormat(report.walletTopupsTotalINR || 0)}
+                                </Text>
+                            </View>
+                        </View>
+                    )}
 
                     {/* Tax & Discounts */}
                     <View style={styles.card}>

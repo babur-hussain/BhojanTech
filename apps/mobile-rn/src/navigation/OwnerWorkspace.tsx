@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import SidebarLayout from '../components/SidebarLayout';
-import { SidebarCategory } from '../components/SidebarDrawer';
+import { SidebarCategory, SidebarNavItem } from '../components/SidebarDrawer';
+import { Permission, hasAnyPermission, useCapabilities } from '../loyalty';
+import { useAuthStore } from '../store/authStore';
 
 import DashboardScreen from '../screens/owner/DashboardScreen';
 import DirectPOSScreen from '../screens/owner/DirectPOSScreen';
@@ -29,6 +31,10 @@ import AttendanceScreen from '../screens/owner/AttendanceScreen';
 import BranchesScreen from '../screens/owner/BranchesScreen';
 import SettingsScreen from '../screens/owner/SettingsScreen';
 import AIChatScreen from '../screens/owner/AIChatScreen';
+import LoyaltyOverviewScreen from '../screens/owner/LoyaltyOverviewScreen';
+import WalletTopupScreen from '../screens/owner/WalletTopupScreen';
+import GiftCardIssueScreen from '../screens/owner/GiftCardIssueScreen';
+import WalletApprovalsScreen from '../screens/owner/WalletApprovalsScreen';
 
 const OWNER_CATEGORIES: SidebarCategory[] = [
     {
@@ -87,8 +93,79 @@ const OWNER_CATEGORIES: SidebarCategory[] = [
 ];
 
 export default function OwnerWorkspace() {
+    const user = useAuthStore((s) => s.user);
+    const capabilities = useCapabilities();
+
+    const categories = useMemo<SidebarCategory[]>(() => {
+        const capPerms = capabilities.permissions;
+        const canTopup =
+            !capabilities.legacyMode &&
+            capabilities.flags.walletEnabled &&
+            hasAnyPermission(
+                [Permission.WALLET_TOPUP, Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE],
+                user,
+                capPerms,
+            );
+        const canGiftCard =
+            !capabilities.legacyMode &&
+            capabilities.flags.giftCardsEnabled &&
+            hasAnyPermission(
+                [Permission.WALLET_MANAGE, Permission.WALLET_TOPUP, Permission.SETTINGS_MANAGE],
+                user,
+                capPerms,
+            );
+        const canApprovals =
+            !capabilities.legacyMode &&
+            capabilities.flags.walletEnabled &&
+            hasAnyPermission(
+                [Permission.WALLET_APPROVE, Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE],
+                user,
+                capPerms,
+            );
+        const canInsightsOverview =
+            !capabilities.legacyMode &&
+            hasAnyPermission([Permission.ANALYTICS_VIEW], user, capPerms);
+
+        return OWNER_CATEGORIES.map((cat) => {
+            if (cat.id !== 'crm_loyalty') return cat;
+            const extraItems: SidebarNavItem[] = [];
+            if (canInsightsOverview) {
+                extraItems.push({
+                    key: 'LoyaltyOverview',
+                    label: 'Loyalty & Alerts',
+                    icon: '🏆',
+                });
+            }
+            if (canTopup) {
+                extraItems.push({ key: 'WalletTopup', label: 'Wallet Top-up', icon: '👛' });
+            }
+            if (canGiftCard) {
+                extraItems.push({ key: 'GiftCardIssue', label: 'Issue Gift Card', icon: '🎁' });
+            }
+            if (canApprovals) {
+                extraItems.push({
+                    key: 'WalletApprovals',
+                    label: 'Wallet Approvals',
+                    icon: '✅',
+                });
+            }
+            return {
+                ...cat,
+                items: [...cat.items, ...extraItems],
+            };
+        });
+    }, [user, capabilities.legacyMode, capabilities.permissions, capabilities.flags]);
+
     const renderScreen = (routeKey: string) => {
         switch (routeKey) {
+            case 'LoyaltyOverview':
+                return <LoyaltyOverviewScreen />;
+            case 'WalletTopup':
+                return <WalletTopupScreen />;
+            case 'GiftCardIssue':
+                return <GiftCardIssueScreen />;
+            case 'WalletApprovals':
+                return <WalletApprovalsScreen />;
             case 'DirectPOS':
                 return <DirectPOSScreen />;
             case 'Orders':
@@ -141,7 +218,7 @@ export default function OwnerWorkspace() {
 
     return (
         <SidebarLayout
-            categories={OWNER_CATEGORIES}
+            categories={categories}
             initialRoute="Dashboard"
             renderScreen={renderScreen}
             showBranchPicker
