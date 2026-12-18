@@ -326,6 +326,9 @@ export async function activateGiftCardFromWebhook(params: {
   if (card.status === 'ACTIVE' || card.status === 'REDEEMED') {
     return { activated: true, alreadyActivated: true };
   }
+  if (card.status === 'VOID') {
+    return { activated: false };
+  }
 
   if (Number(capturedAmountPaise) !== card.faceValuePaise) {
     await LoyaltyIncident.create({
@@ -359,6 +362,10 @@ export async function activateGiftCardFromWebhook(params: {
   );
 
   if (!updated) {
+    const cur = await GiftCard.findById(card._id).select('status').lean();
+    if (cur?.status === 'VOID') {
+      return { activated: false };
+    }
     return { activated: true, alreadyActivated: true };
   }
 

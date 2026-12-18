@@ -842,3 +842,180 @@ export async function unfreezeWallet(params: {
   );
   return updated!;
 }
+
+/**
+ * Reverses unspent PAID (top-up) or GIFT (gift card) balance on external Razorpay refund/dispute.
+ * Never makes any bucket negative; freezes wallet atomically if part of the amount was already spent.
+ */
+export async function reverseExternalTopupOrGiftBucket(params: {
+  restaurantId: string | mongoose.Types.ObjectId;
+  customerId: string | mongoose.Types.ObjectId;
+  bucket: 'PAID' | 'GIFT';
+  targetPaise: number;
+  topupId?: string | mongoose.Types.ObjectId;
+  giftCardId?: string | mongoose.Types.ObjectId;
+  idempotencyKey: string;
+  freezeReasonIfShortfall: string;
+  reason: string;
+  session?: ClientSession | null;
+  now?: Date;
+}): Promise<{
+  wallet: IWallet;
+  tx: IWalletTransaction;
+  reversedPaise: number;
+  shortfallPaise: number;
+  frozen: boolean;
+  alreadyApplied?: boolean;
+}> {
+  const {
+    restaurantId,
+    customerId,
+    bucket,
+    targetPaise,
+    topupId,
+    giftCardId,
+    idempotencyKey,
+    freezeReasonIfShortfall,
+    reason,
+    session = null,
+    now = new Date(),
+  } = params;
+
+  if (!Number.isInteger(targetPaise) || targetPaise < 0) {
+    throw new AppError('targetPaise must be a non-negative integer', 400, 'INVALID_PAISE');
+  }
+
+  const existingTx = await WalletTransaction.findOne({ restaurantId, idempotencyKey }).session(session);
+  if (existingTx) {
+    const wallet = await getOrCreateWallet(restaurantId, customerId, session);
+    const revAmt = Math.abs(bucket === 'PAID' ? existingTx.deltas.paid : existingTx.deltas.gift);
+    return {
+      wallet,
+      tx: existingTx,
+      reversedPaise: revAmt,
+      shortfallPaise: Math.max(0, targetPaise - revAmt),
+      frozen: wallet.status === 'FROZEN',
+      alreadyApplied: true,
+    };
+  }
+
+  const bucketField = bucket === 'PAID' ? 'paidPaise' : 'giftPaise';
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const wallet = await getOrCreateWallet(restaurantId, customerId, session);
+    const currentBucket = bucket === 'PAID' ? wallet.paidPaise : wallet.giftPaise;
+    const totalAvail = Math.max(
+      0,
+      wallet.paidPaise + wallet.giftPaise + wallet.bonusPaise - (wallet.heldPaise || 0)
+    );
+    const deductPaise = Math.min(targetPaise, currentBucket, totalAvail);
+    const shortfallPaise = Math.max(0, targetPaise - deductPaise);
+
+    const setFields: Record<string, any> =
+      shortfallPaise > 0
+        ? {
+            status: 'FROZEN',
+            frozenReason: freezeReasonIfShortfall,
+            frozenAt: wallet.frozenAt || now,
+          }
+        : {};
+
+    const updatedWallet = await Wallet.findOneAndUpdate(
+      {
+        _id: wallet._id,
+        restaurantId,
+        version: wallet.version,
+        ...(deductPaise > 0 ? { [bucketField]: { $gte: deductPaise } } : {}),
+      },
+      {
+        ...(deductPaise > 0
+          ? { $inc: { [bucketField]: -deductPaise, version: 1 } }
+          : { $inc: { version: 1 } }),
+        ...(Object.keys(setFields).length > 0 ? { $set: setFields } : {}),
+      },
+      { new: true, ...(session ? { session } : {}) }
+    );
+
+    if (!updatedWallet) {
+      const raceTx = await WalletTransaction.findOne({ restaurantId, idempotencyKey }).session(session);
+      if (raceTx) {
+        const latestW = await getOrCreateWallet(restaurantId, customerId, session);
+        const revAmt = Math.abs(bucket === 'PAID' ? raceTx.deltas.paid : raceTx.deltas.gift);
+        return {
+          wallet: latestW,
+          tx: raceTx,
+          reversedPaise: revAmt,
+          shortfallPaise: Math.max(0, targetPaise - revAmt),
+          frozen: latestW.status === 'FROZEN',
+          alreadyApplied: true,
+        };
+      }
+      if (attempt < 3) continue;
+      throw new AppError('Concurrent wallet modification during reversal', 409, 'WALLET_CONFLICT');
+    }
+
+    const paidDelta = bucket === 'PAID' ? -deductPaise : 0;
+    const giftDelta = bucket === 'GIFT' ? -deductPaise : 0;
+    const totalAfter = updatedWallet.paidPaise + updatedWallet.giftPaise + updatedWallet.bonusPaise;
+
+    try {
+      const [tx] = await WalletTransaction.create(
+        [
+          {
+            restaurantId,
+            walletId: updatedWallet._id,
+            customerId,
+            type: 'TOPUP_REVERSAL',
+            deltas: { paid: paidDelta, gift: giftDelta, bonus: 0 },
+            balancesAfter: {
+              paid: updatedWallet.paidPaise,
+              gift: updatedWallet.giftPaise,
+              bonus: updatedWallet.bonusPaise,
+              total: totalAfter,
+            },
+            topupId,
+            giftCardId,
+            channel: 'SYSTEM',
+            reason,
+            idempotencyKey,
+            at: now,
+          },
+        ],
+        session ? { session } : undefined
+      );
+
+      return {
+        wallet: updatedWallet,
+        tx,
+        reversedPaise: deductPaise,
+        shortfallPaise,
+        frozen: updatedWallet.status === 'FROZEN',
+      };
+    } catch (err: any) {
+      if (isDuplicateKeyError(err)) {
+        if (!session && deductPaise > 0) {
+          await Wallet.updateOne(
+            { _id: updatedWallet._id, restaurantId },
+            { $inc: { [bucketField]: deductPaise, version: 1 } }
+          );
+        }
+        const dupTx = await WalletTransaction.findOne({ restaurantId, idempotencyKey }).session(session);
+        const latestW = await getOrCreateWallet(restaurantId, customerId, session);
+        if (dupTx) {
+          const revAmt = Math.abs(bucket === 'PAID' ? dupTx.deltas.paid : dupTx.deltas.gift);
+          return {
+            wallet: latestW,
+            tx: dupTx,
+            reversedPaise: revAmt,
+            shortfallPaise: Math.max(0, targetPaise - revAmt),
+            frozen: latestW.status === 'FROZEN',
+            alreadyApplied: true,
+          };
+        }
+      }
+      throw err;
+    }
+  }
+
+  throw new AppError('Wallet external reversal failed after retries', 500, 'WALLET_REVERSAL_FAILED');
+}

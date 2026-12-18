@@ -14,14 +14,8 @@ import { withIdempotency } from '../utils/idempotency';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
 import { getISTDayRange } from '../utils/istDate';
-import { reverseLoyaltyForOrder } from '../services/loyaltyService';
-import { releaseHoldForOrder } from '../services/loyaltyEngine/holds';
-import { releaseOrReverseCoupon } from '../services/couponEngine';
-import { releaseOrReverseVoucher, reverseStampsForOrder } from '../services/rewardEngine';
-import {
-  releaseHold as releaseWalletHold,
-  spendReversal as reverseWalletSpend,
-} from '../services/walletService';
+import { AuditLog } from '../models/AuditLog';
+import { reverseOrderLoyaltyAndOffers } from '../services/razorpayDisputeService';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -244,48 +238,11 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
 
     order.status = 'CANCELLED';
     await order.save();
-    await reverseLoyaltyForOrder(order._id.toString(), req.user!.restaurantId as string, 'Order cancelled').catch((err) => {
-      console.error('[Loyalty] Order cancel reversal failed:', err);
-    });
-    await releaseHoldForOrder({
-      restaurantId: req.user!.restaurantId as string,
-      orderId: order._id,
-      newStatus: 'RELEASED',
-    }).catch(() => {});
-    await releaseOrReverseCoupon({
-      restaurantId: req.user!.restaurantId as string,
-      orderId: order._id,
-      reason: 'Order cancelled',
-    }).catch(() => {});
-    await releaseOrReverseVoucher({
-      restaurantId: req.user!.restaurantId as string,
-      orderId: order._id,
-    }).catch(() => {});
-    await reverseStampsForOrder({
+    await reverseOrderLoyaltyAndOffers({
       restaurantId: req.user!.restaurantId as string,
       orderId: order._id.toString(),
-      reason: 'Order cancelled',
-    }).catch(() => {});
-    import('../services/messaging/attribution')
-      .then(({ reverseAttributionForOrder }) =>
-        reverseAttributionForOrder({
-          restaurantId: req.user!.restaurantId as string,
-          orderId: order._id.toString(),
-        })
-      )
-      .catch(() => {});
-    await releaseWalletHold({
-      restaurantId: req.user!.restaurantId as string,
-      orderId: order._id,
-      newStatus: 'RELEASED',
-    }).catch(() => {});
-    await reverseWalletSpend({
-      restaurantId: req.user!.restaurantId as string,
-      orderId: order._id,
-      reason: 'Order cancelled',
       actorUserId: req.user!.userId?.toString(),
-    }).catch((err) => {
-      console.error('[Wallet] Order cancel reversal failed:', err);
+      reason: 'Order cancelled',
     });
     await clearAnalyticsCache(req.user!.restaurantId);
 
@@ -311,6 +268,53 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
     }
 
     return res.json({ success: true, order });
+  } catch (error) {
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
+export const reverseOrderLoyalty = async (req: AuthRequest, res: Response) => {
+  try {
+    const orderId = String(req.params.id || '');
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ error: 'Invalid order id' });
+    }
+    const baseQuery = getBaseQuery(req);
+    const order = await Order.findOne({ _id: orderId, ...baseQuery });
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const reasonRaw = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    const reason = reasonRaw.slice(0, 300) || 'Admin external refund/dispute reversal';
+
+    const result = await reverseOrderLoyaltyAndOffers({
+      restaurantId: order.restaurantId.toString(),
+      orderId: order._id.toString(),
+      actorUserId: req.user!.userId?.toString(),
+      reason,
+    });
+
+    await AuditLog.create({
+      restaurantId: order.restaurantId,
+      actorUserId: new mongoose.Types.ObjectId(req.user!.userId),
+      action: 'ORDER_LOYALTY_REVERSED',
+      targetType: 'ORDER',
+      targetId: order._id,
+      metadata: {
+        reason,
+        loyaltyReversedCount: result.loyaltyReversed.reversedCount,
+        loyaltyNetDelta: result.loyaltyReversed.netPointsDelta,
+        couponReleased: result.couponReleased.released,
+        voucherReleased: result.voucherReleased.released,
+        stampsReversed: result.stampsReversed.reversedEntries,
+        walletReversedPaise: result.walletSpendReversed.reversedPaise,
+      },
+      at: new Date(),
+    });
+
+    await clearAnalyticsCache(order.restaurantId);
+    return res.json({ success: true, orderId: order._id, result });
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
   }

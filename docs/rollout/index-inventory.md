@@ -52,7 +52,7 @@ Every index added across Mongoose models since `main`, its uniqueness/partial/TT
 | `customermetrics` (`CustomerMetrics`) | `{ restaurantId: 1, 'churn.level': 1 }` | No | — | — | Churn risk filtering |
 | `customermetrics` (`CustomerMetrics`) | `{ restaurantId: 1, 'rfm.segment': 1, 'churn.level': 1, totalSpendINR: -1 }` | No | — | — | Paginated Insights customers directory |
 | `customermetrics` (`CustomerMetrics`) | `{ restaurantId: 1, lastOrderAt: -1 }` | No | — | — | Nightly cursor recompute for time-decayed churn/RFM |
-| `giftcards` (`GiftCard`) | `{ restaurantId: 1, codeHash: 1 }` | Yes | `sparse: true` | — | Collision-free hashed gift card lookup |
+| `giftcards` (`GiftCard`) | `{ restaurantId: 1, codeHash: 1 }` | Yes | `codeHash: { $type: 'string' }` | — | Collision-free hashed gift card lookup |
 | `giftcards` (`GiftCard`) | `{ restaurantId: 1, status: 1, expiresAt: 1 }` | No | — | — | Tenant gift card expiry/listing |
 | `giftcards` (`GiftCard`) | `{ restaurantId: 1, idempotencyKey: 1 }` | Yes | `sparse: true` | — | Idempotent gift card issue/purchase |
 | `giftcards` (`GiftCard`) | `{ status: 1, expiresAt: 1 }` | No | — | — | Nightly expiry sweep & expiring-soon warnings |
@@ -72,6 +72,8 @@ Every index added across Mongoose models since `main`, its uniqueness/partial/TT
 | `loyaltyholds` (`LoyaltyHold`) | `{ customerId: 1, status: 1 }` | No | — | — | Sum `HELD` points per customer |
 | `loyaltyholds` (`LoyaltyHold`) | `{ status: 1, expiresAt: 1 }` | No | — | — | Backstop hold expiry sweep |
 | `loyaltyincidents` (`LoyaltyIncident`) | `{ restaurantId: 1, status: 1, createdAt: -1 }` | No | — | — | Open/resolved anomaly, giftcard reveal & dispute incidents |
+| `loyaltyincidents` (`LoyaltyIncident`) | `{ restaurantId: 1, externalEventId: 1 }` | Yes | `externalEventId: { $type: 'string' }` | — | Idempotent dedupe for Razorpay refund/dispute webhook events |
+| `orders` (`Order`) | `{ razorpayOrderId: 1 }` / `{ razorpayPaymentId: 1 }` | No | `sparse: true` | — | Lookup online orders on external refund/dispute webhooks |
 | `loyaltylots` (`LoyaltyLot`) | `{ customerId: 1, status: 1, expiresAt: 1 }` | No | — | — | FIFO points consumption & expiring lots |
 | `loyaltylots` (`LoyaltyLot`) | `{ restaurantId: 1, status: 1, expiresAt: 1 }` | No | — | — | Nightly points expiry batch sweep |
 | `loyaltymilestones` (`LoyaltyMilestone`) | `{ restaurantId: 1, isActive: 1 }` | No | — | — | Active visit/spend/birthday milestone evaluation |

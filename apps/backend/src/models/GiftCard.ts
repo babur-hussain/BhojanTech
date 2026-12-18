@@ -92,7 +92,10 @@ const GiftCardSchema: Schema = new Schema(
   { timestamps: true }
 );
 
-GiftCardSchema.index({ restaurantId: 1, codeHash: 1 }, { unique: true, sparse: true });
+GiftCardSchema.index(
+  { restaurantId: 1, codeHash: 1 },
+  { unique: true, partialFilterExpression: { codeHash: { $type: 'string' } } }
+);
 GiftCardSchema.index({ restaurantId: 1, status: 1, expiresAt: 1 });
 GiftCardSchema.index({ restaurantId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 GiftCardSchema.index({ status: 1, expiresAt: 1 });

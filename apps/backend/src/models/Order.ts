@@ -39,6 +39,8 @@ export interface IOrder extends Document {
   requestedVoucherCode?: string;
   walletPaidINR?: number;
   walletHoldAmountINR?: number;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
 }
 
 const OrderSchema: Schema = new Schema(
@@ -83,6 +85,8 @@ const OrderSchema: Schema = new Schema(
     requestedVoucherCode: { type: String },
     walletPaidINR: { type: Number, default: 0 },
     walletHoldAmountINR: { type: Number, default: 0 },
+    razorpayOrderId: { type: String, index: true, sparse: true },
+    razorpayPaymentId: { type: String, index: true, sparse: true },
   },
   { timestamps: true }
 );

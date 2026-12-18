@@ -17,7 +17,12 @@ export interface ILoyaltyIncident extends Document {
       | 'WALLET_SPEND_REVERSAL'
       | 'MESSAGING_FAILURE_SPIKE'
       | 'MESSAGING_BUDGET_AUTO_PAUSE'
-      | 'GIFTCARD_REVEAL_FAILED';
+      | 'GIFTCARD_REVEAL_FAILED'
+      | 'WALLET_TOPUP_REFUND_DISPUTE'
+      | 'GIFTCARD_REFUND_DISPUTE'
+      | 'ORDER_REFUND_DISPUTE';
+    externalEventId?: string;
+    metadata?: Record<string, any>;
     journeyId?: mongoose.Types.ObjectId;
     couponId?: mongoose.Types.ObjectId;
     voucherId?: mongoose.Types.ObjectId;
@@ -58,9 +63,14 @@ const LoyaltyIncidentSchema: Schema = new Schema(
               'MESSAGING_FAILURE_SPIKE',
               'MESSAGING_BUDGET_AUTO_PAUSE',
               'GIFTCARD_REVEAL_FAILED',
+              'WALLET_TOPUP_REFUND_DISPUTE',
+              'GIFTCARD_REFUND_DISPUTE',
+              'ORDER_REFUND_DISPUTE',
             ],
             default: 'LOYALTY_SHORTFALL',
         },
+        externalEventId: { type: String },
+        metadata: { type: Schema.Types.Mixed },
         journeyId: { type: Schema.Types.ObjectId, ref: 'Journey' },
         couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
         voucherId: { type: Schema.Types.ObjectId, ref: 'RewardVoucher' },
@@ -81,6 +91,14 @@ const LoyaltyIncidentSchema: Schema = new Schema(
 );
 
 LoyaltyIncidentSchema.index({ restaurantId: 1, status: 1, createdAt: -1 });
+LoyaltyIncidentSchema.index(
+    { restaurantId: 1, externalEventId: 1 },
+    {
+        name: 'incident_external_event_unique',
+        unique: true,
+        partialFilterExpression: { externalEventId: { $type: 'string' } },
+    }
+);
 
 export const LoyaltyIncident = mongoose.model<ILoyaltyIncident>(
     'LoyaltyIncident',

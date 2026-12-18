@@ -18,5 +18,10 @@ router.post('/:id/items', validate(addItemsSchema), requirePermission(Permission
 router.post('/:id/kot', validate(generateKOTSchema), requirePermission(Permission.ORDER_MANAGE), orderCtrl.generateKOT);
 router.put('/:id/complete', requirePermission(Permission.ORDER_MANAGE), orderCtrl.completeOrder);
 router.put('/:id/cancel', requirePermission(Permission.ORDER_MANAGE), orderCtrl.cancelOrder);
+router.post(
+  '/:id/reverse-loyalty',
+  requirePermission([Permission.LOYALTY_MANAGE, Permission.INVOICE_EDIT]),
+  orderCtrl.reverseOrderLoyalty
+);
 
 export default router;

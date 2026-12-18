@@ -11,6 +11,11 @@ import { razorpay } from '../config/razorpay';
 import { sendOrderConfirmationWA } from '../services/whatsappService';
 import { emitToRoom } from '../utils/socket';
 import { verifyHmacSignature } from '../utils/security';
+import {
+    handleRazorpayRefundOrDisputeWebhook,
+    RAZORPAY_DISPUTE_EVENTS,
+    RAZORPAY_REFUND_EVENTS,
+} from '../services/razorpayDisputeService';
 import { clearAnalyticsCache } from './analytics.controller';
 import jwt from 'jsonwebtoken';
 import {
@@ -817,6 +822,15 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
         const event = req.body.event;
         const entityNotes = req.body.payload?.payment?.entity?.notes || {};
 
+        // Dispatch external refund and dispute webhooks (topups, giftcards, online orders)
+        if (RAZORPAY_REFUND_EVENTS.has(event) || RAZORPAY_DISPUTE_EVENTS.has(event)) {
+            const outcome = await handleRazorpayRefundOrDisputeWebhook({
+                event,
+                payload: req.body.payload,
+            });
+            return res.status(200).json(outcome);
+        }
+
         // ─── Dispatch Wallet Top-ups & Gift Card Purchases before Food Orders ────
         if (entityNotes.kind === 'WALLET_TOPUP' && entityNotes.topup_id) {
             if (event === 'payment.captured') {
@@ -866,6 +880,12 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             }
 
             order.paymentStatus = 'PAID';
+            if (paymentEntity.id && !order.razorpayPaymentId) {
+                order.razorpayPaymentId = String(paymentEntity.id);
+            }
+            if (paymentEntity.order_id && !order.razorpayOrderId) {
+                order.razorpayOrderId = String(paymentEntity.order_id);
+            }
 
             // Capture any active/expired loyalty hold, reserved coupon, reserved voucher, and wallet hold idempotently
             let holdDiscountINR = 0;
