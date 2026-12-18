@@ -72,6 +72,7 @@ RewardVoucherSchema.index({ status: 1, expiresAt: 1 });
 RewardVoucherSchema.index({ status: 1, reservedUntil: 1 });
 RewardVoucherSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 RewardVoucherSchema.index({ restaurantId: 1, issuedBy: 1, issuedAt: -1 });
+RewardVoucherSchema.index({ restaurantId: 1, status: 1, usedAt: -1 });
 RewardVoucherSchema.index({ restaurantId: 1, rewardId: 1, customerId: 1, issuedAt: -1 });
 
 export const RewardVoucher = mongoose.model<IRewardVoucher>('RewardVoucher', RewardVoucherSchema);

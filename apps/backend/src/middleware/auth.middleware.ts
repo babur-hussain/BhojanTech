@@ -123,7 +123,7 @@ export const requirePermission = (permission: string | string[]) => {
     const explicitPerms = req.user.permissions || [];
     const effectivePerms =
       req.user.role === 'ACCOUNTANT' && explicitPerms.length === 0
-        ? ['REPORTS_VIEW', 'INVOICE_VIEW']
+        ? ['REPORTS_VIEW', 'ANALYTICS_VIEW', 'INVOICE_VIEW']
         : explicitPerms;
 
     if (effectivePerms.length > 0) {

@@ -41,5 +41,6 @@ StampCardSchema.index(
 );
 StampCardSchema.index({ restaurantId: 1, customerId: 1, programId: 1, cardNumber: -1 });
 StampCardSchema.index({ restaurantId: 1, status: 1, expiresAt: 1 });
+StampCardSchema.index({ restaurantId: 1, completedAt: -1 });
 
 export const StampCard = mongoose.model<IStampCard>('StampCard', StampCardSchema);

@@ -127,6 +127,8 @@ CustomerSchema.index({ restaurantId: 1, phoneLast4: 1 });
 CustomerSchema.index({ restaurantId: 1, segment: 1 });
 CustomerSchema.index({ restaurantId: 1, tier: 1 });
 CustomerSchema.index({ restaurantId: 1, birthdayMonth: 1 });
+CustomerSchema.index({ restaurantId: 1, createdAt: -1 });
+CustomerSchema.index({ restaurantId: 1, lastVisitDate: -1 });
 
 // Maintain blind index before fieldEncryption encrypts `phone`
 CustomerSchema.pre('validate', function (next) {

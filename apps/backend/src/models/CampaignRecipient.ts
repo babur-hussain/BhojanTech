@@ -48,6 +48,7 @@ const CampaignRecipientSchema: Schema = new Schema(
 );
 
 CampaignRecipientSchema.index({ campaignId: 1, customerId: 1 }, { unique: true });
+CampaignRecipientSchema.index({ restaurantId: 1, respondedAt: -1 });
 
 export const CampaignRecipient = mongoose.model<ICampaignRecipient>(
     'CampaignRecipient',

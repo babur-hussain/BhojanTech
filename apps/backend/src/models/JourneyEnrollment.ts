@@ -90,6 +90,7 @@ JourneyEnrollmentSchema.index(
 );
 JourneyEnrollmentSchema.index({ restaurantId: 1, customerId: 1, status: 1, sentAt: -1 });
 JourneyEnrollmentSchema.index({ restaurantId: 1, journeyId: 1, status: 1, createdAt: -1 });
+JourneyEnrollmentSchema.index({ restaurantId: 1, 'converted.at': -1 });
 
 export const JourneyEnrollment = mongoose.model<IJourneyEnrollment>(
   'JourneyEnrollment',

@@ -70,6 +70,7 @@ export const Permission = {
   // Staff, Reports & Settings
   DASHBOARD_VIEW: 'DASHBOARD_VIEW',
   ANALYTICS_VIEW: 'ANALYTICS_VIEW',
+  ANALYTICS_EXPORT: 'ANALYTICS_EXPORT',
   STAFF_VIEW: 'STAFF_VIEW',
   STAFF_MANAGE: 'STAFF_MANAGE',
   PAYROLL_MANAGE: 'PAYROLL_MANAGE',
@@ -107,7 +108,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     Permission.POS_ACCESS, Permission.INVOICE_VIEW, Permission.INVOICE_CREATE, Permission.APPLY_DISCOUNT,
     Permission.WALLET_TOPUP,
     Permission.MENU_VIEW, Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.LIVE_ORDERS_VIEW, Permission.BOOKINGS_VIEW, Permission.TABLE_MANAGE,
-    Permission.CUSTOMER_VIEW, Permission.DASHBOARD_VIEW, Permission.REPORTS_VIEW,
+    Permission.CUSTOMER_VIEW, Permission.DASHBOARD_VIEW, Permission.ANALYTICS_VIEW, Permission.REPORTS_VIEW,
   ],
   WAITER: [
     Permission.POS_ACCESS, Permission.MENU_VIEW, Permission.ORDER_VIEW, Permission.ORDER_MANAGE, Permission.TABLE_MANAGE,
@@ -116,7 +117,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     Permission.KITCHEN_DISPLAY_ACCESS, Permission.ORDER_VIEW,
   ],
   ACCOUNTANT: [
-    Permission.REPORTS_VIEW, Permission.INVOICE_VIEW, Permission.EOD_REPORT_VIEW,
+    Permission.REPORTS_VIEW, Permission.ANALYTICS_VIEW, Permission.INVOICE_VIEW, Permission.EOD_REPORT_VIEW,
   ],
 };
 

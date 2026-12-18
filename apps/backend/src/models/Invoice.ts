@@ -184,7 +184,9 @@ const InvoiceSchema: Schema = new Schema(
 );
 
 InvoiceSchema.index({ restaurantId: 1, invoiceNumber: 1 }, { unique: true });
+InvoiceSchema.index({ restaurantId: 1, createdAt: -1 });
 InvoiceSchema.index({ restaurantId: 1, branchId: 1, createdAt: -1 });
+InvoiceSchema.index({ restaurantId: 1, customerPhone: 1, createdAt: -1 });
 InvoiceSchema.index({ orderId: 1 });
 InvoiceSchema.index({ razorpayOrderId: 1 });
 

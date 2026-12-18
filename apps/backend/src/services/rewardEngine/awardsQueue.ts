@@ -113,6 +113,19 @@ export async function runPostCommitAwards(payload: PostCommitAwardPayload): Prom
     }
   })();
 
+  await (async () => {
+    try {
+      const { updateCustomerMetricsIncremental } = await import('../insights/metrics');
+      await updateCustomerMetricsIncremental({
+        restaurantId: payload.restaurantId,
+        customerId: payload.customerId,
+        now: at,
+      });
+    } catch (err: any) {
+      console.error('[Insights] Incremental CustomerMetrics update error:', err?.message);
+    }
+  })();
+
   return { stamps, milestones };
 }
 

@@ -4,6 +4,8 @@ import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { LoyaltySpendEntry } from '../../models/LoyaltySpendEntry';
 import { getISTDateParts } from '../../utils/istDate';
 import { publishLoyaltyEvent } from './events';
+import { TierTransition } from '../../models/TierTransition';
+import { getISTDateISO } from '../../utils/istDate';
 import { resolveTierPure } from './rules';
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -213,6 +215,17 @@ export async function processRollingTierDowngrades(
                 customer.tierValidUntil = computeTierValidUntil(now, windowMonths, graceDays);
                 await customer.save();
                 downgraded += 1;
+
+                TierTransition.create({
+                    restaurantId: setting.restaurantId,
+                    branchId: null,
+                    customerId: customer._id,
+                    fromTier: prevTierName,
+                    toTier: nextTier.name,
+                    direction: 'DOWNGRADE',
+                    date: getISTDateISO(now),
+                    at: now,
+                }).catch(() => {});
 
                 publishLoyaltyEvent({
                     type: 'TIER_DOWNGRADED',

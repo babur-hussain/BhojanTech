@@ -95,3 +95,24 @@ export function isWithinISTTimeWindow(date: Date, timeFrom?: string, timeTo?: st
   if (from !== null) return cur >= from;
   return cur <= to!;
 }
+
+/** Shifts a YYYY-MM-DD IST date string by `deltaDays` calendar days and returns YYYY-MM-DD. */
+export function shiftISTDateISO(dateStr: string, deltaDays: number): string {
+  const { start } = getISTDayRange(dateStr);
+  return getISTDateISO(new Date(start.getTime() + deltaDays * 86_400_000));
+}
+
+/** Lists inclusive YYYY-MM-DD IST date strings between `fromStr` and `toStr`. */
+export function listISTDatesBetween(fromStr: string, toStr: string): string[] {
+  const startClean = fromStr.slice(0, 10);
+  const endClean = toStr.slice(0, 10);
+  const dates: string[] = [];
+  let cur = startClean;
+  let guard = 0;
+  while (cur <= endClean && guard < 450) {
+    dates.push(cur);
+    cur = shiftISTDateISO(cur, 1);
+    guard += 1;
+  }
+  return dates;
+}

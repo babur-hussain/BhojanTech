@@ -87,7 +87,10 @@ const OrderSchema: Schema = new Schema(
   { timestamps: true }
 );
 
+OrderSchema.index({ restaurantId: 1, createdAt: -1 });
+OrderSchema.index({ restaurantId: 1, status: 1, createdAt: -1 });
 OrderSchema.index({ restaurantId: 1, branchId: 1, status: 1, createdAt: -1 });
 OrderSchema.index({ restaurantId: 1, customerPhone: 1, status: 1 });
+OrderSchema.index({ restaurantId: 1, customerPhone: 1, createdAt: -1 });
 
 export const Order = mongoose.model<IOrder>('Order', OrderSchema);

@@ -47,6 +47,7 @@ const CouponRedemptionSchema: Schema = new Schema(
 );
 
 CouponRedemptionSchema.index({ restaurantId: 1, couponId: 1, createdAt: -1 });
+CouponRedemptionSchema.index({ restaurantId: 1, status: 1, createdAt: -1 });
 CouponRedemptionSchema.index({ status: 1, expiresAt: 1 });
 CouponRedemptionSchema.index({ orderId: 1 });
 

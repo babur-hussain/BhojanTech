@@ -334,6 +334,8 @@ import publicUnsubscribeRoutes from './routes/publicUnsubscribe.routes';
 app.use('/api/public', publicUnsubscribeRoutes);
 import customerPreferencesRoutes from './routes/customerPreferences.routes';
 app.use('/api/customer/preferences', customerPreferencesRoutes);
+import insightsRoutes from './routes/insights.routes';
+app.use('/api/insights', insightsRoutes);
 
 // Initialize scheduled tasks
 initCronJobs();

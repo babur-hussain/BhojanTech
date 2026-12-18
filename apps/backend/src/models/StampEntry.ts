@@ -30,6 +30,7 @@ const StampEntrySchema: Schema = new Schema(
 StampEntrySchema.index({ programId: 1, orderId: 1 }, { unique: true });
 StampEntrySchema.index({ cardId: 1, at: -1 });
 StampEntrySchema.index({ restaurantId: 1, customerId: 1, programId: 1, at: -1 });
+StampEntrySchema.index({ restaurantId: 1, at: -1 });
 StampEntrySchema.index({ restaurantId: 1, orderId: 1 });
 
 export const StampEntry = mongoose.model<IStampEntry>('StampEntry', StampEntrySchema);

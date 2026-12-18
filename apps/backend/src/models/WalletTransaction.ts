@@ -112,6 +112,7 @@ const WalletTransactionSchema: Schema = new Schema(
 
 WalletTransactionSchema.index({ restaurantId: 1, customerId: 1, at: -1 });
 WalletTransactionSchema.index({ restaurantId: 1, type: 1, at: -1 });
+WalletTransactionSchema.index({ restaurantId: 1, actorUserId: 1, at: -1 });
 WalletTransactionSchema.index({ restaurantId: 1, orderId: 1 });
 
 export const WalletTransaction = mongoose.model<IWalletTransaction>('WalletTransaction', WalletTransactionSchema);

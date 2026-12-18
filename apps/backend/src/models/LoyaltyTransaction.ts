@@ -51,6 +51,7 @@ const LoyaltyTransactionSchema: Schema = new Schema(
 LoyaltyTransactionSchema.index({ customerId: 1, createdAt: -1 });
 LoyaltyTransactionSchema.index({ restaurantId: 1, createdAt: -1 });
 LoyaltyTransactionSchema.index({ restaurantId: 1, type: 1, createdAt: -1 });
+LoyaltyTransactionSchema.index({ restaurantId: 1, actorUserId: 1, createdAt: -1 });
 LoyaltyTransactionSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export const LoyaltyTransaction = mongoose.model<ILoyaltyTransaction>(

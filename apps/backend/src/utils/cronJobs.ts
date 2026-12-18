@@ -22,6 +22,10 @@ import { withRedisLock } from './redisCluster';
 import { getISTDateISO } from './istDate';
 import { Integration } from '../models/Integration';
 import { runWinbackCron, syncTemplatesFromLoomiFlow } from '../services/messaging';
+import { computeSnapshotsForAllRestaurants } from '../services/insights/snapshots';
+import { recomputeAllCustomerMetrics } from '../services/insights/metrics';
+import { scanAnomaliesAllRestaurants } from '../services/insights/anomalies';
+import { runWeeklyAiSummariesCron } from '../services/insights/ai';
 
 export const initCronJobs = () => {
   // Run every minute to enforce per-restaurant Store Close / Midnight (>2h) & Final 3AM sweeps cleanly in IST
@@ -280,6 +284,80 @@ export const initCronJobs = () => {
           }
         } catch (err) {
           console.error('[Cron] Error in messaging win-back cron:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Nightly at 05:00 AM IST: compute previous IST day LoyaltyDailySnapshot per restaurant & branch
+  cron.schedule(
+    '0 5 * * *',
+    async () => {
+      await withRedisLock('insights_daily_snapshot', 3600, async () => {
+        try {
+          const res = await computeSnapshotsForAllRestaurants();
+          console.log(
+            `[Cron] Insights snapshots (${res.date}): ${res.restaurantsProcessed} restaurant(s), ${res.snapshotsWritten} snapshot(s)`
+          );
+        } catch (err) {
+          console.error('[Cron] Error in insights daily snapshot job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Nightly at 05:20 AM IST: recompute time-decayed CustomerMetrics (recency, churn, RFM) in cursor batches of 500
+  cron.schedule(
+    '20 5 * * *',
+    async () => {
+      await withRedisLock('insights_customer_metrics', 3600, async () => {
+        try {
+          const res = await recomputeAllCustomerMetrics();
+          console.log(
+            `[Cron] CustomerMetrics batch recompute: ${res.restaurantsProcessed} restaurant(s), ${res.metricsWritten} customer(s)`
+          );
+        } catch (err) {
+          console.error('[Cron] Error in insights CustomerMetrics recompute job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Nightly at 05:30 AM IST: robust anomaly scan across staff, branches, and customers
+  cron.schedule(
+    '30 5 * * *',
+    async () => {
+      await withRedisLock('insights_anomaly_scan', 3600, async () => {
+        try {
+          const res = await scanAnomaliesAllRestaurants();
+          if (res.alertsCreated > 0) {
+            console.log(
+              `[Cron] Anomaly scan: ${res.restaurantsScanned} restaurant(s), ${res.alertsCreated} new alert(s)`
+            );
+          }
+        } catch (err) {
+          console.error('[Cron] Error in insights anomaly scan job:', err);
+        }
+      });
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
+
+  // Weekly on Mondays at 07:00 AM IST: optional AI summary (only for restaurants that enabled + consented)
+  cron.schedule(
+    '0 7 * * 1',
+    async () => {
+      await withRedisLock('insights_weekly_ai', 3600, async () => {
+        try {
+          const res = await runWeeklyAiSummariesCron();
+          if (res.generated > 0) {
+            console.log(`[Cron] Weekly AI summaries generated: ${res.generated}`);
+          }
+        } catch (err) {
+          console.error('[Cron] Error in weekly AI insights cron:', err);
         }
       });
     },
