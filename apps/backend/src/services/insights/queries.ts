@@ -201,7 +201,7 @@ async function computeLivePeriodSummary(
       {
         $project: {
           grandTotalINR: 1,
-          isMember: { $and: [{ $ne: ['$customerPhone', null] }, { $ne: ['$customerPhone', ''] }] },
+          isMember: { $gt: [{ $strLenCP: { $ifNull: ['$customerPhone', ''] } }, 0] },
           couponDiscountINR: { $ifNull: ['$couponSnapshot.discountINR', 0] },
           voucherDiscountINR: { $ifNull: ['$voucherSnapshot.discountINR', 0] },
           pointsEarned: { $ifNull: ['$loyaltySnapshot.pointsEarned', 0] },
@@ -731,7 +731,7 @@ export async function getInsightsCohorts(
         restaurantId: scope.rid,
         $or: [{ loyaltyPoints: { $gt: 0 } }, { tier: { $ne: 'BRONZE' } }, { totalVisits: { $gte: 1 } }],
       })
-        .select('phone loyaltyPoints')
+        .select('phone __enc_phone loyaltyPoints')
         .limit(50000);
       // Note: customers with LoyaltyTransaction are considered loyalty-joined
       const loyCustIds = await LoyaltyTransaction.distinct('customerId', { restaurantId: scope.rid });
@@ -802,7 +802,7 @@ async function getBranchCustomerIdFilter(scope: InsightsScope): Promise<mongoose
     customerPhone: { $nin: [null, ''] },
   }).maxTimeMS(10000);
   if (phones.length === 0) return [];
-  const custs = await Customer.find({ restaurantId: scope.rid }).select('_id phone').limit(50000);
+  const custs = await Customer.find({ restaurantId: scope.rid }).select('_id phone __enc_phone').limit(50000);
   const phoneSet = new Set(phones as string[]);
   return custs.filter((c) => c.phone && phoneSet.has(c.phone)).map((c) => c._id);
 }
@@ -874,10 +874,9 @@ export async function getInsightsCustomers(
 
   const custIds = page.map((d: any) => d.customerId);
   const customers = await Customer.find({ _id: { $in: custIds }, restaurantId: scope.rid })
-    .select('name phone tier loyaltyPoints')
+    .select('name phone __enc_phone tier loyaltyPoints')
     .maxTimeMS(10000);
   const custMap = new Map<string, any>(customers.map((c) => [c._id.toString(), c]));
-
   const items = page.map((m: any) => {
     const c = custMap.get(m.customerId.toString());
     const rawPhone = c?.phone || '';
@@ -924,7 +923,7 @@ export async function exportInsightsCustomersCsv(
 
   const custIds = docs.map((d: any) => d.customerId);
   const customers = await Customer.find({ _id: { $in: custIds }, restaurantId: scope.rid })
-    .select('name phone tier loyaltyPoints')
+    .select('name phone __enc_phone tier loyaltyPoints')
     .maxTimeMS(10000);
   const custMap = new Map<string, any>(customers.map((c) => [c._id.toString(), c]));
 
@@ -1049,7 +1048,7 @@ export async function getInsightsBranches(
         $project: {
           branchId: 1,
           grandTotalINR: 1,
-          isMember: { $and: [{ $ne: ['$customerPhone', null] }, { $ne: ['$customerPhone', ''] }] },
+          isMember: { $gt: [{ $strLenCP: { $ifNull: ['$customerPhone', ''] } }, 0] },
           couponDiscountINR: { $ifNull: ['$couponSnapshot.discountINR', 0] },
           voucherDiscountINR: { $ifNull: ['$voucherSnapshot.discountINR', 0] },
           pointsEarned: { $ifNull: ['$loyaltySnapshot.pointsEarned', 0] },

@@ -114,7 +114,12 @@ const InvoiceSchema: Schema = new Schema(
     subtotalINR: { type: Number, required: true },
     gstBreakup: [{ slab: Number, taxableAmount: Number, cgst: Number, sgst: Number, total: Number }],
     totalGSTINR: { type: Number, required: true },
-    discount: { type: { type: String, value: Number, flatAmount: Number, approvedBy: String } },
+    discount: {
+      type: new Schema(
+        { type: { type: String }, value: Number, flatAmount: Number, approvedBy: String },
+        { _id: false }
+      ),
+    },
     roundOff: { type: Number, default: 0 },
     grandTotalINR: { type: Number, required: true },
     payments: [{ mode: String, amountINR: Number, transactionRef: String }],

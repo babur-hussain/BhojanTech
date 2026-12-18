@@ -66,10 +66,7 @@ export async function computeDailySnapshotForRestaurant(params: {
         $project: {
           grandTotalINR: 1,
           isMember: {
-            $and: [
-              { $ne: ['$customerPhone', null] },
-              { $ne: ['$customerPhone', ''] },
-            ],
+            $gt: [{ $strLenCP: { $ifNull: ['$customerPhone', ''] } }, 0],
           },
           couponDiscountINR: { $ifNull: ['$couponSnapshot.discountINR', 0] },
           hasCoupon: { $cond: [{ $ifNull: ['$couponSnapshot.code', false] }, 1, 0] },
