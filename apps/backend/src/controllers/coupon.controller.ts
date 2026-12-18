@@ -6,7 +6,7 @@ import { Coupon } from '../models/Coupon';
 import { CouponCode } from '../models/CouponCode';
 import { CouponCustomerUsage } from '../models/CouponCustomerUsage';
 import { CouponRedemption } from '../models/CouponRedemption';
-import { Customer } from '../models/Customer';
+import { Customer, decryptPopulatedCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { Invoice } from '../models/Invoice';
 import { MenuItem } from '../models/MenuItem';
 import { Order } from '../models/Order';
@@ -243,11 +243,13 @@ export const listCouponRedemptionsHandler = async (req: AuthRequest, res: Respon
       filter._id = { $lt: new mongoose.Types.ObjectId(cursor) };
     }
     const limit = 50;
-    const docs = await CouponRedemption.find(filter)
-      .sort({ _id: -1 })
-      .limit(limit + 1)
-      .populate('customerId', 'name phone')
-      .lean();
+    const docs = decryptPopulatedCustomerList(
+      await CouponRedemption.find(filter)
+        .sort({ _id: -1 })
+        .limit(limit + 1)
+        .populate('customerId', withEncryptedPhoneSelect('name phone'))
+        .lean()
+    );
     const hasMore = docs.length > limit;
     const items = hasMore ? docs.slice(0, limit) : docs;
     const nextCursor = hasMore ? items[items.length - 1]._id.toString() : null;

@@ -2,6 +2,21 @@ import mongoose, { Schema, Document } from 'mongoose';
 import crypto from 'crypto';
 import { fieldEncryption } from 'mongoose-field-encryption';
 import { getFieldEncryptionSecret } from '../utils/security';
+import {
+    decryptCustomerRecord,
+    decryptCustomerList,
+    decryptPopulatedCustomerList,
+    withEncryptedPhoneSelect,
+} from '../utils/customerEncryption';
+
+export {
+    decryptCustomerPhone,
+    decryptCustomerRecord,
+    decryptCustomerList,
+    decryptPopulatedCustomer,
+    decryptPopulatedCustomerList,
+    withEncryptedPhoneSelect,
+} from '../utils/customerEncryption';
 
 export function computePhoneHash(phone: string): string {
     const normalized = String(phone || '').trim();
@@ -153,12 +168,13 @@ export interface ICustomerModel extends mongoose.Model<ICustomer> {
 CustomerSchema.statics.findByPhone = async function(restaurantId: any, phone: string) {
     const hash = computePhoneHash(phone);
     const byHash = await this.findOne({ restaurantId, phoneHash: hash });
-    if (byHash) return byHash;
+    if (byHash) return decryptCustomerRecord(byHash);
 
     // Legacy fallback for rows written before phoneHash existed
     const dummy = new this({ phone });
     if (dummy.encryptFieldsSync) dummy.encryptFieldsSync();
-    return this.findOne({ restaurantId, phone: dummy.phone });
+    const legacy = await this.findOne({ restaurantId, phone: dummy.phone });
+    return legacy ? decryptCustomerRecord(legacy) : null;
 };
 
 export const Customer = mongoose.model<ICustomer, ICustomerModel>('Customer', CustomerSchema);

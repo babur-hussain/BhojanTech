@@ -1,5 +1,5 @@
 import mongoose, { ClientSession } from 'mongoose';
-import { Customer, CustomerTier, ICustomer } from '../../models/Customer';
+import { Customer, CustomerTier, decryptCustomerList, ICustomer, withEncryptedPhoneSelect } from '../../models/Customer';
 import { Invoice } from '../../models/Invoice';
 import { LoyaltyLot } from '../../models/LoyaltyLot';
 import { ILoyaltyRule, LoyaltyRule } from '../../models/LoyaltyRule';
@@ -1232,10 +1232,12 @@ export async function getExpiringPointsReport(
         }
     }
 
-    const custDocs = await Customer.find({
-        _id: { $in: Array.from(byCustomer.keys()) },
-        restaurantId,
-    }).select('name phone');
+    const custDocs = decryptCustomerList(
+        await Customer.find({
+            _id: { $in: Array.from(byCustomer.keys()) },
+            restaurantId,
+        }).select(withEncryptedPhoneSelect('name phone'))
+    );
     const custMap = new Map(custDocs.map((c) => [c._id.toString(), c]));
 
     const rows = Array.from(byCustomer.entries()).map(([cid, info]) => {

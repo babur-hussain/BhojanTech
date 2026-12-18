@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
-import { Customer } from '../models/Customer';
+import { Customer, decryptPopulatedCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { LoyaltyMilestone } from '../models/LoyaltyMilestone';
 import { LoyaltyReward } from '../models/LoyaltyReward';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
@@ -401,11 +401,13 @@ export const listAdminVouchers = async (req: AuthRequest, res: Response) => {
       filter.$or = [{ code: rx }, ...(custIds.length > 0 ? [{ customerId: { $in: custIds } }] : [])];
     }
 
-    const docs = await RewardVoucher.find(filter)
-      .sort({ _id: -1 })
-      .limit(limit + 1)
-      .populate('customerId', 'name phone')
-      .lean();
+    const docs = decryptPopulatedCustomerList(
+      await RewardVoucher.find(filter)
+        .sort({ _id: -1 })
+        .limit(limit + 1)
+        .populate('customerId', withEncryptedPhoneSelect('name phone'))
+        .lean()
+    );
     const hasMore = docs.length > limit;
     const items = hasMore ? docs.slice(0, limit) : docs;
     return res.json({

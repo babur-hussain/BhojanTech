@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { Request } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Feedback } from '../models/Feedback';
-import { Customer } from '../models/Customer';
+import { Customer, decryptPopulatedCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { creditLoyaltyPoints } from '../services/loyaltyService';
 import mongoose from 'mongoose';
 
@@ -42,15 +42,17 @@ export const submitFeedback = async (req: Request, res: Response) => {
 export const getFeedbackAlerts = async (req: AuthRequest, res: Response) => {
     try {
         const restaurantId = req.user!.restaurantId;
-        const alerts = await Feedback.find({
-            restaurantId,
-            isLowRating: true,
-            status: { $in: ['SUBMITTED'] },
-        })
-            .sort({ submittedAt: -1 })
-            .limit(50)
-            .populate('customerId', 'name phone tier loyaltyPoints')
-            .populate('orderId', 'tableNumber createdAt');
+        const alerts = decryptPopulatedCustomerList(
+            await Feedback.find({
+                restaurantId,
+                isLowRating: true,
+                status: { $in: ['SUBMITTED'] },
+            })
+                .sort({ submittedAt: -1 })
+                .limit(50)
+                .populate('customerId', withEncryptedPhoneSelect('name phone tier loyaltyPoints'))
+                .populate('orderId', 'tableNumber createdAt')
+        );
 
         return res.json({ alerts });
     } catch (err) {

@@ -5,7 +5,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { LoyaltySettings } from '../models/LoyaltySettings';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
-import { Customer } from '../models/Customer';
+import { Customer, decryptPopulatedCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { Order } from '../models/Order';
 import {
     redeemPoints,
@@ -705,11 +705,13 @@ export const listLoyaltyIncidents = async (req: AuthRequest, res: Response) => {
         if (statusParam === 'OPEN' || statusParam === 'RESOLVED') {
             filter.status = statusParam;
         }
-        const incidents = await LoyaltyIncident.find(filter)
-            .sort({ createdAt: -1 })
-            .limit(100)
-            .populate('customerId', 'name phone')
-            .lean();
+        const incidents = decryptPopulatedCustomerList(
+            await LoyaltyIncident.find(filter)
+                .sort({ createdAt: -1 })
+                .limit(100)
+                .populate('customerId', withEncryptedPhoneSelect('name phone'))
+                .lean()
+        );
         return res.json({ incidents });
     } catch {
         return res.status(500).json({ error: 'Server error' });

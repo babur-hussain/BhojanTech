@@ -2,7 +2,7 @@ import { Response } from 'express';
 import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { CustomerLedger, LedgerDirection, LedgerEntryType } from '../models/CustomerLedger';
-import { Customer } from '../models/Customer';
+import { Customer, decryptCustomerList, decryptCustomerRecord, withEncryptedPhoneSelect } from '../models/Customer';
 import { Invoice } from '../models/Invoice';
 
 // ─── Helper: Get current balance for a customer ──────────────────────────────
@@ -116,7 +116,10 @@ export const getCustomerAccountSummary = async (req: AuthRequest, res: Response)
     const { customerId } = req.params;
     const restaurantId = req.user!.restaurantId;
 
-    const customer = await Customer.findOne({ _id: customerId, restaurantId }).select('name phone tier segment totalSpend totalVisits loyaltyPoints');
+    const customer = decryptCustomerRecord(
+      await Customer.findOne({ _id: customerId, restaurantId })
+        .select(withEncryptedPhoneSelect('name phone tier segment totalSpend totalVisits loyaltyPoints'))
+    );
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
     const currentBalance = await getCurrentBalance(customerId, restaurantId as string);
@@ -434,8 +437,9 @@ export const getOutstandingReport = async (req: AuthRequest, res: Response) => {
 
     // Enrich with customer details
     const customerIds = balances.map(b => b._id);
-    const customers = await Customer.find({ _id: { $in: customerIds } }).select('name phone tier segment');
-    customers.forEach((c: any) => { if (c.decryptFieldsSync) c.decryptFieldsSync(); });
+    const customers = decryptCustomerList(
+      await Customer.find({ _id: { $in: customerIds } }).select(withEncryptedPhoneSelect('name phone tier segment'))
+    );
     const customerMap = new Map(customers.map(c => [c._id.toString(), c]));
 
     const report = balances.map(b => {
@@ -506,8 +510,9 @@ export const getCollectionReport = async (req: AuthRequest, res: Response) => {
     ]);
 
     const customerIds = collections.map(c => c._id);
-    const customers = await Customer.find({ _id: { $in: customerIds } }).select('name phone');
-    customers.forEach((c: any) => { if (c.decryptFieldsSync) c.decryptFieldsSync(); });
+    const customers = decryptCustomerList(
+      await Customer.find({ _id: { $in: customerIds } }).select(withEncryptedPhoneSelect('name phone'))
+    );
     const customerMap = new Map(customers.map(c => [c._id.toString(), c]));
 
     const report = collections.map(c => {

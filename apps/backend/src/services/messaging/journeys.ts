@@ -6,7 +6,10 @@ import { MessageLog } from '../../models/MessageLog';
 import {
   computePhoneHash,
   Customer,
+  decryptCustomerList,
+  decryptCustomerRecord,
   ICustomer,
+  withEncryptedPhoneSelect,
 } from '../../models/Customer';
 import { Restaurant } from '../../models/Restaurant';
 import { Coupon } from '../../models/Coupon';
@@ -559,10 +562,12 @@ export async function previewJourney(restaurantId: string, key: string) {
     query.lastVisitDate = { $lte: startCutoff, $gte: endCutoff };
   }
 
-  const candidates = await Customer.find(query)
-    .select('_id phone phoneHash smsOptIn whatsappOptIn consentState tier segment')
-    .limit(500)
-    .lean<ICustomer[]>();
+  const candidates = decryptCustomerList(
+    await Customer.find(query)
+      .select(withEncryptedPhoneSelect('_id phone phoneHash smsOptIn whatsappOptIn consentState tier segment'))
+      .limit(500)
+      .lean<ICustomer[]>()
+  );
 
   let eligibleCount = 0;
   for (const c of candidates) {
@@ -1095,10 +1100,12 @@ export async function processJourneySend(
   }
 
   // 4. Customer + Conditions
-  const customer = await Customer.findOne({
-    _id: enrollment.customerId,
-    restaurantId,
-  });
+  const customer = decryptCustomerRecord(
+    await Customer.findOne({
+      _id: enrollment.customerId,
+      restaurantId,
+    })
+  );
   if (!customer || !customer.phone) {
     await JourneyEnrollment.updateOne(
       { _id: enrollment._id },
@@ -1662,7 +1669,9 @@ export async function processCampaignSendJob(
     return { status: 'SKIPPED', reasonCode: code };
   }
 
-  const customer = await Customer.findOne({ _id: recipient.customerId, restaurantId });
+  const customer = decryptCustomerRecord(
+    await Customer.findOne({ _id: recipient.customerId, restaurantId })
+  );
   if (!customer || !customer.phone) {
     await CampaignRecipient.updateOne(
       { _id: recipient._id },

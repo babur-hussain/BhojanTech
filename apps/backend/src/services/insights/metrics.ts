@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Customer } from '../../models/Customer';
+import { Customer, decryptCustomerList, decryptCustomerRecord } from '../../models/Customer';
 import { CustomerMetrics, Daypart, ICustomerMetrics } from '../../models/CustomerMetrics';
 import { Invoice } from '../../models/Invoice';
 import { LoyaltyReward } from '../../models/LoyaltyReward';
@@ -265,7 +265,7 @@ export async function updateCustomerMetricsIncremental(params: {
   const rid = new mongoose.Types.ObjectId(params.restaurantId.toString());
   const cid = new mongoose.Types.ObjectId(params.customerId.toString());
 
-  const customer = await Customer.findOne({ _id: cid, restaurantId: rid });
+  const customer = decryptCustomerRecord(await Customer.findOne({ _id: cid, restaurantId: rid }));
   if (!customer || !customer.phone) return null;
 
   const [orders, menuMap, activeRewards, restMedian] = await Promise.all([
@@ -350,6 +350,7 @@ export async function recomputeCustomerMetricsBatch(params: {
   let metricsWritten = 0;
 
   const processCustomerBatch = async (batch: any[]) => {
+    decryptCustomerList(batch);
     const phones = batch.map((c) => c.phone).filter(Boolean);
     if (phones.length === 0) return;
 

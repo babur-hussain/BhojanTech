@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { redis } from '../../config/redis';
-import { Customer } from '../../models/Customer';
+import { Customer, decryptCustomerRecord } from '../../models/Customer';
 import { getOrInitSettings } from '../loyaltyEngine';
 import { sendOTP } from '../smsService';
 import { AppError } from '../../utils/AppError';
@@ -44,12 +44,14 @@ async function resolveCustomerForOtp(params: {
   customerId?: string;
 }) {
   if (params.customerId) {
-    const c = await Customer.findOne({ _id: params.customerId, restaurantId: params.restaurantId });
+    const c = decryptCustomerRecord(
+      await Customer.findOne({ _id: params.customerId, restaurantId: params.restaurantId })
+    );
     if (c) return c;
   }
   if (params.customerPhone) {
     const c = await Customer.findByPhone(params.restaurantId, params.customerPhone);
-    if (c) return c;
+    if (c) return decryptCustomerRecord(c);
   }
   return null;
 }

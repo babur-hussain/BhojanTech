@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
-import { Customer } from '../models/Customer';
+import { Customer, decryptCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { Invoice } from '../models/Invoice';
 import { Order } from '../models/Order';
 
@@ -25,10 +25,12 @@ export const getCustomerAnalytics = async (req: AuthRequest, res: Response) => {
         ]);
 
         // --- Retention: first-time visitors in 30-60 days ago window who returned within 30 days ---
-        const cohortCustomers = await Customer.find({
-            restaurantId,
-            firstVisitDate: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo },
-        }).select('_id phone firstVisitDate lastVisitDate');
+        const cohortCustomers = decryptCustomerList(
+            await Customer.find({
+                restaurantId,
+                firstVisitDate: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo },
+            }).select(withEncryptedPhoneSelect('_id phone firstVisitDate lastVisitDate'))
+        );
 
         const cohortSize = cohortCustomers.length;
         const retained = cohortCustomers.filter(
@@ -51,10 +53,12 @@ export const getCustomerAnalytics = async (req: AuthRequest, res: Response) => {
         const avgCLV = clvAgg[0]?.avgSpend || 0;
 
         // --- Top 10 customers by lifetime spend ---
-        const topCustomers = await Customer.find({ restaurantId })
-            .sort({ totalSpend: -1 })
-            .limit(10)
-            .select('name phone tier totalSpend totalVisits loyaltyPoints lastVisitDate');
+        const topCustomers = decryptCustomerList(
+            await Customer.find({ restaurantId })
+                .sort({ totalSpend: -1 })
+                .limit(10)
+                .select(withEncryptedPhoneSelect('name phone tier totalSpend totalVisits loyaltyPoints lastVisitDate'))
+        );
 
         // --- Points liability ---
         const pointsAgg = await Customer.aggregate([

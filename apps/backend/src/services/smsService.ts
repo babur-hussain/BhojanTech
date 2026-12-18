@@ -6,6 +6,15 @@ interface SMSOptions {
     language?: 'EN' | 'HI';
 }
 
+type SmsTestEvent = { kind: 'OTP' | 'BULK'; phones: string[]; message: string; otp?: string };
+let smsTestHook: ((ev: SmsTestEvent) => void) | null = null;
+
+/** Test-only hook to observe outbound SMS recipients without hitting MSG91. */
+export function setSmsTestHookForTesting(fn: ((ev: SmsTestEvent) => void) | null): void {
+    if (process.env.NODE_ENV !== 'test') return;
+    smsTestHook = fn;
+}
+
 // MSG91 API base
 const MSG91_BASE = 'https://api.msg91.com/api/v5';
 
@@ -19,6 +28,11 @@ export async function sendOTP(phone: string, otp: string, opts: SMSOptions): Pro
             language === 'HI'
                 ? `आपका OTP है: ${otp}. यह 10 मिनट में एक्सपायर हो जाएगा। किसी से साझा न करें।`
                 : `Your OTP is ${otp}. Valid for 10 minutes. Do not share.`;
+
+        if (process.env.NODE_ENV === 'test' && smsTestHook) {
+            smsTestHook({ kind: 'OTP', phones: [phone], message, otp });
+            return true;
+        }
 
         await axios.get(`${MSG91_BASE}/sendotp.php`, {
             params: {
@@ -49,6 +63,11 @@ export async function sendBulkSMS(
     const { authKey, senderId = 'RSTRNT', language = 'EN' } = opts;
     let sent = 0;
     let failed = 0;
+
+    if (process.env.NODE_ENV === 'test' && smsTestHook) {
+        smsTestHook({ kind: 'BULK', phones: [...phones], message });
+        return { sent: phones.length, failed: 0 };
+    }
 
     // MSG91 supports up to 1000 numbers per batch
     const batches: string[][] = [];

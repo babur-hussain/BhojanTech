@@ -5,7 +5,7 @@ import { Campaign } from '../../models/Campaign';
 import { CampaignRecipient } from '../../models/CampaignRecipient';
 import { Coupon } from '../../models/Coupon';
 import { CouponRedemption } from '../../models/CouponRedemption';
-import { Customer } from '../../models/Customer';
+import { Customer, decryptCustomerList, withEncryptedPhoneSelect } from '../../models/Customer';
 import { CustomerMetrics } from '../../models/CustomerMetrics';
 import { Invoice } from '../../models/Invoice';
 import { Journey } from '../../models/Journey';
@@ -727,12 +727,14 @@ export async function getInsightsCohorts(
 
     let loyaltyPhones: Set<string> | null = null;
     if (splitByLoyalty) {
-      const custs = await Customer.find({
-        restaurantId: scope.rid,
-        $or: [{ loyaltyPoints: { $gt: 0 } }, { tier: { $ne: 'BRONZE' } }, { totalVisits: { $gte: 1 } }],
-      })
-        .select('phone __enc_phone loyaltyPoints')
-        .limit(50000);
+      const custs = decryptCustomerList(
+        await Customer.find({
+          restaurantId: scope.rid,
+          $or: [{ loyaltyPoints: { $gt: 0 } }, { tier: { $ne: 'BRONZE' } }, { totalVisits: { $gte: 1 } }],
+        })
+          .select(withEncryptedPhoneSelect('phone loyaltyPoints'))
+          .limit(50000)
+      );
       // Note: customers with LoyaltyTransaction are considered loyalty-joined
       const loyCustIds = await LoyaltyTransaction.distinct('customerId', { restaurantId: scope.rid });
       const loyIdSet = new Set(loyCustIds.map((id: any) => id.toString()));
@@ -802,7 +804,9 @@ async function getBranchCustomerIdFilter(scope: InsightsScope): Promise<mongoose
     customerPhone: { $nin: [null, ''] },
   }).maxTimeMS(10000);
   if (phones.length === 0) return [];
-  const custs = await Customer.find({ restaurantId: scope.rid }).select('_id phone __enc_phone').limit(50000);
+  const custs = decryptCustomerList(
+    await Customer.find({ restaurantId: scope.rid }).select(withEncryptedPhoneSelect('_id phone')).limit(50000)
+  );
   const phoneSet = new Set(phones as string[]);
   return custs.filter((c) => c.phone && phoneSet.has(c.phone)).map((c) => c._id);
 }
@@ -873,9 +877,11 @@ export async function getInsightsCustomers(
   const nextCursor = hasMore ? page[page.length - 1]._id.toString() : null;
 
   const custIds = page.map((d: any) => d.customerId);
-  const customers = await Customer.find({ _id: { $in: custIds }, restaurantId: scope.rid })
-    .select('name phone __enc_phone tier loyaltyPoints')
-    .maxTimeMS(10000);
+  const customers = decryptCustomerList(
+    await Customer.find({ _id: { $in: custIds }, restaurantId: scope.rid })
+      .select(withEncryptedPhoneSelect('name phone tier loyaltyPoints'))
+      .maxTimeMS(10000)
+  );
   const custMap = new Map<string, any>(customers.map((c) => [c._id.toString(), c]));
   const items = page.map((m: any) => {
     const c = custMap.get(m.customerId.toString());
@@ -922,9 +928,11 @@ export async function exportInsightsCustomersCsv(
     .lean();
 
   const custIds = docs.map((d: any) => d.customerId);
-  const customers = await Customer.find({ _id: { $in: custIds }, restaurantId: scope.rid })
-    .select('name phone __enc_phone tier loyaltyPoints')
-    .maxTimeMS(10000);
+  const customers = decryptCustomerList(
+    await Customer.find({ _id: { $in: custIds }, restaurantId: scope.rid })
+      .select(withEncryptedPhoneSelect('name phone tier loyaltyPoints'))
+      .maxTimeMS(10000)
+  );
   const custMap = new Map<string, any>(customers.map((c) => [c._id.toString(), c]));
 
   const csvCell = (val: unknown) => {

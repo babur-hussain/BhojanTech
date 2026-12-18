@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Campaign } from '../models/Campaign';
 import { CampaignRecipient } from '../models/CampaignRecipient';
-import { Customer, CustomerSegment, CustomerTier } from '../models/Customer';
+import { Customer, CustomerSegment, CustomerTier, decryptCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { MessageLog } from '../models/MessageLog';
 import {
   checkCustomerCanSend,
@@ -109,9 +109,11 @@ export const previewCampaignAudience = async (req: AuthRequest, res: Response) =
       tag: tag ? String(tag) : undefined,
     });
 
-    const customers = await Customer.find(query)
-      .select('_id phone phoneHash smsOptIn whatsappOptIn consentState preferredLanguage')
-      .lean();
+    const customers = decryptCustomerList(
+      await Customer.find(query)
+        .select(withEncryptedPhoneSelect('_id phone phoneHash smsOptIn whatsappOptIn consentState preferredLanguage'))
+        .lean()
+    );
 
     const settings = await getOrInitMessagingSettings(restaurantId);
     const ch = channel === 'SMS' ? 'SMS' : 'WHATSAPP';
@@ -210,9 +212,11 @@ export const sendCampaign = async (req: AuthRequest, res: Response) => {
       segment: campaign.targetSegment,
     });
 
-    const customers = await Customer.find(query)
-      .select('_id phone phoneHash smsOptIn whatsappOptIn consentState preferredLanguage')
-      .lean();
+    const customers = decryptCustomerList(
+      await Customer.find(query)
+        .select(withEncryptedPhoneSelect('_id phone phoneHash smsOptIn whatsappOptIn consentState preferredLanguage'))
+        .lean()
+    );
 
     let eligibleCount = 0;
     const ineligibleReasons: Record<string, number> = {};

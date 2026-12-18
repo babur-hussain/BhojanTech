@@ -3,7 +3,7 @@ import { Alert, AlertStatus, IAlert } from '../../models/Alert';
 import { AuditLog } from '../../models/AuditLog';
 import { Branch } from '../../models/Branch';
 import { CouponRedemption } from '../../models/CouponRedemption';
-import { Customer } from '../../models/Customer';
+import { Customer, decryptCustomerList } from '../../models/Customer';
 import { Invoice } from '../../models/Invoice';
 import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { LoyaltyTransaction } from '../../models/LoyaltyTransaction';
@@ -622,11 +622,13 @@ export async function scanAnomaliesForRestaurant(params: {
     }
 
     // 4. Referral bursts (many referees within 24h OR sequential referee phones)
-    const recentReferees = await Customer.find({
-      restaurantId: rid,
-      referredBy: { $nin: [null, ''] },
-      createdAt: { $gte: windowStart, $lte: windowEnd },
-    }).maxTimeMS(10000);
+    const recentReferees = decryptCustomerList(
+      await Customer.find({
+        restaurantId: rid,
+        referredBy: { $nin: [null, ''] },
+        createdAt: { $gte: windowStart, $lte: windowEnd },
+      }).maxTimeMS(10000)
+    );
 
     if (recentReferees.length >= 3) {
       const byRefCode = new Map<string, { createdAt: Date; phone: string }[]>();

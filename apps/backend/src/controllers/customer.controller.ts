@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
-import { Customer, computePhoneHash } from '../models/Customer';
+import { Customer, computePhoneHash, decryptCustomerList, decryptCustomerRecord, withEncryptedPhoneSelect } from '../models/Customer';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Order } from '../models/Order';
 import { Wallet } from '../models/Wallet';
@@ -368,13 +368,11 @@ export const getBirthdayList = async (req: AuthRequest, res: Response) => {
         const restaurantId = req.user!.restaurantId;
         const currentMonth = new Date().getMonth() + 1;
 
-        const customers = await Customer.find({ restaurantId, birthdayMonth: currentMonth })
-            .select('name phone tier loyaltyPoints whatsappOptIn smsOptIn')
-            .limit(100);
-
-        customers.forEach((c: any) => {
-            if (c.decryptFieldsSync) c.decryptFieldsSync();
-        });
+        const customers = decryptCustomerList(
+            await Customer.find({ restaurantId, birthdayMonth: currentMonth })
+                .select(withEncryptedPhoneSelect('name phone tier loyaltyPoints whatsappOptIn smsOptIn'))
+                .limit(100)
+        );
 
         return res.json({ customers, month: currentMonth });
     } catch (err) {
@@ -516,18 +514,21 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
 export const getCustomerConsentLedger = async (req: AuthRequest, res: Response) => {
     try {
         const restaurantId = req.user!.restaurantId!;
-        const customer = await Customer.findOne({ _id: req.params.id, restaurantId })
-            .select('_id name consentState smsOptIn whatsappOptIn preferredLanguage phoneHash')
-            .lean();
+        const customer = decryptCustomerRecord(
+            await Customer.findOne({ _id: req.params.id, restaurantId })
+                .select(withEncryptedPhoneSelect('_id name phone consentState smsOptIn whatsappOptIn preferredLanguage phoneHash'))
+                .lean()
+        );
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
+        const resolvedPhoneHash = customer.phoneHash || (customer.phone ? computePhoneHash(customer.phone) : '');
         const [entries, suppressions] = await Promise.all([
             CustomerConsent.find({ restaurantId, customerId: customer._id })
                 .sort({ at: -1 })
                 .limit(50)
                 .lean(),
-            customer.phoneHash
-                ? MessageSuppression.find({ restaurantId, phoneHash: customer.phoneHash }).lean()
+            resolvedPhoneHash
+                ? MessageSuppression.find({ restaurantId, phoneHash: resolvedPhoneHash }).lean()
                 : [],
         ]);
 
