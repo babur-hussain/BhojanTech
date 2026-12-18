@@ -589,7 +589,7 @@ export const updateCustomerConsent = async (req: AuthRequest, res: Response) => 
 
         const hash = customer.phoneHash || computePhoneHash(customer.phone || '');
         if (hash) {
-            const refreshed = await Customer.findById(customer._id).select('consentState').lean();
+            const refreshed = await Customer.findOne({ _id: customer._id, restaurantId }).select('consentState').lean();
             const wa = (refreshed as any)?.consentState?.WHATSAPP || {};
             if (wa.MARKETING === 'GRANTED' || wa.LOYALTY_UPDATES === 'GRANTED') {
                 await MessageSuppression.deleteOne({
@@ -609,7 +609,7 @@ export const updateCustomerConsent = async (req: AuthRequest, res: Response) => 
             }
         }
 
-        const updated = await Customer.findById(customer._id)
+        const updated = await Customer.findOne({ _id: customer._id, restaurantId })
             .select('consentState smsOptIn whatsappOptIn preferredLanguage')
             .lean();
         return res.json({ customer: updated });

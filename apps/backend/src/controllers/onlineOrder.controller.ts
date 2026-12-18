@@ -1202,6 +1202,9 @@ export const payOnlineOrder = async (req: Request, res: Response) => {
 export const getOrderStatus = async (req: Request, res: Response) => {
     try {
         const { orderId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(orderId)) {
+            return res.status(400).json({ error: 'Invalid orderId' });
+        }
         const order = await Order.findById(orderId).select('status paymentStatus restaurantId');
         
         if (!order) {

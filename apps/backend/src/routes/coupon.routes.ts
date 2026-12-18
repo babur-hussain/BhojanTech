@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Permission } from '@restaurant/types';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { auditAdminMutation } from '../utils/audit';
 import {
   createCoupon,
   deleteCoupon,
@@ -17,6 +18,7 @@ import {
 const router: Router = Router();
 router.use(requireAuth);
 router.use(requirePermission([Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE]));
+router.use(auditAdminMutation({ targetType: 'COUPON', skipPaths: /^\/simulate/ }));
 
 router.get('/', listCoupons);
 router.get('/overview', getCouponOverview);

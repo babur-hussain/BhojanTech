@@ -1,6 +1,7 @@
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Readable } from 'stream';
+import { escapeRegex } from './security';
 
 const s3Region = process.env.S3_REGION || process.env.AWS_REGION || 'ap-south-1';
 
@@ -24,14 +25,14 @@ export const extractS3Key = (url: string): string | null => {
   if (proxyMatch) return decodeURIComponent(proxyMatch[1]);
 
   // Handle direct S3 URLs
-  const bucketName = getBucketName();
+  const bucketName = escapeRegex(getBucketName());
   const s3Pattern = new RegExp(`${bucketName}\\.s3[^/]*\\.amazonaws\\.com/(.+)$`);
   const s3Match = url.match(s3Pattern);
   if (s3Match) return decodeURIComponent(s3Match[1]);
 
   // Handle CloudFront URLs
   if (process.env.CLOUDFRONT_DOMAIN) {
-    const cfPattern = new RegExp(`${process.env.CLOUDFRONT_DOMAIN}/(.+)$`);
+    const cfPattern = new RegExp(`${escapeRegex(process.env.CLOUDFRONT_DOMAIN)}/(.+)$`);
     const cfMatch = url.match(cfPattern);
     if (cfMatch) return decodeURIComponent(cfMatch[1]);
   }

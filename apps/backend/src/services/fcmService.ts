@@ -73,9 +73,9 @@ interface KOTReadyPayload {
 export async function sendToToken(token: string, message: Omit<Message, 'token'>): Promise<void> {
   try {
     const messageId = await firebaseMessaging.send({ ...message, token });
-    console.log(`[FCM] ✅ Sent to token ...${token.slice(-6)}: ${messageId}`);
+    console.log(`[FCM] ✅ Sent message: ${messageId}`);
   } catch (err: any) {
-    console.error(`[FCM] ❌ Failed to send to token ...${token.slice(-6)}:`, err.message);
+    console.error('[FCM] ❌ Failed to send message:', err.message);
     if (err.code === 'messaging/invalid-registration-token' || err.code === 'messaging/registration-token-not-registered') {
       await cleanupStaleToken(token);
     }

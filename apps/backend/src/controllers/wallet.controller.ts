@@ -619,12 +619,32 @@ export const approveWalletPendingRequest = async (req: AuthRequest, res: Respons
     const { kind, id } = req.params;
     const restaurantId = req.user!.restaurantId as string;
     const approverUserId = req.user!.userId as string;
+    const rawExpectedPaise =
+      req.body?.expectedAmountPaise !== undefined
+        ? Number(req.body.expectedAmountPaise)
+        : req.body?.amountPaise !== undefined
+          ? Number(req.body.amountPaise)
+          : req.body?.amountINR !== undefined
+            ? Math.round(Number(req.body.amountINR) * 100)
+            : undefined;
+    const expectedBucket = req.body?.bucket !== undefined ? String(req.body.bucket) : undefined;
     if (kind === 'REFUND') {
-      const updated = await approveRefundRequest({ restaurantId, requestId: id, approverUserId });
+      const updated = await approveRefundRequest({
+        restaurantId,
+        requestId: id,
+        approverUserId,
+        expectedAmountPaise: rawExpectedPaise,
+      });
       return res.json({ request: updated });
     }
     if (kind === 'ADJUSTMENT') {
-      const updated = await approveAdjustmentRequest({ restaurantId, requestId: id, approverUserId });
+      const updated = await approveAdjustmentRequest({
+        restaurantId,
+        requestId: id,
+        approverUserId,
+        expectedAmountPaise: rawExpectedPaise,
+        expectedBucket,
+      });
       return res.json({ request: updated });
     }
     return res.status(400).json({ error: 'Invalid approval kind; expected REFUND or ADJUSTMENT' });

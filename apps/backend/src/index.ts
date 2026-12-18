@@ -82,11 +82,25 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
+const captureRawBody = (req: any, _res: any, buf: Buffer) => {
+  req.rawBody = buf;
+};
+const moneyJsonParser = express.json({ limit: '64kb', verify: captureRawBody });
+const webhookJsonParser = express.json({ limit: '128kb', verify: captureRawBody });
+
+app.use('/api/billing', moneyJsonParser);
+app.use('/api/wallet', moneyJsonParser);
+app.use('/api/giftcards', moneyJsonParser);
+app.use('/api/loyalty', moneyJsonParser);
+app.use('/api/coupons', moneyJsonParser);
+app.use('/api/rewards', moneyJsonParser);
+app.use('/api/vouchers', moneyJsonParser);
+app.use('/api/online-orders/webhook', webhookJsonParser);
+app.use('/api/whatsapp/status-webhook', webhookJsonParser);
+
 app.use(express.json({
   limit: '2mb', // Support base64 images in menu items
-  verify: (req: any, _res, buf) => {
-    req.rawBody = buf;
-  },
+  verify: captureRawBody,
 }));
 app.use(cookieParser());
 app.use(mongoSanitize());

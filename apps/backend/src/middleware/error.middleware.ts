@@ -36,6 +36,11 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
         statusCode = 400;
         message = 'Invalid request data';
         code = 'DATABASE_VALIDATION_ERROR';
+    } else if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413 || err.name === 'PayloadTooLargeError') {
+        // Express body-parser limit exceeded — never report to Sentry
+        statusCode = 413;
+        message = 'Request payload too large';
+        code = 'PAYLOAD_TOO_LARGE';
     } else {
         // Unknown / programmer error — always report, grouped by module + error code without PII
         captureMoneyError(err, { module: mod, restaurantId, errorCode: code });

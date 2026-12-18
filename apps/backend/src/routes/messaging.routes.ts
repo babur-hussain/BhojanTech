@@ -23,9 +23,11 @@ import {
   putSettings,
   putTemplate,
 } from '../controllers/messaging.controller';
+import { auditAdminMutation } from '../utils/audit';
 
 const router: Router = Router();
 router.use(requireAuth);
+router.use(auditAdminMutation({ targetType: 'MESSAGING' }));
 
 const requireMessagingPerm = requirePermission([
   Permission.MARKETING_MANAGE,

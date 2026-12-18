@@ -201,20 +201,20 @@ export async function evaluateRestaurantReadiness(
 
   // 7. Webhook secrets present
   const hasRzpSec = Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
-  const hasWaSec = Boolean(process.env.WHATSAPP_WEBHOOK_SECRET);
+  const hasWaSec = Boolean(process.env.LOOMIFLOW_WEBHOOK_SECRET || process.env.WHATSAPP_WEBHOOK_SECRET);
   checks.push({
     key: 'webhook_secrets',
     label: 'Webhook Verification Secrets',
     status: hasRzpSec && hasWaSec ? 'pass' : hasRzpSec || hasWaSec ? 'warn' : 'fail',
-    detail: `RAZORPAY_WEBHOOK_SECRET=${hasRzpSec}, WHATSAPP_WEBHOOK_SECRET=${hasWaSec}`,
+    detail: `RAZORPAY_WEBHOOK_SECRET=${hasRzpSec}, LOOMIFLOW_WEBHOOK_SECRET=${hasWaSec}`,
     fixHint:
       hasRzpSec && hasWaSec
         ? undefined
-        : 'Configure both RAZORPAY_WEBHOOK_SECRET and WHATSAPP_WEBHOOK_SECRET in the environment.',
+        : 'Configure both RAZORPAY_WEBHOOK_SECRET and LOOMIFLOW_WEBHOOK_SECRET in the environment.',
   });
 
   // 8. Wallet & gift card secrets present and distinct
-  const hasEnc = Boolean(process.env.ENCRYPTION_KEY);
+  const hasEnc = Boolean(process.env.FIELD_ENCRYPTION_SECRET || process.env.ENCRYPTION_KEY);
   const hasGcHmac = Boolean(process.env.GIFTCARD_HMAC_SECRET);
   const hasGcReveal = Boolean(process.env.GIFTCARD_REVEAL_KEY);
   const distinctReveal =
@@ -225,11 +225,11 @@ export async function evaluateRestaurantReadiness(
     key: 'wallet_giftcard_secrets',
     label: 'Wallet & Gift Card Cryptographic Secrets',
     status: hasEnc && hasGcHmac && distinctReveal ? 'pass' : 'fail',
-    detail: `ENCRYPTION_KEY=${hasEnc}, GIFTCARD_HMAC_SECRET=${hasGcHmac}, GIFTCARD_REVEAL_KEY=${hasGcReveal} (isolated=${distinctReveal})`,
+    detail: `FIELD_ENCRYPTION_SECRET=${hasEnc}, GIFTCARD_HMAC_SECRET=${hasGcHmac}, GIFTCARD_REVEAL_KEY=${hasGcReveal} (isolated=${distinctReveal})`,
     fixHint:
       hasEnc && hasGcHmac && distinctReveal
         ? undefined
-        : 'Set unique secrets for ENCRYPTION_KEY, GIFTCARD_HMAC_SECRET, and GIFTCARD_REVEAL_KEY (must not reuse JWT_SECRET).',
+        : 'Set unique secrets for FIELD_ENCRYPTION_SECRET, GIFTCARD_HMAC_SECRET, and GIFTCARD_REVEAL_KEY (must not reuse JWT_SECRET).',
   });
 
   // 9. JOURNEYS_ENABLED state

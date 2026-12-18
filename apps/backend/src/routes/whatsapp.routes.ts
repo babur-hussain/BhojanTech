@@ -8,9 +8,10 @@
  */
 import { Router, Request, Response } from 'express';
 import type { Router as RouterType } from 'express';
-import crypto from 'crypto';
+import rateLimit from 'express-rate-limit';
 import logger from '../utils/logger';
 import { verifyHmacSignature, maskPhoneNumber } from '../utils/security';
+import { RedisRateLimitStore } from '../utils/redisCluster';
 import {
     handleInboundWhatsAppMessage,
     updateMessageLogFromWebhook,
@@ -18,7 +19,16 @@ import {
 
 const router: RouterType = Router();
 
-const WEBHOOK_SECRET = process.env.LOOMIFLOW_WEBHOOK_SECRET;
+const REPLAY_WINDOW_MS = 5 * 60 * 1000;
+
+const whatsappWebhookLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 300,
+    store: new RedisRateLimitStore('rl:wa_webhook'),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many webhook requests' },
+});
 
 /**
  * POST /whatsapp/status-webhook
@@ -27,19 +37,31 @@ const WEBHOOK_SECRET = process.env.LOOMIFLOW_WEBHOOK_SECRET;
  * Headers: x-webhook-signature (HMAC-SHA256 of the body)
  * Body: { event, messageId, metaMessageId, to, status, correlationId, timestamp }
  */
-router.post('/status-webhook', async (req: Request, res: Response) => {
+router.post('/status-webhook', whatsappWebhookLimiter, async (req: Request, res: Response) => {
     try {
-        // 1. Always enforce HMAC signature verification
-        if (!WEBHOOK_SECRET) {
+        // 1. Always read secret dynamically and enforce HMAC signature verification
+        const webhookSecret = process.env.LOOMIFLOW_WEBHOOK_SECRET;
+        if (!webhookSecret) {
             logger.error('[WhatsApp Webhook] LOOMIFLOW_WEBHOOK_SECRET is not configured');
             return res.status(500).json({ error: 'Webhook secret not configured' });
         }
 
         const signature = req.headers['x-webhook-signature'] as string | undefined;
         const rawPayload = (req as any).rawBody || JSON.stringify(req.body);
-        if (!verifyHmacSignature(rawPayload, signature, WEBHOOK_SECRET, 'hex')) {
+        if (!verifyHmacSignature(rawPayload, signature, webhookSecret, 'hex')) {
             logger.warn('[WhatsApp Webhook] Missing or invalid signature — rejecting');
             return res.status(401).json({ error: 'Invalid webhook signature' });
+        }
+
+        const headerTs = req.headers['x-webhook-timestamp'] as string | undefined;
+        if (headerTs) {
+            const parsedNum = Number(headerTs);
+            const tsMs = Number.isFinite(parsedNum)
+                ? parsedNum < 1e12 ? parsedNum * 1000 : parsedNum
+                : Date.parse(headerTs);
+            if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > REPLAY_WINDOW_MS) {
+                return res.status(401).json({ error: 'Webhook timestamp outside allowed replay window' });
+            }
         }
 
         // 2. Process inbound replies or delivery status updates

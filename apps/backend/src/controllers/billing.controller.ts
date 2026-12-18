@@ -1837,7 +1837,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
         snap.pointsRedeemed = pointsToRedeem ? Number(pointsToRedeem) : 0;
         snap.redemptionDiscountINR = loyaltyRedemptionDiscount;
         snap.tierDiscountINR = tierDiscountINR;
-        await Invoice.updateOne({ _id: invoice._id }, { $set: { loyaltySnapshot: snap } });
+        await Invoice.updateOne({ _id: invoice._id, restaurantId }, { $set: { loyaltySnapshot: snap } });
 
         loyaltyInfo = {
           customerId: snap.customerId,
@@ -1852,7 +1852,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
 
         // Schedule feedback SMS (30-min delay via async setTimeout — in production use Bull queue)
         if (snap.customerId && loyaltySettings.msg91AuthKey) {
-          const custDoc = await Customer.findById(snap.customerId).select('smsOptIn').lean();
+          const custDoc = await Customer.findOne({ _id: snap.customerId, restaurantId }).select('smsOptIn').lean();
           if (custDoc?.smsOptIn) {
             await Feedback.create({
               customerId: snap.customerId,
@@ -2596,7 +2596,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
           snap.pointsRedeemed = pointsToRedeem ? Number(pointsToRedeem) : 0;
           snap.redemptionDiscountINR = loyaltyRedemptionDiscount;
           snap.tierDiscountINR = tierDiscountINR;
-          await Invoice.updateOne({ _id: invoice._id }, { $set: { loyaltySnapshot: snap } });
+          await Invoice.updateOne({ _id: invoice._id, restaurantId }, { $set: { loyaltySnapshot: snap } });
 
           loyaltyInfo = {
             customerId: snap.customerId,

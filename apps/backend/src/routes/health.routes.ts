@@ -81,16 +81,22 @@ const REQUIRED_ENV_FLAGS = [
     'MONGO_URI',
     'REDIS_URL',
     'JWT_SECRET',
-    'ENCRYPTION_KEY',
+    'FIELD_ENCRYPTION_SECRET',
     'GIFTCARD_HMAC_SECRET',
     'GIFTCARD_REVEAL_KEY',
     'RAZORPAY_WEBHOOK_SECRET',
-    'WHATSAPP_WEBHOOK_SECRET',
+    'LOOMIFLOW_WEBHOOK_SECRET',
     'METRICS_TOKEN',
     'JOURNEYS_ENABLED',
     'IDEMPOTENCY_FAIL_OPEN',
     'SENTRY_DSN',
 ] as const;
+
+const ENV_VAR_ALIASES: Partial<Record<(typeof REQUIRED_ENV_FLAGS)[number], string[]>> = {
+    MONGO_URI: ['MONGO_URI', 'MONGODB_URI'],
+    FIELD_ENCRYPTION_SECRET: ['FIELD_ENCRYPTION_SECRET', 'ENCRYPTION_KEY'],
+    LOOMIFLOW_WEBHOOK_SECRET: ['LOOMIFLOW_WEBHOOK_SECRET', 'WHATSAPP_WEBHOOK_SECRET'],
+};
 
 router.get('/deep', requireMetricsToken, async (_req, res) => {
     let mongoOk = false;
@@ -124,7 +130,8 @@ router.get('/deep', requireMetricsToken, async (_req, res) => {
     const loomiflowCircuit = getLoomiFlowCircuitState();
     const envPresence: Record<string, boolean> = {};
     for (const k of REQUIRED_ENV_FLAGS) {
-        envPresence[k] = Boolean(process.env[k] && String(process.env[k]).trim().length > 0);
+        const aliases = ENV_VAR_ALIASES[k] || [k];
+        envPresence[k] = aliases.some((name) => Boolean(process.env[name] && String(process.env[name]).trim().length > 0));
     }
 
     const healthy = mongoOk && redisOk;

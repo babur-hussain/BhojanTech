@@ -48,13 +48,24 @@ const giftCardRedeemLimiter = rateLimit({
   message: { error: 'Too many gift card redemption attempts. Please wait before retrying.' },
 });
 
+const giftCardRevealLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 15,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  store: new RedisRateLimitStore('rl:cust:gc-reveal'),
+  keyGenerator: (req) =>
+    `${(req as CustomerAuthRequest).customerAuth?.customerId || 'anon'}:${req.ip || ''}`,
+  message: { error: 'Too many gift card reveal attempts. Please wait a minute.' },
+});
+
 router.get('/wallet', customerReadLimiter, getCustomerWalletSummary);
 router.get('/wallet/history', customerReadLimiter, getCustomerWalletHistory);
 router.get('/wallet/plans', customerReadLimiter, getCustomerWalletPlans);
 router.post('/wallet/topup', topupCreateLimiter, customerStartWalletTopup);
 
 router.post('/giftcards/purchase', topupCreateLimiter, customerPurchaseGiftCard);
-router.get('/giftcards/:id/reveal', customerReadLimiter, customerRevealGiftCard);
+router.get('/giftcards/:id/reveal', giftCardRevealLimiter, customerRevealGiftCard);
 router.post('/giftcards/redeem', giftCardRedeemLimiter, customerRedeemGiftCard);
 
 export default router;

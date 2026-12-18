@@ -264,7 +264,7 @@ export const postTestSend = async (req: AuthRequest, res: Response) => {
     const templateKey = String(req.body?.templateKey || 'WELCOME').trim();
     const lang = req.body?.lang === 'hi' ? 'hi' : 'en';
 
-    const user = await User.findById(req.user!.userId).select('phoneNumber name').lean();
+    const user = await User.findOne({ _id: req.user!.userId, restaurantId }).select('phoneNumber name').lean();
     if (!user?.phoneNumber) {
       return res.status(400).json({
         error: 'Your user profile must have a verified phoneNumber configured to receive test sends',

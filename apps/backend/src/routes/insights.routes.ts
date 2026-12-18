@@ -3,10 +3,12 @@ import rateLimit from 'express-rate-limit';
 import { Permission } from '@restaurant/types';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
 import { RedisRateLimitStore } from '../utils/redisCluster';
+import { auditAdminMutation } from '../utils/audit';
 import * as insights from '../controllers/insights.controller';
 
 const router: Router = Router();
 router.use(requireAuth);
+router.use(auditAdminMutation({ targetType: 'INSIGHTS', onlyPaths: /^\/(snapshots\/rebuild|alerts|ai\/acknowledge)/ }));
 
 const exportLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

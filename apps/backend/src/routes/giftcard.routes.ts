@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Permission } from '@restaurant/types';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { auditAdminMutation } from '../utils/audit';
 import {
   adminExtendGiftCardHandler,
   adminReissueGiftCardHandler,
@@ -11,6 +12,7 @@ import {
 
 const router: Router = Router();
 router.use(requireAuth);
+router.use(auditAdminMutation({ targetType: 'GIFTCARD', skipPaths: /\/reissue$/ }));
 
 const manage = requirePermission([Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE]);
 const issuePerm = requirePermission([

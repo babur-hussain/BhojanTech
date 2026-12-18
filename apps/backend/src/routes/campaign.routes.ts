@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
 import { Permission } from '@restaurant/types';
+import { auditAdminMutation } from '../utils/audit';
 import {
   listCampaigns,
   createCampaign,
@@ -11,6 +12,7 @@ import {
 
 const router: Router = Router();
 router.use(requireAuth);
+router.use(auditAdminMutation({ targetType: 'CAMPAIGN' }));
 
 router.get(
   '/',

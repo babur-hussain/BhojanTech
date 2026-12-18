@@ -9,7 +9,7 @@ import jwt from 'jsonwebtoken';
 import { sendStaffInviteWA } from '../services/whatsappService';
 import { Customer } from '../models/Customer';
 import { applyReferralBonuses } from '../services/loyaltyService';
-import { hashToken } from '../utils/security';
+import { hashToken, maskPhoneNumber } from '../utils/security';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 export const login = async (req: Request, res: Response) => {
@@ -242,7 +242,7 @@ export const inviteStaff = async (req: Request, res: Response) => {
     const restaurant = await require('mongoose').model('Restaurant').findById(inviter.restaurantId).select('name').lean();
     const restaurantName = (restaurant as any)?.name || 'your restaurant';
     sendStaffInviteWA(phoneNumber, restaurantName, dynamicLink)
-      .catch(err => console.error(`[Staff Invite WA] Failed for ${phoneNumber}: ${err.message}`));
+      .catch(err => console.error(`[Staff Invite WA] Failed for ${maskPhoneNumber(phoneNumber)}: ${err.message}`));
 
     return res.status(201).json({ message: 'Staff invited successfully', dynamicLink });
   } catch (error) {

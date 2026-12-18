@@ -242,11 +242,16 @@ export async function approveRefundRequest(params: {
   restaurantId: string;
   requestId: string;
   approverUserId: string;
+  expectedAmountPaise?: number;
   now?: Date;
 }): Promise<IWalletRefundRequest> {
-  const { restaurantId, requestId, approverUserId, now = new Date() } = params;
+  const { restaurantId, requestId, approverUserId, expectedAmountPaise, now = new Date() } = params;
   const reqDoc = await WalletRefundRequest.findOne({ _id: requestId, restaurantId });
   if (!reqDoc) throw new AppError('Refund request not found', 404, 'REFUND_REQUEST_NOT_FOUND');
+
+  if (expectedAmountPaise !== undefined && Number(expectedAmountPaise) !== reqDoc.amountPaise) {
+    throw new AppError('Refund request amount does not match stored request', 409, 'APPROVAL_REQUEST_MISMATCH');
+  }
 
   if (reqDoc.requestedBy.toString() === approverUserId.toString()) {
     throw new AppError('You cannot approve your own refund request', 403, 'SELF_APPROVAL_FORBIDDEN');
@@ -564,11 +569,20 @@ export async function approveAdjustmentRequest(params: {
   restaurantId: string;
   requestId: string;
   approverUserId: string;
+  expectedAmountPaise?: number;
+  expectedBucket?: string;
   now?: Date;
 }): Promise<IWalletAdjustmentRequest> {
-  const { restaurantId, requestId, approverUserId, now = new Date() } = params;
+  const { restaurantId, requestId, approverUserId, expectedAmountPaise, expectedBucket, now = new Date() } = params;
   const reqDoc = await WalletAdjustmentRequest.findOne({ _id: requestId, restaurantId });
   if (!reqDoc) throw new AppError('Adjustment request not found', 404, 'ADJUSTMENT_REQUEST_NOT_FOUND');
+
+  if (
+    (expectedAmountPaise !== undefined && Number(expectedAmountPaise) !== reqDoc.amountPaise) ||
+    (expectedBucket !== undefined && String(expectedBucket) !== String(reqDoc.bucket))
+  ) {
+    throw new AppError('Adjustment request parameters do not match stored request', 409, 'APPROVAL_REQUEST_MISMATCH');
+  }
 
   if (reqDoc.requestedBy.toString() === approverUserId.toString()) {
     throw new AppError('You cannot approve your own adjustment request', 403, 'SELF_APPROVAL_FORBIDDEN');

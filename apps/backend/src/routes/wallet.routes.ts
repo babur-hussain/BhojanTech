@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Permission } from '@restaurant/types';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { auditAdminMutation } from '../utils/audit';
 import {
   adminAdjustWallet,
   adminFreezeWallet,
@@ -27,6 +28,7 @@ import {
 
 const router: Router = Router();
 router.use(requireAuth);
+router.use(auditAdminMutation({ targetType: 'WALLET' }));
 
 const manage = requirePermission([Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE]);
 const topupOrManage = requirePermission([Permission.WALLET_TOPUP, Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE]);

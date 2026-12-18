@@ -16,6 +16,7 @@ import {
     anonymizeCustomerHandler,
 } from '../controllers/customer.controller';
 import { adminIssueManualVoucher } from '../controllers/reward.controller';
+import { auditAdminMutation } from '../utils/audit';
 
 const router: Router = Router();
 router.use(requireAuth);
@@ -39,6 +40,6 @@ router.get('/:id/consent', requirePermission([Permission.CUSTOMER_VIEW, Permissi
 router.post('/:id/consent', requirePermission([Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE, Permission.INVOICE_CREATE, Permission.POS_ACCESS]), updateCustomerConsent);
 router.get('/:id/data-export', requirePermission([Permission.LOYALTY_MANAGE]), dsrRateLimiter, exportCustomerDataHandler);
 router.post('/:id/anonymize', requirePermission([Permission.LOYALTY_MANAGE]), dsrRateLimiter, anonymizeCustomerHandler);
-router.post('/:customerId/vouchers/issue', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), adminIssueManualVoucher);
+router.post('/:customerId/vouchers/issue', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), auditAdminMutation({ targetType: 'VOUCHER_ISSUE' }), adminIssueManualVoucher);
 
 export default router;

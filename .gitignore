@@ -35,6 +35,7 @@ pnpm-debug.log*
 *.p8
 *.p12
 *.key
+*.keystore
 *.mobileprovision
 *.orig.*
 expo-debug.log

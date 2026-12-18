@@ -8,6 +8,7 @@ import {
   listCustomerCoupons,
   validateCustomerCoupon,
 } from '../controllers/coupon.controller';
+import { RedisRateLimitStore } from '../utils/redisCluster';
 
 const router: Router = Router();
 router.use(requireCustomerAuth);
@@ -15,6 +16,7 @@ router.use(requireCustomerAuth);
 const validateLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
+  store: new RedisRateLimitStore('rl:cust:coupon-validate'),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) =>

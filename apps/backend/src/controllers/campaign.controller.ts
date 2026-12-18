@@ -301,7 +301,7 @@ export const sendCampaign = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const updated = await Campaign.findById(campaign._id);
+    const updated = await Campaign.findOne({ _id: campaign._id, restaurantId });
 
     res.json({
       campaign: updated || campaign,

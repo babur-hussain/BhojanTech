@@ -1,10 +1,9 @@
 import * as Sentry from '@sentry/node';
-import { nodeProfilingIntegration } from '@sentry/profiling-node';
 
 /**
  * Initialize Sentry Error Monitoring.
  * Set SENTRY_DSN environment variable to enable in production.
- * When SENTRY_DSN is absent (local dev), Sentry runs in no-op mode.
+ * When SENTRY_DSN is absent (local dev/tests), Sentry runs in no-op mode.
  */
 export function initSentry() {
     if (!process.env.SENTRY_DSN) {
@@ -12,12 +11,22 @@ export function initSentry() {
         return;
     }
 
+    const integrations: any[] = [];
+    try {
+        // Load native CPU profiler lazily only when Sentry DSN is active
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const { nodeProfilingIntegration } = require('@sentry/profiling-node');
+        if (typeof nodeProfilingIntegration === 'function') {
+            integrations.push(nodeProfilingIntegration());
+        }
+    } catch (err: any) {
+        console.warn('[Sentry] Profiling integration unavailable for this Node ABI; continuing without CPU profiling:', err?.message);
+    }
+
     Sentry.init({
         dsn: process.env.SENTRY_DSN,
         environment: process.env.NODE_ENV || 'development',
-        integrations: [
-            nodeProfilingIntegration(),
-        ],
+        integrations,
         // Capture 100% of transactions in dev, 10% in prod
         tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,
         profilesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,

@@ -43,7 +43,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 export async function getFCMToken(): Promise<string | null> {
     try {
         const token = await getToken(getMessaging());
-        console.log('[Notifications] FCM token:', token?.slice(0, 20) + '...');
+        console.log('[Notifications] FCM token initialized');
         return token;
     } catch (err) {
         console.warn('[Notifications] Token error:', err);
