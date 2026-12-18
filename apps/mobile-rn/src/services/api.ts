@@ -41,10 +41,32 @@ export function registerAuthHandlers(handlers: {
 
 export class ApiError extends Error {
     status: number;
-    constructor(message: string, status: number) {
+    code?: string;
+    reasonCode?: string;
+    maxAllowedPoints?: number;
+    isTimeout?: boolean;
+    data?: any;
+    constructor(
+        message: string,
+        status: number,
+        meta?: {
+            code?: string;
+            reasonCode?: string;
+            maxAllowedPoints?: number;
+            isTimeout?: boolean;
+            data?: any;
+        },
+    ) {
         super(message);
         this.name = 'ApiError';
         this.status = status;
+        if (meta) {
+            this.code = meta.code;
+            this.reasonCode = meta.reasonCode;
+            this.maxAllowedPoints = meta.maxAllowedPoints;
+            this.isTimeout = meta.isTimeout;
+            this.data = meta.data;
+        }
     }
 }
 
@@ -119,16 +141,29 @@ interface RequestOptions {
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: any;
     headers?: Record<string, string>;
+    signal?: AbortSignal;
+    idempotencyKey?: string;
+    timeoutMs?: number;
 }
 
 export async function api<T = any>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-    const { method = 'GET', body, headers = {} } = options;
+    const {
+        method = 'GET',
+        body,
+        headers = {},
+        signal,
+        idempotencyKey,
+        timeoutMs,
+    } = options;
 
     const buildHeaders = (tokenOverride?: string | null) => {
         const reqHeaders: Record<string, string> = {
             'Content-Type': 'application/json',
             ...headers,
         };
+        if (idempotencyKey && !reqHeaders['Idempotency-Key']) {
+            reqHeaders['Idempotency-Key'] = idempotencyKey;
+        }
         const activeToken = tokenOverride ?? _token;
         if (activeToken) {
             reqHeaders['Authorization'] = `Bearer ${activeToken}`;
@@ -142,12 +177,43 @@ export async function api<T = any>(endpoint: string, options: RequestOptions = {
 
     const url = buildUrl(endpoint, method);
 
-    const doFetch = (tokenOverride?: string | null) =>
-        fetch(url, {
-            method,
-            headers: buildHeaders(tokenOverride),
-            body: body ? JSON.stringify(body) : undefined,
-        });
+    const doFetch = async (tokenOverride?: string | null) => {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let controller: AbortController | null = null;
+        let activeSignal = signal;
+
+        if (timeoutMs && timeoutMs > 0) {
+            controller = new AbortController();
+            if (signal) {
+                if (signal.aborted) {
+                    controller.abort();
+                } else {
+                    signal.addEventListener('abort', () => controller?.abort(), { once: true });
+                }
+            }
+            activeSignal = controller.signal;
+            timer = setTimeout(() => controller?.abort(), timeoutMs);
+        }
+
+        try {
+            return await fetch(url, {
+                method,
+                headers: buildHeaders(tokenOverride),
+                body: body ? JSON.stringify(body) : undefined,
+                signal: activeSignal,
+            });
+        } catch (err: any) {
+            if (timer && controller?.signal.aborted && !signal?.aborted) {
+                throw new ApiError('Request timed out', 408, {
+                    code: 'REQUEST_TIMEOUT',
+                    isTimeout: true,
+                });
+            }
+            throw err;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    };
 
     let res = await doFetch();
 
@@ -165,7 +231,15 @@ export async function api<T = any>(endpoint: string, options: RequestOptions = {
 
     if (!res.ok) {
         const errorBody = await res.json().catch(() => ({}));
-        throw new ApiError(errorBody.error || `API Error ${res.status}`, res.status);
+        throw new ApiError(errorBody.error || `API Error ${res.status}`, res.status, {
+            code: errorBody.code || errorBody.errorCode,
+            reasonCode: errorBody.reasonCode,
+            maxAllowedPoints:
+                typeof errorBody.maxAllowedPoints === 'number'
+                    ? errorBody.maxAllowedPoints
+                    : undefined,
+            data: errorBody,
+        });
     }
 
     const json = await res.json();

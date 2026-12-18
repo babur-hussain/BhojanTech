@@ -2,6 +2,10 @@ import { create } from 'zustand';
 import { api, setBranchIdGetter } from '../services/api';
 import { Endpoints } from '../constants/api';
 import { updateSocketBranch } from '../services/socket';
+import {
+    clearAllLoyaltySessionState,
+    useCapabilitiesStore,
+} from '../loyalty/capabilitiesStore';
 
 export interface Branch {
     id: string;
@@ -58,6 +62,7 @@ export const useBranchStore = create<BranchState>((set, get) => {
         },
 
         selectBranch: async (branchId) => {
+            clearAllLoyaltySessionState();
             set({ selectedBranchId: branchId });
             updateSocketBranch(branchId);
             try {
@@ -68,6 +73,7 @@ export const useBranchStore = create<BranchState>((set, get) => {
             } catch {
                 // Non-fatal if persistence call fails
             }
+            useCapabilitiesStore.getState().loadCapabilities(branchId);
         },
 
         initFromServer: (branchId) => {

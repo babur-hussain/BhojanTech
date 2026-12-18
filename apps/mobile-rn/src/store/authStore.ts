@@ -4,6 +4,10 @@ import { UserRole } from '../types';
 import { registerAuthHandlers, setAuthToken, setRefreshToken } from '../services/api';
 import { connectSocket, disconnectSocket } from '../services/socket';
 import { useBranchStore } from './branchStore';
+import {
+    clearAllLoyaltySessionState,
+    useCapabilitiesStore,
+} from '../loyalty/capabilitiesStore';
 
 const AUTH_STORAGE_KEY = '@bhojantech/auth_session';
 
@@ -107,6 +111,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
             if (user.restaurantId) {
                 connectSocket(token, user.restaurantId, initialBranch);
                 branchStore.fetchBranches();
+                useCapabilitiesStore.getState().loadCapabilities(initialBranch);
             }
             persistSession({ user, token, refreshToken: refreshToken || null });
             set({
@@ -136,6 +141,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
                     refreshToken: parsed.refreshToken || null,
                     isAuthenticated: true,
                 });
+                useCapabilitiesStore
+                    .getState()
+                    .loadCapabilities(parsed.user.selectedBranchId || parsed.user.branchId || null);
                 return parsed;
             } catch {
                 return null;
@@ -147,6 +155,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
             setRefreshToken(null);
             disconnectSocket();
             useBranchStore.getState().clearBranches();
+            clearAllLoyaltySessionState();
             persistSession(null);
             set({
                 user: null,

@@ -70,8 +70,15 @@ export const Endpoints = {
 
     // Billing
     BILLING_PREVIEW: (orderId: string) => `/api/billing/preview/${orderId}`,
+    BILLING_PREVIEW_DIRECT: '/api/billing/preview-direct',
     BILLING_INVOICE: (invoiceId: string) => `/api/billing/invoice/${invoiceId}`,
     BILLING_CUSTOMER: (phone: string) => `/api/billing/customer/${phone}`,
+    BILLING_COUPON_VALIDATE: '/api/billing/coupon/validate',
+    BILLING_COUPONS_ELIGIBLE: '/api/billing/coupons/eligible',
+    BILLING_VOUCHER_VALIDATE: '/api/billing/voucher/validate',
+    BILLING_REWARD_CLAIM: (rewardId: string) => `/api/billing/rewards/${rewardId}/claim`,
+    BILLING_WALLET_OTP_REQUEST: '/api/billing/wallet/otp/request',
+    BILLING_WALLET_OTP_VERIFY: '/api/billing/wallet/otp/verify',
     BILLING_GENERATE: (orderId: string) => `/api/billing/generate/${orderId}`,
     BILLING_PAY: '/api/billing/pay',
     BILLING_DIRECT: '/api/billing/direct',
@@ -136,6 +143,34 @@ export const Endpoints = {
     ANALYTICS_MONTHLY: '/api/analytics/monthly-comparison',
     ANALYTICS_SALES_REPORT: '/api/analytics/sales-report',
     ANALYTICS_GST_REPORT: '/api/analytics/gst-report',
+
+    // Capabilities
+    ME_CAPABILITIES: '/api/me/capabilities',
+
+    // Loyalty, Coupons, Rewards & Wallet
+    LOYALTY_OTP_REQUEST: '/api/loyalty/otp/request',
+    LOYALTY_OTP_VERIFY: '/api/loyalty/otp/verify',
+    LOYALTY_CUSTOMER_TRANSACTIONS: (customerId: string) => `/api/loyalty/${customerId}/transactions`,
+    LOYALTY_CUSTOMER_ADJUST: (customerId: string) => `/api/loyalty/${customerId}/adjust`,
+    LOYALTY_OVERVIEW: '/api/loyalty/overview',
+    LOYALTY_INCIDENTS: '/api/loyalty/incidents',
+
+    CUSTOMER_CONSENT: (customerId: string) => `/api/customers/${customerId}/consent`,
+    CUSTOMER_ISSUE_VOUCHER: (customerId: string) => `/api/customers/${customerId}/vouchers/issue`,
+
+    WALLET_PLANS: '/api/wallet/plans',
+    WALLET_TOPUP_COUNTER: '/api/wallet/topup/counter',
+    WALLET_APPROVALS: '/api/wallet/approvals',
+    WALLET_APPROVAL_APPROVE: (kind: 'REFUND' | 'ADJUSTMENT', id: string) =>
+        `/api/wallet/approvals/${kind}/${id}/approve`,
+    WALLET_APPROVAL_REJECT: (kind: 'REFUND' | 'ADJUSTMENT', id: string) =>
+        `/api/wallet/approvals/${kind}/${id}/reject`,
+    GIFTCARDS_ISSUE: '/api/giftcards/issue',
+
+    // Insights & Alerts
+    INSIGHTS_OVERVIEW: '/api/insights/overview',
+    INSIGHTS_ALERTS: '/api/insights/alerts',
+    INSIGHTS_ALERT_UPDATE: (alertId: string) => `/api/insights/alerts/${alertId}`,
 
     // AI
     AI_CHAT: '/api/ai/chat',
