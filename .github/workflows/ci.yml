@@ -44,9 +44,11 @@ jobs:
       - name: Backend typecheck
         run: pnpm --filter @restaurant/backend typecheck
 
-      - name: Backend tests
+      - name: Backend tests (with live Redis)
         env:
           REDIS_URL: redis://localhost:6379
+          REQUIRE_REDIS_TESTS: 'true'
+          FUZZ_OPS: '100'
         run: pnpm --filter @restaurant/backend test
 
       - name: Web typecheck

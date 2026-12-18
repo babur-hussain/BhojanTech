@@ -33,22 +33,25 @@ function getRedisConnectionOptions() {
       port: parsed.port ? Number(parsed.port) : 6379,
       password: parsed.password || undefined,
       maxRetriesPerRequest: null as null,
-      enableOfflineQueue: false,
-      lazyConnect: true,
     };
   } catch {
     return {
       host: 'localhost',
       port: 6379,
       maxRetriesPerRequest: null as null,
-      enableOfflineQueue: false,
-      lazyConnect: true,
     };
   }
 }
 
+function isMessagingQueueDisabled(): boolean {
+  return (
+    process.env.DISABLE_LOYALTY_QUEUE === 'true' ||
+    (process.env.NODE_ENV === 'test' && !process.env.REDIS_URL)
+  );
+}
+
 export function getJourneySendQueue(): Queue<JourneySendJobData> | null {
-  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+  if (isMessagingQueueDisabled()) {
     return null;
   }
   if (!journeyQueue) {
@@ -71,7 +74,7 @@ export function getJourneySendQueue(): Queue<JourneySendJobData> | null {
 }
 
 export function getCampaignSendQueue(): Queue<CampaignSendJobData> | null {
-  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+  if (isMessagingQueueDisabled()) {
     return null;
   }
   if (!campaignQueue) {
@@ -101,7 +104,7 @@ export async function enqueueJourneySendJob(
   const q = getJourneySendQueue();
   if (!q) return false;
   try {
-    const jobId = jobSuffix ? `${enrollmentId}:${jobSuffix}` : enrollmentId;
+    const jobId = jobSuffix ? `${enrollmentId}-${jobSuffix}` : enrollmentId;
     await q.add(
       'send-journey',
       { enrollmentId },
@@ -126,7 +129,7 @@ export async function enqueueCampaignSendJob(
   if (!q) return false;
   try {
     await q.add('send-campaign', data, {
-      jobId: `camp:${data.campaignId}:${data.recipientId}`,
+      jobId: `camp-${data.campaignId}-${data.recipientId}`,
       delay: Math.max(0, delayMs),
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
@@ -138,7 +141,7 @@ export async function enqueueCampaignSendJob(
 }
 
 export function startMessagingWorkers(): void {
-  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+  if (isMessagingQueueDisabled()) {
     return;
   }
   const rateMax = getMessagingQueueRatePerSec();
@@ -196,5 +199,24 @@ export function startMessagingWorkers(): void {
     } catch {
       // Non-fatal
     }
+  }
+}
+
+export async function stopMessagingWorkers(): Promise<void> {
+  if (journeyWorker) {
+    await journeyWorker.close().catch(() => {});
+    journeyWorker = null;
+  }
+  if (campaignWorker) {
+    await campaignWorker.close().catch(() => {});
+    campaignWorker = null;
+  }
+  if (journeyQueue) {
+    await journeyQueue.close().catch(() => {});
+    journeyQueue = null;
+  }
+  if (campaignQueue) {
+    await campaignQueue.close().catch(() => {});
+    campaignQueue = null;
   }
 }

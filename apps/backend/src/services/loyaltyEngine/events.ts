@@ -227,22 +227,25 @@ function getRedisConnectionOptions() {
             port: parsed.port ? Number(parsed.port) : 6379,
             password: parsed.password || undefined,
             maxRetriesPerRequest: null as null,
-            enableOfflineQueue: false,
-            lazyConnect: true,
         };
     } catch {
         return {
             host: 'localhost',
             port: 6379,
             maxRetriesPerRequest: null as null,
-            enableOfflineQueue: false,
-            lazyConnect: true,
         };
     }
 }
 
+function isQueueDisabled(): boolean {
+    return (
+        process.env.DISABLE_LOYALTY_QUEUE === 'true' ||
+        (process.env.NODE_ENV === 'test' && !process.env.REDIS_URL)
+    );
+}
+
 function getLoyaltyQueue(): Queue | null {
-    if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+    if (isQueueDisabled()) {
         return null;
     }
     if (!queueInstance) {
@@ -295,7 +298,7 @@ export function scheduleHoldExpiry(
             { holdId, restaurantId, orderId },
             {
                 delay: Math.max(0, delayMs),
-                jobId: `hold-expiry:${holdId}`,
+                jobId: `hold-expiry-${holdId}`,
                 removeOnComplete: 500,
                 removeOnFail: 200,
             }
@@ -311,7 +314,7 @@ export function scheduleHoldExpiry(
  * BullMQ worker for `loyalty-events`. Handles HOLD_EXPIRY jobs and logs domain events.
  */
 export function startLoyaltyEventWorker(): Worker | null {
-    if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+    if (isQueueDisabled()) {
         return null;
     }
     if (workerInstance) return workerInstance;
@@ -369,5 +372,16 @@ export function startLoyaltyEventWorker(): Worker | null {
         return workerInstance;
     } catch {
         return null;
+    }
+}
+
+export async function stopLoyaltyEventWorker(): Promise<void> {
+    if (workerInstance) {
+        await workerInstance.close().catch(() => {});
+        workerInstance = null;
+    }
+    if (queueInstance) {
+        await queueInstance.close().catch(() => {});
+        queueInstance = null;
     }
 }

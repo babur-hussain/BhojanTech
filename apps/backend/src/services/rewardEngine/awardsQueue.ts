@@ -36,16 +36,12 @@ function getRedisConnectionOptions() {
       port: parsed.port ? Number(parsed.port) : 6379,
       password: parsed.password || undefined,
       maxRetriesPerRequest: null as null,
-      enableOfflineQueue: false,
-      lazyConnect: true,
     };
   } catch {
     return {
       host: 'localhost',
       port: 6379,
       maxRetriesPerRequest: null as null,
-      enableOfflineQueue: false,
-      lazyConnect: true,
     };
   }
 }
@@ -120,8 +116,15 @@ export async function runPostCommitAwards(payload: PostCommitAwardPayload): Prom
   return { stamps, milestones };
 }
 
+function isAwardsQueueDisabled(): boolean {
+  return (
+    process.env.DISABLE_LOYALTY_QUEUE === 'true' ||
+    (process.env.NODE_ENV === 'test' && !process.env.REDIS_URL)
+  );
+}
+
 function getAwardsQueue(): Queue<PostCommitAwardPayload> | null {
-  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') {
+  if (isAwardsQueueDisabled()) {
     return null;
   }
   if (!awardsQueue) {
@@ -148,7 +151,7 @@ export async function enqueueAwardRetryJob(payload: PostCommitAwardPayload): Pro
   if (!q) return false;
   try {
     await q.add('award-order', payload, {
-      jobId: `award:${payload.orderId}`,
+      jobId: `award-${payload.orderId}`,
       attempts: 5,
       backoff: { type: 'exponential', delay: 5000 },
     });
@@ -176,9 +179,9 @@ export async function attemptPostCommitAwardsWithRetry(
   }
 }
 
-export function startAwardsWorker(): void {
-  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_LOYALTY_QUEUE === 'true') return;
-  if (awardsWorker) return;
+export function startAwardsWorker(): Worker<PostCommitAwardPayload> | null {
+  if (isAwardsQueueDisabled()) return null;
+  if (awardsWorker) return awardsWorker;
 
   try {
     awardsWorker = new Worker<PostCommitAwardPayload>(
@@ -189,7 +192,19 @@ export function startAwardsWorker(): void {
       { connection: getRedisConnectionOptions() }
     );
     awardsWorker.on('error', () => {});
+    return awardsWorker;
   } catch {
-    // Non-fatal
+    return null;
+  }
+}
+
+export async function stopAwardsWorker(): Promise<void> {
+  if (awardsWorker) {
+    await awardsWorker.close().catch(() => {});
+    awardsWorker = null;
+  }
+  if (awardsQueue) {
+    await awardsQueue.close().catch(() => {});
+    awardsQueue = null;
   }
 }
