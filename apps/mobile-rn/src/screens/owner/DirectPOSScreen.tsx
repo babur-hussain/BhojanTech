@@ -727,6 +727,11 @@ export default function DirectPOSScreen() {
                                 />
                             </View>
 
+                            {capabilities.status === 'UNKNOWN' && (
+                                <Text style={{ color: Colors.warning, fontSize: FontSize.xs, marginTop: Spacing.xs }}>
+                                    Offers unavailable, retrying
+                                </Text>
+                            )}
                             {!capabilities.legacyMode && (
                                 <View>
                                     {billOffers.state.paymentStatusMessage && (

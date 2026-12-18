@@ -23,6 +23,7 @@ import {
     maskPhoneSafe,
     parsePositiveNumber,
     redactSensitiveData,
+    registerCapabilitiesUnauthorizedHandler,
     sanitizeAmountInput,
     sanitizePointsInput,
     useCapabilitiesStore,
@@ -329,14 +330,16 @@ describe('Offline Guard & Cache Restrictions', () => {
     });
 });
 
-describe('Capabilities Fallback (Old Backend) & Session Clear', () => {
+describe('Capabilities State Machine (LEGACY, LOADED, UNKNOWN, AUTH_ERROR) & Session Clear', () => {
     afterEach(() => {
         clearAllLoyaltySessionState();
         clearAllBillOffersTabs();
+        registerCapabilitiesUnauthorizedHandler(null);
+        jest.useRealTimers();
         jest.restoreAllMocks();
     });
 
-    it('enters legacyMode and hides new flags when /api/me/capabilities returns 404', async () => {
+    it('enters LEGACY mode and hides new flags when /api/me/capabilities returns 404', async () => {
         jest.spyOn(global, 'fetch' as any).mockResolvedValue({
             ok: false,
             status: 404,
@@ -345,9 +348,100 @@ describe('Capabilities Fallback (Old Backend) & Session Clear', () => {
 
         await useCapabilitiesStore.getState().loadCapabilities();
         const cap = useCapabilitiesStore.getState();
+        expect(cap.status).toBe('LEGACY');
         expect(cap.loaded).toBe(true);
         expect(cap.legacyMode).toBe(true);
         expect(cap.flags).toEqual(EMPTY_CAPABILITY_FLAGS);
+    });
+
+    it('handles UNKNOWN (5xx/network/timeout) with backoff retry, preserves last known if present, and never falls back to client math', async () => {
+        jest.useFakeTimers();
+
+        // 1. Initial 503 -> UNKNOWN, all flags false, legacyMode MUST stay false
+        const fetchMock = jest
+            .spyOn(global, 'fetch' as any)
+            .mockResolvedValueOnce({
+                ok: false,
+                status: 503,
+                json: async () => ({ error: 'Service unavailable' }),
+            } as any)
+            .mockRejectedValueOnce(new Error('Network request failed'))
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    apiCapabilityVersion: 1,
+                    userId: 'u1',
+                    role: 'OWNER',
+                    restaurantId: 'r1',
+                    branchId: null,
+                    permissions: ['INVOICE_CREATE'],
+                    flags: {
+                        ...EMPTY_CAPABILITY_FLAGS,
+                        loyaltyEnabled: true,
+                        couponsEnabled: true,
+                        walletEnabled: true,
+                    },
+                    thresholds: {
+                        redemptionOtpRequired: { points: 200, walletINR: 500 },
+                        maxRedemptionPercent: 100,
+                        maxPointsRedeemedPerCustomerPerDay: null,
+                        pointsPerRupeeRedemption: 10,
+                        minimumRedemptionPoints: 50,
+                    },
+                }),
+            } as any)
+            // 4th call: 500 during flapping network -> retains last-known LOADED flags in memory
+            .mockResolvedValueOnce({
+                ok: false,
+                status: 500,
+                json: async () => ({ error: 'Internal error' }),
+            } as any)
+            // 5th call: 401 -> AUTH_ERROR
+            .mockResolvedValueOnce({
+                ok: false,
+                status: 401,
+                json: async () => ({ error: 'Token expired' }),
+            } as any);
+
+        await useCapabilitiesStore.getState().loadCapabilities();
+        let cap = useCapabilitiesStore.getState();
+        expect(cap.status).toBe('UNKNOWN');
+        expect(cap.legacyMode).toBe(false);
+        expect(cap.hasLastKnown).toBe(false);
+        expect(cap.flags).toEqual(EMPTY_CAPABILITY_FLAGS);
+
+        // Advance timer 1s -> 1st backoff retry triggers network failure -> schedules 2s backoff
+        await jest.advanceTimersByTimeAsync(1100);
+        cap = useCapabilitiesStore.getState();
+        expect(cap.status).toBe('UNKNOWN');
+        expect(cap.retryAttempt).toBe(2);
+
+        // Advance timer 2s -> 2nd backoff retry recovers to LOADED (200)
+        await jest.advanceTimersByTimeAsync(2100);
+        cap = useCapabilitiesStore.getState();
+        expect(cap.status).toBe('LOADED');
+        expect(cap.hasLastKnown).toBe(true);
+        expect(cap.flags.loyaltyEnabled).toBe(true);
+        expect(cap.flags.walletEnabled).toBe(true);
+
+        // Flapping 500 keeps last known capabilities in memory
+        await useCapabilitiesStore.getState().loadCapabilities(null, { skipScheduleRetry: true });
+        cap = useCapabilitiesStore.getState();
+        expect(cap.status).toBe('UNKNOWN');
+        expect(cap.hasLastKnown).toBe(true);
+        expect(cap.legacyMode).toBe(false);
+        expect(cap.flags.loyaltyEnabled).toBe(true);
+
+        // 401 triggers AUTH_ERROR and invokes unauthorized handler
+        const unauthSpy = jest.fn();
+        registerCapabilitiesUnauthorizedHandler(unauthSpy);
+        await useCapabilitiesStore.getState().loadCapabilities();
+        cap = useCapabilitiesStore.getState();
+        expect(cap.status).toBe('AUTH_ERROR');
+        expect(cap.legacyMode).toBe(false);
+        expect(unauthSpy).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledTimes(5);
     });
 
     it('clears all capabilities and per-tab bill states on logout / branch switch', () => {

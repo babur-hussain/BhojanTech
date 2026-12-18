@@ -6,6 +6,7 @@ import { connectSocket, disconnectSocket } from '../services/socket';
 import { useBranchStore } from './branchStore';
 import {
     clearAllLoyaltySessionState,
+    registerCapabilitiesUnauthorizedHandler,
     useCapabilitiesStore,
 } from '../loyalty/capabilitiesStore';
 
@@ -65,6 +66,9 @@ async function persistSession(session: StoredSession | null) {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => {
+    registerCapabilitiesUnauthorizedHandler(() => {
+        get().logout();
+    });
     registerAuthHandlers({
         onTokensRefreshed: (nextToken, nextRefreshToken, updatedUser) => {
             const currentUser = get().user;

@@ -2470,6 +2470,11 @@ export default function NewBillModal({
                                 </View>
 
                                 {/* Server-Authoritative Loyalty, Offers, Stamps, Wallet, Consent & NBO Panels */}
+                                {capabilities.status === 'UNKNOWN' && !activeTab.editingInvoiceId && (
+                                    <Text style={[styles.permHint, { color: Colors.warning, marginBottom: 6 }]}>
+                                        Offers unavailable, retrying
+                                    </Text>
+                                )}
                                 {!capabilities.legacyMode && !activeTab.editingInvoiceId && (
                                     <View>
                                         {billOffers.state.paymentStatusMessage && (

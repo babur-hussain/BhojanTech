@@ -117,6 +117,7 @@ export const LoyaltyStrings = {
         exclusiveNotice: 'Only one coupon or voucher can be used per bill. Applying one replaces the other.',
         refreshingPreview: 'Updating server totals...',
         stalePreview: 'Bill changed — refreshing preview before payment.',
+        offersUnavailableRetrying: 'Offers unavailable, retrying',
         checkingPaymentStatus: 'Checking payment status… retrying safely.',
         offlineBlockedTitle: 'Internet Required',
         offlineBlockedBody: 'Loyalty points, coupons, vouchers, wallet payments, top-ups, and gift cards cannot be queued offline.',

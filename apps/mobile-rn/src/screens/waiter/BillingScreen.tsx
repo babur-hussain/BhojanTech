@@ -295,6 +295,11 @@ export default function BillingScreen() {
                         </View>
                     </View>
 
+                    {capabilities.status === 'UNKNOWN' && (
+                        <Text style={{ color: Colors.warning, fontSize: FontSize.xs, marginBottom: Spacing.sm }}>
+                            Offers unavailable, retrying
+                        </Text>
+                    )}
                     {!capabilities.legacyMode && billOffers.preview && (
                         <View style={{ marginBottom: Spacing.md }}>
                             {billOffers.state.paymentStatusMessage && (
