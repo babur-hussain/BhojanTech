@@ -27,6 +27,22 @@ import { onSocketEvent } from '../services/socket';
 import { useAuthStore } from '../store/authStore';
 import { useBranchStore } from '../store/branchStore';
 import { useMenuStore } from '../store/menuStore';
+import {
+    ConsentCapture,
+    LoyaltyPanel,
+    OffersPanel,
+    Permission,
+    StampsLine,
+    SuggestionChips,
+    WalletPanel,
+    clearBillOffersTab,
+    friendlyErrorMessage,
+    settleDirectBill,
+    settleOrderBill,
+    useBillOffers,
+    useCanAny,
+    useCapabilities,
+} from '../loyalty';
 import { MenuItem, UserRole } from '../types';
 import { inrFormat } from '../utils/formatters';
 import { isValidIndianPhone } from '../utils/validators';
@@ -263,6 +279,11 @@ export default function NewBillModal({
         if (user.role === UserRole.SUPER_OWNER || user.role === UserRole.OWNER) return true;
         return Array.isArray(user.permissions) && user.permissions.includes('APPLY_DISCOUNT');
     }, [user]);
+    const capabilities = useCapabilities();
+    const canIssueManualVoucher = useCanAny([
+        Permission.LOYALTY_MANAGE,
+        Permission.SETTINGS_MANAGE,
+    ]);
 
     const [tabs, setTabs] = useState<POSTab[]>(() => [createEmptyTab()]);
     const [activeTabId, setActiveTabId] = useState<string>(() => '');
@@ -508,6 +529,7 @@ export default function NewBillModal({
             applyTierDiscount: false,
             redeemPoints: '',
         });
+        billOffers.setCustomer(digits);
         if (digits.length === 10 && isValidIndianPhone(digits)) {
             lookupCustomerCRM(digits);
         }
@@ -523,6 +545,9 @@ export default function NewBillModal({
             customerDob: s.dob ? formatDateDisplay(s.dob) : '',
             customer: s,
         });
+        if (s.phone) {
+            billOffers.setCustomer(s.phone, s.name);
+        }
         if (s.phone && isValidIndianPhone(s.phone)) {
             lookupCustomerCRM(s.phone);
         }
@@ -683,6 +708,7 @@ export default function NewBillModal({
     );
 
     const parsedManualDiscount = Math.max(0, Number(activeTab.discountVal) || 0);
+    // Coupon, tier, and points discounts are strictly excluded from manualDiscountFlat (and approval thresholds).
     const manualDiscountFlat = useMemo(() => {
         if (!canApplyDiscount || parsedManualDiscount <= 0 || subtotal <= 0) return 0;
         if (activeTab.discountType === 'FLAT') {
@@ -691,30 +717,55 @@ export default function NewBillModal({
         return +((subtotal * Math.min(parsedManualDiscount, 100)) / 100).toFixed(2);
     }, [canApplyDiscount, parsedManualDiscount, activeTab.discountType, subtotal]);
 
-    const tierDiscountFlat = useMemo(() => {
-        if (!activeTab.applyTierDiscount || !activeTab.tierDiscountPct || subtotal <= 0) return 0;
-        return +((subtotal * Math.min(activeTab.tierDiscountPct, 100)) / 100).toFixed(2);
-    }, [activeTab.applyTierDiscount, activeTab.tierDiscountPct, subtotal]);
-
-    const parsedRedeemPts = Math.max(0, Math.floor(Number(activeTab.redeemPoints) || 0));
-    const pointsDiscountFlat = useMemo(() => {
-        if (!activeTab.customer || parsedRedeemPts <= 0) return 0;
-        if (parsedRedeemPts < activeTab.minRedeemPoints) return 0;
-        const maxPts = activeTab.customer.loyaltyPoints || 0;
-        const usablePts = Math.min(parsedRedeemPts, maxPts);
-        return +(usablePts / (activeTab.pointValue || 1)).toFixed(2);
-    }, [activeTab.customer, activeTab.minRedeemPoints, activeTab.pointValue, parsedRedeemPts]);
-
-    const totalDiscountFlat = useMemo(
-        () =>
-            Math.min(
-                subtotal,
-                +(manualDiscountFlat + tierDiscountFlat + pointsDiscountFlat).toFixed(2),
-            ),
-        [subtotal, manualDiscountFlat, tierDiscountFlat, pointsDiscountFlat],
+    const billOffersContext = useMemo(
+        () => ({
+            mode: (activeTab.pendingOrderId ? 'ORDER' : 'DIRECT') as 'ORDER' | 'DIRECT',
+            orderId: activeTab.pendingOrderId || undefined,
+            items: cart.map((c) => ({
+                ...(c.type === 'menu' && !c.isCustom ? { menuItemId: c.id } : {}),
+                ...(c.type === 'retail' ? { retailItemId: c.id } : {}),
+                name: c.name,
+                priceINR: c.price,
+                quantity: c.quantity,
+                variantName: c.variantName,
+            })),
+            orderType: 'TAKEAWAY' as const,
+            discount:
+                canApplyDiscount && parsedManualDiscount > 0
+                    ? { type: activeTab.discountType, value: parsedManualDiscount }
+                    : null,
+            manualDiscountINR: manualDiscountFlat,
+            paymentMode: activeTab.paymentMode,
+            enabled: visible && !capabilities.legacyMode && cart.length > 0 && !activeTab.editingInvoiceId,
+        }),
+        [
+            activeTab.pendingOrderId,
+            activeTab.discountType,
+            activeTab.paymentMode,
+            activeTab.editingInvoiceId,
+            cart,
+            canApplyDiscount,
+            parsedManualDiscount,
+            manualDiscountFlat,
+            visible,
+            capabilities.legacyMode,
+        ],
     );
 
+    const billOffers = useBillOffers(activeTab.id, billOffersContext);
+    const serverPreview = !capabilities.legacyMode && !activeTab.editingInvoiceId ? billOffers.preview : null;
+
+    const totalDiscountFlat = useMemo(() => {
+        if (serverPreview?.pipeline) {
+            return Math.min(subtotal, serverPreview.pipeline.totalDiscountINR);
+        }
+        return Math.min(subtotal, +manualDiscountFlat.toFixed(2));
+    }, [serverPreview, subtotal, manualDiscountFlat]);
+
     const gstBreakup = useMemo(() => {
+        if (serverPreview?.gstBreakup && serverPreview.gstBreakup.length > 0) {
+            return serverPreview.gstBreakup;
+        }
         const discountRatio = subtotal > 0 ? totalDiscountFlat / subtotal : 0;
         const slabMap = new Map<number, { taxable: number; cgst: number; sgst: number }>();
 
@@ -739,16 +790,25 @@ export default function NewBillModal({
             cgst: v.cgst,
             sgst: v.sgst,
         }));
-    }, [cart, subtotal, totalDiscountFlat]);
+    }, [serverPreview, cart, subtotal, totalDiscountFlat]);
 
     const totalGST = useMemo(
-        () => +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2),
-        [gstBreakup],
+        () =>
+            typeof serverPreview?.totalGSTINR === 'number'
+                ? serverPreview.totalGSTINR
+                : +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2),
+        [serverPreview, gstBreakup],
     );
 
     const afterDiscount = +(subtotal - totalDiscountFlat).toFixed(2);
-    const payableTotal = Math.max(0, Math.round(afterDiscount));
-    const roundOff = +(payableTotal - afterDiscount).toFixed(2);
+    const payableTotal =
+        typeof serverPreview?.grandTotalINR === 'number'
+            ? serverPreview.grandTotalINR
+            : Math.max(0, Math.round(afterDiscount));
+    const roundOff =
+        typeof serverPreview?.roundOff === 'number'
+            ? serverPreview.roundOff
+            : +(payableTotal - afterDiscount).toFixed(2);
     const totalItemsCount = useMemo(
         () => cart.reduce((s, c) => s + c.quantity, 0),
         [cart],
@@ -811,6 +871,7 @@ export default function NewBillModal({
     // ─── Submit Order / Create or Update Invoice ─────────────────────────────
 
     const resetOrCloseTab = () => {
+        clearBillOffersTab(activeTab.id);
         if (tabs.length <= 1) {
             const fresh = createEmptyTab();
             setTabs([fresh]);
@@ -854,27 +915,10 @@ export default function NewBillModal({
             }
         }
 
-        if (
-            settleNow &&
-            parsedRedeemPts > 0 &&
-            activeTab.customer &&
-            parsedRedeemPts < activeTab.minRedeemPoints
-        ) {
-            Alert.alert(
-                'Minimum Points',
-                `Minimum ${activeTab.minRedeemPoints} points required for redemption.`,
-            );
-            return;
-        }
+        const activeRedeemPts = Math.max(0, Math.floor(Number(billOffers.state.redeemPointsInput || activeTab.redeemPoints || 0)));
 
-        if (
-            settleNow &&
-            parsedRedeemPts > 0 &&
-            activeTab.customer &&
-            parsedRedeemPts > (activeTab.customer.loyaltyPoints || 0)
-        ) {
-            Alert.alert('Insufficient Points', 'Entered points exceed customer balance.');
-            return;
+        if (settleNow && billOffers.isPreviewEnabled) {
+            await billOffers.ensureFreshPreview();
         }
 
         inFlightRef.current = true;
@@ -991,29 +1035,34 @@ export default function NewBillModal({
             }
 
             // 3. Atomic direct invoice settlement (order + retail stock + invoice in 1 transaction)
+            const offersIntent = billOffers.buildSettlementIntent();
             let payRes: { invoice: CreatedInvoice };
             if (activeTab.pendingOrderId) {
-                payRes = await api<{ invoice: CreatedInvoice }>(Endpoints.BILLING_PAY, {
-                    method: 'POST',
-                    body: {
-                        orderId: activeTab.pendingOrderId,
-                        orderType: 'TAKEAWAY',
-                        paymentMode: activeTab.paymentMode,
-                        payments: paymentsPayload,
-                        amountPaidINR: amountPaid,
-                        discount: discountPayload,
-                        customerPhone: finalPhone,
-                        customerName: finalName,
-                        customerDob: dobCheck.iso,
-                        sendWhatsApp: activeTab.sendWhatsApp,
-                        applyTierDiscount: activeTab.applyTierDiscount,
-                        ...(parsedRedeemPts >= activeTab.minRedeemPoints && parsedRedeemPts > 0
-                            ? { redeemPoints: parsedRedeemPts }
-                            : {}),
-                        retailItems: [],
-                        additionalMenuItems: [],
-                    },
-                });
+                payRes = await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
+                    settleOrderBill(
+                        {
+                            ...(capabilities.legacyMode
+                                ? {
+                                      applyTierDiscount: activeTab.applyTierDiscount,
+                                      ...(activeRedeemPts > 0 ? { redeemPoints: activeRedeemPts } : {}),
+                                  }
+                                : offersIntent),
+                            orderId: activeTab.pendingOrderId,
+                            orderType: 'TAKEAWAY',
+                            paymentMode: activeTab.paymentMode,
+                            payments: paymentsPayload,
+                            amountPaidINR: amountPaid,
+                            discount: discountPayload,
+                            customerPhone: finalPhone,
+                            customerName: finalName,
+                            customerDob: dobCheck.iso,
+                            sendWhatsApp: activeTab.sendWhatsApp,
+                            retailItems: [],
+                            additionalMenuItems: [],
+                        },
+                        idempotencyKey,
+                    ),
+                );
             } else {
                 const directItems = [
                     ...menuPayload,
@@ -1027,28 +1076,31 @@ export default function NewBillModal({
                     })),
                 ];
                 const branchId = getActiveBranchId();
-                payRes = await api<{ invoice: CreatedInvoice }>(Endpoints.BILLING_DIRECT, {
-                    method: 'POST',
-                    body: {
-                        orderType: 'TAKEAWAY',
-                        items: directItems,
-                        paymentMode: activeTab.paymentMode,
-                        payments: paymentsPayload,
-                        amountPaidINR: amountPaid,
-                        discount: discountPayload,
-                        customerPhone: finalPhone,
-                        customerName: finalName,
-                        customerDob: dobCheck.iso,
-                        sendWhatsApp: activeTab.sendWhatsApp,
-                        sendToKitchen: Boolean(sendToKitchenRef.current),
-                        applyTierDiscount: activeTab.applyTierDiscount,
-                        ...(parsedRedeemPts >= activeTab.minRedeemPoints && parsedRedeemPts > 0
-                            ? { redeemPoints: parsedRedeemPts }
-                            : {}),
-                        ...(branchId ? { branchId } : {}),
-                        idempotencyKey: activeTab.idempotencyKey,
-                    },
-                });
+                payRes = await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
+                    settleDirectBill(
+                        {
+                            ...(capabilities.legacyMode
+                                ? {
+                                      applyTierDiscount: activeTab.applyTierDiscount,
+                                      ...(activeRedeemPts > 0 ? { redeemPoints: activeRedeemPts } : {}),
+                                  }
+                                : offersIntent),
+                            orderType: 'TAKEAWAY',
+                            items: directItems,
+                            paymentMode: activeTab.paymentMode,
+                            payments: paymentsPayload,
+                            amountPaidINR: amountPaid,
+                            discount: discountPayload,
+                            customerPhone: finalPhone,
+                            customerName: finalName,
+                            customerDob: dobCheck.iso,
+                            sendWhatsApp: activeTab.sendWhatsApp,
+                            sendToKitchen: Boolean(sendToKitchenRef.current),
+                            ...(branchId ? { branchId } : {}),
+                        },
+                        idempotencyKey,
+                    ),
+                );
             }
 
             const invoiceId = payRes?.invoice?._id || payRes?.invoice?.id;
@@ -1064,7 +1116,7 @@ export default function NewBillModal({
             refreshInventory();
             onInvoiceCompleted?.();
         } catch (err: any) {
-            Alert.alert('Checkout Failed', err?.message || 'Could not create invoice.');
+            Alert.alert('Checkout Failed', friendlyErrorMessage(err, 'Could not create invoice.'));
         } finally {
             inFlightRef.current = false;
             setSubmitting(false);
@@ -1392,7 +1444,7 @@ export default function NewBillModal({
                                     {activeTab.customer.totalVisits ?? 1} visits
                                 </Text>
                             </View>
-                            {activeTab.tierDiscountPct > 0 && (
+                            {capabilities.legacyMode && activeTab.tierDiscountPct > 0 && (
                                 <TouchableOpacity
                                     style={[
                                         styles.tierToggle,
@@ -2417,54 +2469,89 @@ export default function NewBillModal({
                                         ))}
                                 </View>
 
-                                {/* Loyalty Points Redemption */}
-                                {activeTab.customer &&
-                                    (activeTab.customer.loyaltyPoints || 0) >=
-                                        activeTab.minRedeemPoints && (
-                                        <View style={styles.sectionBox}>
-                                            <View style={styles.loyaltyHeader}>
-                                                <Text style={styles.fieldLabel}>
-                                                    Redeem Loyalty Points
-                                                </Text>
-                                                <Text style={styles.loyaltyAvail}>
-                                                    Avail: {activeTab.customer.loyaltyPoints} pts
-                                                </Text>
-                                            </View>
-                                            <View style={styles.loyaltyInputRow}>
-                                                <TextInput
-                                                    style={styles.loyaltyInput}
-                                                    placeholder={`Min ${activeTab.minRedeemPoints} pts`}
-                                                    placeholderTextColor={Colors.textMuted}
-                                                    keyboardType="number-pad"
-                                                    value={activeTab.redeemPoints}
-                                                    onChangeText={(val) =>
-                                                        updateActiveTab({
-                                                            redeemPoints: val.replace(/\D/g, ''),
-                                                        })
-                                                    }
-                                                />
-                                                <TouchableOpacity
-                                                    style={styles.maxPtsBtn}
-                                                    onPress={() => {
-                                                        const avail =
-                                                            activeTab.customer?.loyaltyPoints || 0;
-                                                        const maxBySubtotal = Math.floor(
-                                                            subtotal * (activeTab.pointValue || 1),
-                                                        );
-                                                        const best = Math.min(avail, maxBySubtotal);
-                                                        updateActiveTab({
-                                                            redeemPoints:
-                                                                best >= activeTab.minRedeemPoints
-                                                                    ? String(best)
-                                                                    : String(avail),
-                                                        });
-                                                    }}
-                                                >
-                                                    <Text style={styles.maxPtsText}>Use Max</Text>
-                                                </TouchableOpacity>
-                                            </View>
-                                        </View>
-                                    )}
+                                {/* Server-Authoritative Loyalty, Offers, Stamps, Wallet, Consent & NBO Panels */}
+                                {!capabilities.legacyMode && !activeTab.editingInvoiceId && (
+                                    <View>
+                                        {billOffers.state.paymentStatusMessage && (
+                                            <Text style={[styles.permHint, { color: Colors.info, marginBottom: 4 }]}>
+                                                {billOffers.state.paymentStatusMessage}
+                                            </Text>
+                                        )}
+                                        {capabilities.flags.loyaltyEnabled && serverPreview?.customer && (
+                                            <LoyaltyPanel
+                                                preview={serverPreview}
+                                                redeemPointsInput={billOffers.state.redeemPointsInput}
+                                                applyTierDiscount={billOffers.state.applyTierDiscount}
+                                                referralCode={billOffers.state.referralCode}
+                                                pointsOtpToken={billOffers.state.pointsOtpToken}
+                                                pointsOtpVerifiedPoints={billOffers.state.pointsOtpVerifiedPoints}
+                                                isLoading={billOffers.state.previewLoading}
+                                                disabled={submitting}
+                                                offerError={billOffers.state.offerError}
+                                                onChangeRedeemPoints={billOffers.setRedeemPoints}
+                                                onToggleTierDiscount={billOffers.setApplyTierDiscount}
+                                                onChangeReferralCode={billOffers.setReferralCode}
+                                                onPointsOtpVerified={billOffers.setPointsOtp}
+                                            />
+                                        )}
+                                        {(capabilities.flags.couponsEnabled || capabilities.flags.rewardsEnabled) && (
+                                            <OffersPanel
+                                                preview={serverPreview}
+                                                couponsEnabled={capabilities.flags.couponsEnabled}
+                                                rewardsEnabled={capabilities.flags.rewardsEnabled}
+                                                appliedCouponCodeInput={billOffers.state.couponCode}
+                                                appliedVoucherCodeInput={billOffers.state.voucherCode}
+                                                exclusivityMessage={billOffers.state.exclusivityMessage}
+                                                offerError={billOffers.state.offerError}
+                                                customerPhone={billOffers.state.customerPhone || activeTab.customerPhone}
+                                                disabled={submitting}
+                                                onApplyCoupon={billOffers.applyCouponCode}
+                                                onApplyVoucher={billOffers.applyVoucherCode}
+                                                onRemoveAutoCoupon={billOffers.removeAutoCoupon}
+                                                onAddFreeItem={(freeItem) => {
+                                                    const match = menuItems.find(
+                                                        (m) => m.id === freeItem.menuItemId || m.name === freeItem.name,
+                                                    );
+                                                    if (match) addMenuToCart(match, 0);
+                                                }}
+                                                onRefreshPreview={billOffers.refreshNow}
+                                            />
+                                        )}
+                                        {capabilities.flags.stampsEnabled && (
+                                            <StampsLine stamps={serverPreview?.stampsPreview} />
+                                        )}
+                                        {capabilities.flags.walletEnabled && (
+                                            <WalletPanel
+                                                wallet={serverPreview?.wallet}
+                                                customerPhone={billOffers.state.customerPhone || activeTab.customerPhone}
+                                                walletAmountInput={billOffers.state.walletAmountInput}
+                                                walletOtpToken={billOffers.state.walletOtpToken}
+                                                walletOtpVerifiedAmountINR={billOffers.state.walletOtpVerifiedAmountINR}
+                                                grandTotalINR={payableTotal}
+                                                disabled={submitting}
+                                                onChangeWalletAmount={billOffers.setWalletAmount}
+                                                onWalletOtpVerified={billOffers.setWalletOtp}
+                                            />
+                                        )}
+                                        <ConsentCapture
+                                            enabled={capabilities.flags.consentCaptureEnabled}
+                                            isNewCustomer={!serverPreview?.customer || (serverPreview.customer.totalVisits ?? 0) === 0}
+                                            value={billOffers.state.consent}
+                                            disabled={submitting}
+                                            onChange={billOffers.setConsent}
+                                        />
+                                        <SuggestionChips
+                                            suggestions={serverPreview?.suggestions}
+                                            customerId={serverPreview?.customer?._id || serverPreview?.customer?.id}
+                                            canIssueVoucher={canIssueManualVoucher}
+                                            onApplyCouponCode={billOffers.applyCouponCode}
+                                            onVoucherIssued={(code) => {
+                                                billOffers.applyVoucherCode(code);
+                                                billOffers.refreshNow();
+                                            }}
+                                        />
+                                    </View>
+                                )}
 
                                 {/* Totals & GST Breakdown */}
                                 <View style={styles.totalsCard}>

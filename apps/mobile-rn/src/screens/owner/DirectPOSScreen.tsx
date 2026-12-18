@@ -23,6 +23,21 @@ import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { useBranchStore } from '../../store/branchStore';
 import { useMenuStore } from '../../store/menuStore';
+import {
+    ConsentCapture,
+    LoyaltyPanel,
+    OffersPanel,
+    Permission,
+    StampsLine,
+    SuggestionChips,
+    WalletPanel,
+    clearBillOffersTab,
+    friendlyErrorMessage,
+    settleDirectBill,
+    useBillOffers,
+    useCanAny,
+    useCapabilities,
+} from '../../loyalty';
 import { MenuItem } from '../../types';
 import { inrFormat } from '../../utils/formatters';
 
@@ -184,6 +199,35 @@ export default function DirectPOSScreen() {
         [cartList],
     );
 
+    const capabilities = useCapabilities();
+    const canIssueVoucher = useCanAny([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]);
+    const billContext = useMemo(
+        () => ({
+            mode: 'DIRECT' as const,
+            items: cartList.map((c) => ({
+                ...(c.kind === 'MENU' ? { menuItemId: c.itemId } : { retailItemId: c.itemId }),
+                name: c.name,
+                priceINR: c.priceINR,
+                quantity: c.quantity,
+                variantName: c.variantName,
+            })),
+            orderType: 'TAKEAWAY' as const,
+            paymentMode,
+            enabled: checkoutVisible && !capabilities.legacyMode && cartList.length > 0,
+        }),
+        [cartList, paymentMode, checkoutVisible, capabilities.legacyMode],
+    );
+    const billOffers = useBillOffers('direct_pos', billContext);
+    const serverPreview = !capabilities.legacyMode ? billOffers.preview : null;
+    const effectiveTotal =
+        typeof serverPreview?.grandTotalINR === 'number' ? serverPreview.grandTotalINR : cartTotal;
+
+    useEffect(() => {
+        if (serverPreview?.customer?.name && !customerName.trim()) {
+            setCustomerName(serverPreview.customer.name);
+        }
+    }, [serverPreview?.customer?.name, customerName]);
+
     const addMenuToCart = (item: MenuItem, variantIdx = 0) => {
         const variant = item.variants?.[variantIdx] || item.variants?.[0];
         const priceINR = Number(variant?.priceINR) || 0;
@@ -289,6 +333,9 @@ export default function DirectPOSScreen() {
                 selectedBranchId && selectedBranchId !== 'all' ? selectedBranchId : undefined;
 
             if (settleNow) {
+                if (billOffers.isPreviewEnabled) {
+                    await billOffers.ensureFreshPreview();
+                }
                 const directItems = [
                     ...menuPayload,
                     ...retailPayload.map((r) => ({
@@ -299,20 +346,24 @@ export default function DirectPOSScreen() {
                         priceAtOrderTime: r.priceAtOrderTime,
                     })),
                 ];
-                await api(Endpoints.BILLING_DIRECT, {
-                    method: 'POST',
-                    body: {
-                        orderType: 'TAKEAWAY',
-                        items: directItems,
-                        paymentMode,
-                        amountPaidINR: cartTotal,
-                        customerName: customerName.trim(),
-                        customerPhone: customerPhone.trim(),
-                        sendToKitchen: Boolean(sendToKitchenRef.current),
-                        idempotencyKey: idempotencyKeyRef.current,
-                        ...(branchParam ? { branchId: branchParam } : {}),
-                    },
-                });
+                const offersIntent = capabilities.legacyMode ? {} : billOffers.buildSettlementIntent();
+                await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
+                    settleDirectBill(
+                        {
+                            ...offersIntent,
+                            orderType: 'TAKEAWAY',
+                            items: directItems,
+                            paymentMode,
+                            amountPaidINR: effectiveTotal,
+                            customerName: customerName.trim(),
+                            customerPhone: customerPhone.trim(),
+                            sendToKitchen: Boolean(sendToKitchenRef.current),
+                            ...(branchParam ? { branchId: branchParam } : {}),
+                        },
+                        idempotencyKey,
+                    ),
+                );
+                clearBillOffersTab('direct_pos');
             } else {
                 await api(Endpoints.ORDER_TAKEAWAY, {
                     method: 'POST',
@@ -346,7 +397,7 @@ export default function DirectPOSScreen() {
                     : 'Takeaway order created and sent to kitchen.',
             );
         } catch (err: any) {
-            Alert.alert('Order Failed', err?.message || 'Could not process counter order');
+            Alert.alert('Order Failed', friendlyErrorMessage(err, 'Could not process counter order'));
         } finally {
             setSubmitting(false);
         }
@@ -666,10 +717,98 @@ export default function DirectPOSScreen() {
                                     placeholder="Phone"
                                     placeholderTextColor={Colors.textMuted}
                                     keyboardType="phone-pad"
+                                    maxLength={10}
                                     value={customerPhone}
-                                    onChangeText={setCustomerPhone}
+                                    onChangeText={(txt) => {
+                                        const clean = txt.replace(/\D/g, '').slice(0, 10);
+                                        setCustomerPhone(clean);
+                                        billOffers.setCustomer(clean, customerName);
+                                    }}
                                 />
                             </View>
+
+                            {!capabilities.legacyMode && (
+                                <View>
+                                    {billOffers.state.paymentStatusMessage && (
+                                        <Text style={{ color: Colors.info, fontSize: FontSize.xs, marginTop: Spacing.xs }}>
+                                            {billOffers.state.paymentStatusMessage}
+                                        </Text>
+                                    )}
+                                    {capabilities.flags.loyaltyEnabled && serverPreview?.customer && (
+                                        <LoyaltyPanel
+                                            preview={serverPreview}
+                                            redeemPointsInput={billOffers.state.redeemPointsInput}
+                                            applyTierDiscount={billOffers.state.applyTierDiscount}
+                                            referralCode={billOffers.state.referralCode}
+                                            pointsOtpToken={billOffers.state.pointsOtpToken}
+                                            pointsOtpVerifiedPoints={billOffers.state.pointsOtpVerifiedPoints}
+                                            isLoading={billOffers.state.previewLoading}
+                                            disabled={submitting}
+                                            offerError={billOffers.state.offerError}
+                                            onChangeRedeemPoints={billOffers.setRedeemPoints}
+                                            onToggleTierDiscount={billOffers.setApplyTierDiscount}
+                                            onChangeReferralCode={billOffers.setReferralCode}
+                                            onPointsOtpVerified={billOffers.setPointsOtp}
+                                        />
+                                    )}
+                                    {(capabilities.flags.couponsEnabled || capabilities.flags.rewardsEnabled) && (
+                                        <OffersPanel
+                                            preview={serverPreview}
+                                            couponsEnabled={capabilities.flags.couponsEnabled}
+                                            rewardsEnabled={capabilities.flags.rewardsEnabled}
+                                            appliedCouponCodeInput={billOffers.state.couponCode}
+                                            appliedVoucherCodeInput={billOffers.state.voucherCode}
+                                            exclusivityMessage={billOffers.state.exclusivityMessage}
+                                            offerError={billOffers.state.offerError}
+                                            customerPhone={billOffers.state.customerPhone || customerPhone}
+                                            disabled={submitting}
+                                            onApplyCoupon={billOffers.applyCouponCode}
+                                            onApplyVoucher={billOffers.applyVoucherCode}
+                                            onRemoveAutoCoupon={billOffers.removeAutoCoupon}
+                                            onAddFreeItem={(freeItem) => {
+                                                const match = menuItems.find(
+                                                    (m) => m.id === freeItem.menuItemId || m.name === freeItem.name,
+                                                );
+                                                if (match) addMenuToCart(match, 0);
+                                            }}
+                                            onRefreshPreview={billOffers.refreshNow}
+                                        />
+                                    )}
+                                    {capabilities.flags.stampsEnabled && (
+                                        <StampsLine stamps={serverPreview?.stampsPreview} />
+                                    )}
+                                    {capabilities.flags.walletEnabled && (
+                                        <WalletPanel
+                                            wallet={serverPreview?.wallet}
+                                            customerPhone={billOffers.state.customerPhone || customerPhone}
+                                            walletAmountInput={billOffers.state.walletAmountInput}
+                                            walletOtpToken={billOffers.state.walletOtpToken}
+                                            walletOtpVerifiedAmountINR={billOffers.state.walletOtpVerifiedAmountINR}
+                                            grandTotalINR={effectiveTotal}
+                                            disabled={submitting}
+                                            onChangeWalletAmount={billOffers.setWalletAmount}
+                                            onWalletOtpVerified={billOffers.setWalletOtp}
+                                        />
+                                    )}
+                                    <ConsentCapture
+                                        enabled={capabilities.flags.consentCaptureEnabled}
+                                        isNewCustomer={!serverPreview?.customer || (serverPreview.customer.totalVisits ?? 0) === 0}
+                                        value={billOffers.state.consent}
+                                        disabled={submitting}
+                                        onChange={billOffers.setConsent}
+                                    />
+                                    <SuggestionChips
+                                        suggestions={serverPreview?.suggestions}
+                                        customerId={serverPreview?.customer?._id || serverPreview?.customer?.id}
+                                        canIssueVoucher={canIssueVoucher}
+                                        onApplyCouponCode={billOffers.applyCouponCode}
+                                        onVoucherIssued={(code) => {
+                                            billOffers.applyVoucherCode(code);
+                                            billOffers.refreshNow();
+                                        }}
+                                    />
+                                </View>
+                            )}
 
                             <Text style={styles.fieldLabel}>Payment Mode</Text>
                             <View style={styles.payRow}>
@@ -714,8 +853,15 @@ export default function DirectPOSScreen() {
                         </View>
 
                         <View style={styles.totalBar}>
-                            <Text style={styles.totalLabel}>Total Payable</Text>
-                            <Text style={styles.totalValue}>{inrFormat(cartTotal)}</Text>
+                            <View>
+                                <Text style={styles.totalLabel}>Total Payable</Text>
+                                {serverPreview?.pipeline && serverPreview.pipeline.totalDiscountINR > 0 && (
+                                    <Text style={{ fontSize: FontSize.xs, color: Colors.vegGreen }}>
+                                        Offers applied: -{inrFormat(serverPreview.pipeline.totalDiscountINR)}
+                                    </Text>
+                                )}
+                            </View>
+                            <Text style={styles.totalValue}>{inrFormat(effectiveTotal)}</Text>
                         </View>
 
                         <View style={styles.actionsRow}>
@@ -735,7 +881,7 @@ export default function DirectPOSScreen() {
                                     <ActivityIndicator color={Colors.white} />
                                 ) : (
                                     <Text style={styles.primaryBtnText}>
-                                        Settle {inrFormat(cartTotal)}
+                                        Settle {inrFormat(effectiveTotal)}
                                     </Text>
                                 )}
                             </TouchableOpacity>

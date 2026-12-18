@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     View,
     Text,
@@ -20,6 +20,20 @@ import { isValidIndianPhone } from '../../utils/validators';
 import { useTablesStore } from '../../store/tablesStore';
 import { useOrdersStore } from '../../store/ordersStore';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
+import {
+    ConsentCapture,
+    LoyaltyPanel,
+    OffersPanel,
+    Permission,
+    StampsLine,
+    WalletPanel,
+    clearBillOffersTab,
+    friendlyErrorMessage,
+    settleOrderBill,
+    useBillOffers,
+    useCanAny,
+    useCapabilities,
+} from '../../loyalty';
 
 interface BillPreview {
     order?: {
@@ -54,6 +68,30 @@ export default function BillingScreen() {
     const [loyaltyInfo, setLoyaltyInfo] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
 
+    const capabilities = useCapabilities();
+    // Waiter sees tier, balance, and earn preview; redemption/coupons/vouchers/wallet require billing/discount permission (matching web).
+    const canRedeemAndOffers = useCanAny([
+        Permission.INVOICE_CREATE,
+        Permission.APPLY_DISCOUNT,
+        Permission.LOYALTY_MANAGE,
+        Permission.SETTINGS_MANAGE,
+    ]);
+    const tabKey = `waiter_${orderId || 'bill'}`;
+    const billContext = useMemo(
+        () => ({
+            mode: 'ORDER' as const,
+            orderId,
+            paymentMode,
+            enabled: Boolean(orderId && !capabilities.legacyMode),
+        }),
+        [orderId, paymentMode, capabilities.legacyMode],
+    );
+    const billOffers = useBillOffers(tabKey, billContext);
+    const activePreview =
+        !capabilities.legacyMode && billOffers.preview
+            ? billOffers.preview
+            : preview;
+
     useEffect(() => {
         if (!orderId) return;
         Promise.all([
@@ -63,7 +101,10 @@ export default function BillingScreen() {
             .then(([bill, info]) => {
                 setPreview(bill);
                 if (info) setRestaurantInfo(info);
-                if (bill?.order?.customerPhone) setCustomerPhone(bill.order.customerPhone);
+                if (bill?.order?.customerPhone) {
+                    setCustomerPhone(bill.order.customerPhone);
+                    billOffers.setCustomer(bill.order.customerPhone, bill.order.customerName);
+                }
                 if (bill?.order?.customerName) setCustomerName(bill.order.customerName);
             })
             .catch((err: any) => Alert.alert('Error', err?.message || 'Could not load bill preview'))
@@ -74,6 +115,7 @@ export default function BillingScreen() {
         const digits = text.replace(/\D/g, '').slice(0, 10);
         setCustomerPhone(digits);
         setLoyaltyInfo(null);
+        billOffers.setCustomer(digits, customerName);
         if (isValidIndianPhone(digits)) {
             try {
                 const res = await api<{
@@ -105,16 +147,29 @@ export default function BillingScreen() {
 
         setLoading(true);
         try {
-            await api(Endpoints.BILLING_PAY, {
-                method: 'POST',
-                body: {
-                    orderId,
-                    paymentMode,
-                    amountPaidINR: preview?.grandTotalINR,
-                    customerPhone: cleanPhone,
-                    customerName: customerName.trim(),
-                },
-            });
+            if (billOffers.isPreviewEnabled) {
+                await billOffers.ensureFreshPreview();
+            }
+            const totalPayable = activePreview?.grandTotalINR ?? preview?.grandTotalINR;
+            const offersIntent =
+                !capabilities.legacyMode && canRedeemAndOffers
+                    ? billOffers.buildSettlementIntent()
+                    : { customerPhone: cleanPhone, customerName: customerName.trim() };
+
+            await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
+                settleOrderBill(
+                    {
+                        ...offersIntent,
+                        orderId,
+                        paymentMode,
+                        amountPaidINR: totalPayable,
+                        customerPhone: cleanPhone,
+                        customerName: customerName.trim(),
+                    },
+                    idempotencyKey,
+                ),
+            );
+            clearBillOffersTab(tabKey);
             ReactNativeHapticFeedback.trigger('notificationSuccess');
             await Promise.all([
                 useTablesStore.getState().fetchTables(),
@@ -124,7 +179,7 @@ export default function BillingScreen() {
                 { text: 'Done', onPress: () => navigation.popToTop() },
             ]);
         } catch (err: any) {
-            Alert.alert('Payment Failed', err?.message || 'Could not settle payment');
+            Alert.alert('Payment Failed', friendlyErrorMessage(err, 'Could not settle payment'));
         } finally {
             setLoading(false);
         }
@@ -140,7 +195,7 @@ export default function BillingScreen() {
             handlePay();
             return;
         }
-        const upiLink = `upi://pay?pa=${encodeURIComponent(restaurantInfo.upiId)}&pn=${encodeURIComponent(restaurantInfo.name || 'BhojanTech')}&am=${preview?.grandTotalINR || 0}&cu=INR`;
+        const upiLink = `upi://pay?pa=${encodeURIComponent(restaurantInfo.upiId)}&pn=${encodeURIComponent(restaurantInfo.name || 'BhojanTech')}&am=${activePreview?.grandTotalINR || 0}&cu=INR`;
         try {
             await Linking.openURL(upiLink);
             Alert.alert('Confirm UPI Payment', 'Did the UPI payment succeed?', [
@@ -218,17 +273,98 @@ export default function BillingScreen() {
                         <View style={styles.divider} />
                         <View style={styles.summaryRow}>
                             <Text style={styles.summLabel}>Subtotal (incl. GST)</Text>
-                            <Text style={styles.summValue}>{inrFormat(preview?.subtotalINR || 0)}</Text>
+                            <Text style={styles.summValue}>{inrFormat(activePreview?.subtotalINR || 0)}</Text>
                         </View>
+                        {!capabilities.legacyMode &&
+                            billOffers.preview?.pipeline &&
+                            billOffers.preview.pipeline.totalDiscountINR > 0 && (
+                                <View style={styles.summaryRow}>
+                                    <Text style={[styles.summLabel, { color: Colors.vegGreen }]}>Discounts & Offers</Text>
+                                    <Text style={[styles.summValue, { color: Colors.vegGreen }]}>
+                                        -{inrFormat(billOffers.preview.pipeline.totalDiscountINR)}
+                                    </Text>
+                                </View>
+                            )}
                         <View style={styles.summaryRow}>
                             <Text style={styles.summLabel}>Included GST</Text>
-                            <Text style={styles.summValue}>{inrFormat(preview?.totalGSTINR || 0)}</Text>
+                            <Text style={styles.summValue}>{inrFormat(activePreview?.totalGSTINR || 0)}</Text>
                         </View>
                         <View style={[styles.summaryRow, styles.grandRow]}>
                             <Text style={styles.grandLabel}>Grand Total</Text>
-                            <Text style={styles.grandValue}>{inrFormat(preview?.grandTotalINR || 0)}</Text>
+                            <Text style={styles.grandValue}>{inrFormat(activePreview?.grandTotalINR || 0)}</Text>
                         </View>
                     </View>
+
+                    {!capabilities.legacyMode && billOffers.preview && (
+                        <View style={{ marginBottom: Spacing.md }}>
+                            {billOffers.state.paymentStatusMessage && (
+                                <Text style={{ color: Colors.info, fontSize: FontSize.xs, marginBottom: 4 }}>
+                                    {billOffers.state.paymentStatusMessage}
+                                </Text>
+                            )}
+                            {capabilities.flags.loyaltyEnabled && billOffers.preview.customer && (
+                                <LoyaltyPanel
+                                    preview={billOffers.preview}
+                                    redeemPointsInput={billOffers.state.redeemPointsInput}
+                                    applyTierDiscount={billOffers.state.applyTierDiscount}
+                                    referralCode={billOffers.state.referralCode}
+                                    pointsOtpToken={billOffers.state.pointsOtpToken}
+                                    pointsOtpVerifiedPoints={billOffers.state.pointsOtpVerifiedPoints}
+                                    canRedeem={canRedeemAndOffers}
+                                    isLoading={billOffers.state.previewLoading}
+                                    disabled={loading}
+                                    offerError={billOffers.state.offerError}
+                                    onChangeRedeemPoints={billOffers.setRedeemPoints}
+                                    onToggleTierDiscount={billOffers.setApplyTierDiscount}
+                                    onChangeReferralCode={billOffers.setReferralCode}
+                                    onPointsOtpVerified={billOffers.setPointsOtp}
+                                />
+                            )}
+                            {canRedeemAndOffers &&
+                                (capabilities.flags.couponsEnabled || capabilities.flags.rewardsEnabled) && (
+                                    <OffersPanel
+                                        preview={billOffers.preview}
+                                        couponsEnabled={capabilities.flags.couponsEnabled}
+                                        rewardsEnabled={capabilities.flags.rewardsEnabled}
+                                        appliedCouponCodeInput={billOffers.state.couponCode}
+                                        appliedVoucherCodeInput={billOffers.state.voucherCode}
+                                        exclusivityMessage={billOffers.state.exclusivityMessage}
+                                        offerError={billOffers.state.offerError}
+                                        customerPhone={billOffers.state.customerPhone || customerPhone}
+                                        disabled={loading}
+                                        onApplyCoupon={billOffers.applyCouponCode}
+                                        onApplyVoucher={billOffers.applyVoucherCode}
+                                        onRemoveAutoCoupon={billOffers.removeAutoCoupon}
+                                        onRefreshPreview={billOffers.refreshNow}
+                                    />
+                                )}
+                            {capabilities.flags.stampsEnabled && (
+                                <StampsLine stamps={billOffers.preview.stampsPreview} />
+                            )}
+                            {canRedeemAndOffers && capabilities.flags.walletEnabled && (
+                                <WalletPanel
+                                    wallet={billOffers.preview.wallet}
+                                    customerPhone={billOffers.state.customerPhone || customerPhone}
+                                    walletAmountInput={billOffers.state.walletAmountInput}
+                                    walletOtpToken={billOffers.state.walletOtpToken}
+                                    walletOtpVerifiedAmountINR={billOffers.state.walletOtpVerifiedAmountINR}
+                                    grandTotalINR={activePreview?.grandTotalINR}
+                                    disabled={loading}
+                                    onChangeWalletAmount={billOffers.setWalletAmount}
+                                    onWalletOtpVerified={billOffers.setWalletOtp}
+                                />
+                            )}
+                            {canRedeemAndOffers && (
+                                <ConsentCapture
+                                    enabled={capabilities.flags.consentCaptureEnabled}
+                                    isNewCustomer={!billOffers.preview.customer || (billOffers.preview.customer.totalVisits ?? 0) === 0}
+                                    value={billOffers.state.consent}
+                                    disabled={loading}
+                                    onChange={billOffers.setConsent}
+                                />
+                            )}
+                        </View>
+                    )}
 
                     {/* Payment Mode */}
                     <Text style={styles.modeHeading}>Payment Mode</Text>
@@ -263,8 +399,8 @@ export default function BillingScreen() {
                         {loading
                             ? 'Settling Bill...'
                             : paymentMode === 'UPI' && restaurantInfo?.upiId
-                                ? `Pay via UPI · ${inrFormat(preview?.grandTotalINR || 0)}`
-                                : `Settle ${inrFormat(preview?.grandTotalINR || 0)}`}
+                                ? `Pay via UPI · ${inrFormat(activePreview?.grandTotalINR || 0)}`
+                                : `Settle ${inrFormat(activePreview?.grandTotalINR || 0)}`}
                     </Text>
                 </TouchableOpacity>
             </View>
