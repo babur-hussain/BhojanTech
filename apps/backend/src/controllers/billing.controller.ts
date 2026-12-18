@@ -19,6 +19,7 @@ import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { getISTDateISO, getISTDayRange } from '../utils/istDate';
 import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
+import { getCustomerInsightsAndSuggestions } from '../services/insights/customerInsights';
 import { recordConsentChangesBatch } from '../services/messaging';
 import {
   compensateRedemptionDebit,
@@ -730,7 +731,7 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
     });
 
     const lookupNow = new Date();
-    const [activeVouchers, activeRewards, stampsPreview, walletSummary] = await Promise.all([
+    const [activeVouchers, activeRewards, stampsPreview, walletSummary, insightsPayload] = await Promise.all([
       RewardVoucher.find({
         restaurantId,
         customerId: customer._id,
@@ -758,6 +759,11 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
         customerId: customer._id.toString(),
         billTotalINR: Number.isFinite(subtotalHint) && subtotalHint > 0 ? subtotalHint : undefined,
       }),
+      getCustomerInsightsAndSuggestions({
+        restaurantId,
+        customerId: customer._id.toString(),
+        now: lookupNow,
+      }).catch(() => ({ insights: null, suggestions: [] })),
     ]);
 
     const claimableRewards = await Promise.all(
@@ -807,7 +813,13 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       minimumRedemptionPoints: settings.minimumRedemptionPoints,
       maxRedemptionPercent: settings.maxRedemptionPercent ?? 100,
       redemptionValuePerPoint: +(1 / settings.pointsPerRupeeRedemption).toFixed(4),
-      maxRedeemablePoints: subtotalHint > 0 ? lookupPipe.maxRedeemablePoints : evalRes.maxRedeemablePoints,
+      maxRedeemablePoints:
+        subtotalHint > 0
+          ? Math.min(lookupPipe.maxRedeemablePoints, evalRes.maxRedeemablePoints)
+          : evalRes.maxRedeemablePoints,
+      redemptionOtpThresholdPoints: evalRes.redemptionOtpThresholdPoints ?? null,
+      maxPointsRedeemedPerCustomerPerDay: evalRes.maxPointsRedeemedPerCustomerPerDay ?? null,
+      remainingDailyRedeemPoints: evalRes.remainingDailyRedeemPoints ?? null,
       earnPreview: evalRes.earnPreview,
       expiringSoon: evalRes.expiringSoon,
       loyaltyRulesApplied: evalRes.earnPreview.breakdown,
@@ -815,6 +827,8 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
       claimableRewards,
       stampsPreview,
       wallet: walletSummary,
+      insights: insightsPayload.insights,
+      suggestions: insightsPayload.suggestions,
       lastOrdered: lastOrder?.items.map((i) => i.name).join(', ') || '',
     });
   } catch (err) {
