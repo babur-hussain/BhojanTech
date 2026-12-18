@@ -5,6 +5,7 @@ import { LoyaltyTxType } from '../models/LoyaltyTransaction';
 import { LoyaltyLotSource } from '../models/LoyaltyLot';
 import {
     applyReferralBonuses,
+    assertDailyPointsRedeemCap,
     commit,
     computeExpiryDate,
     computeMaxRedeemablePoints,
@@ -245,6 +246,20 @@ export async function redeemPoints(
         settings,
     });
     if ('error' in validation) return validation;
+
+    const capCheck = await assertDailyPointsRedeemCap({
+        restaurantId,
+        customerId,
+        requestedPoints: pointsToRedeem,
+        settings,
+        session: options.session,
+    });
+    if (capCheck.error) {
+        return {
+            error: capCheck.error,
+            maxAllowedPoints: capCheck.remainingDailyCap ?? 0,
+        };
+    }
 
     return consumeLotsFIFO({
         customerId,

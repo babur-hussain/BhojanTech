@@ -26,6 +26,7 @@ import {
   resolveTier,
 } from '../services/loyaltyService';
 import {
+  assertDailyPointsRedeemCap,
   commit as commitLoyalty,
   consumeLotsFIFO,
   evaluate as evaluateLoyalty,
@@ -67,9 +68,11 @@ import { WalletTopup } from '../models/WalletTopup';
 import { Wallet } from '../models/Wallet';
 import {
   computeWalletBalances,
+  consumePosPointsRedeemOtpToken,
   consumePosWalletSpendOtpToken,
   getOrInitWalletSettings,
   inrToPaise,
+  isPointsRedeemOtpRequired,
   paiseToInr,
   spend as spendFromWallet,
   spendReversal as reverseWalletSpend,
@@ -637,7 +640,10 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       wallet: walletSummary,
       pipeline: previewPipeline,
       earnPreview: evalRes.earnPreview,
-      maxRedeemablePoints: previewPipeline.maxRedeemablePoints,
+      maxRedeemablePoints: evalRes.maxRedeemablePoints ?? previewPipeline.maxRedeemablePoints,
+      redemptionOtpThresholdPoints: evalRes.redemptionOtpThresholdPoints ?? null,
+      maxPointsRedeemedPerCustomerPerDay: evalRes.maxPointsRedeemedPerCustomerPerDay ?? null,
+      remainingDailyRedeemPoints: evalRes.remainingDailyRedeemPoints ?? null,
       expiringSoon: evalRes.expiringSoon,
       loyaltyRulesApplied: evalRes.earnPreview.breakdown,
     });
@@ -905,6 +911,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       sendToKitchen = false,
       referralCode,
       redeemPoints: pointsToRedeem,
+      pointsOtpToken,
       couponCode,
       voucherCode,
       removeAutoCoupon = false,
@@ -1109,6 +1116,30 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
           ? { maxAllowedPoints: pipeline.redemptionMaxAllowedPoints }
           : {}),
       });
+    }
+
+    if (loyaltyCustomer && pipeline.redeemedPoints > 0) {
+      const dailyCap = await assertDailyPointsRedeemCap({
+        restaurantId: restaurantId as string,
+        customerId: loyaltyCustomer._id,
+        requestedPoints: pipeline.redeemedPoints,
+        settings: loyaltySettings,
+      });
+      if (dailyCap.error) {
+        return res.status(400).json({
+          error: dailyCap.error,
+          errorCode: 'DAILY_REDEEM_CAP_EXCEEDED',
+          maxAllowedPoints: dailyCap.remainingDailyCap ?? 0,
+        });
+      }
+      if (isPointsRedeemOtpRequired(loyaltySettings, pipeline.redeemedPoints)) {
+        await consumePosPointsRedeemOtpToken({
+          token: pointsOtpToken,
+          restaurantId: restaurantId as string,
+          customerId: loyaltyCustomer._id.toString(),
+          requiredPoints: pipeline.redeemedPoints,
+        });
+      }
     }
 
     const couponDiscountINR = pipeline.couponDiscountINR;
@@ -1701,6 +1732,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       sendToKitchen = false,
       referralCode,
       redeemPoints: pointsToRedeem,
+      pointsOtpToken,
       couponCode,
       voucherCode,
       removeAutoCoupon = false,
@@ -1839,6 +1871,33 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
               : {}),
           },
         };
+      }
+
+      if (loyaltyCustomer && pipeline.redeemedPoints > 0) {
+        const dailyCap = await assertDailyPointsRedeemCap({
+          restaurantId: restaurantId as string,
+          customerId: loyaltyCustomer._id,
+          requestedPoints: pipeline.redeemedPoints,
+          settings: loyaltySettings,
+        });
+        if (dailyCap.error) {
+          return {
+            statusCode: 400,
+            body: {
+              error: dailyCap.error,
+              errorCode: 'DAILY_REDEEM_CAP_EXCEEDED',
+              maxAllowedPoints: dailyCap.remainingDailyCap ?? 0,
+            },
+          };
+        }
+        if (isPointsRedeemOtpRequired(loyaltySettings, pipeline.redeemedPoints)) {
+          await consumePosPointsRedeemOtpToken({
+            token: pointsOtpToken,
+            restaurantId: restaurantId as string,
+            customerId: loyaltyCustomer._id.toString(),
+            requiredPoints: pipeline.redeemedPoints,
+          });
+        }
       }
 
       const couponDiscountINR = pipeline.couponDiscountINR;

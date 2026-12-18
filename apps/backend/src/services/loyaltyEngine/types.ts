@@ -51,6 +51,9 @@ export interface LoyaltyEvaluateOutput {
     availableBalance?: number;
     tierDiscountINR: number;
     maxRedeemablePoints: number;
+    redemptionOtpThresholdPoints?: number | null;
+    maxPointsRedeemedPerCustomerPerDay?: number | null;
+    remainingDailyRedeemPoints?: number | null;
     redemption: {
         points: number;
         discountINR: number;

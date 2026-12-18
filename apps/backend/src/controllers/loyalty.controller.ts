@@ -21,6 +21,12 @@ import {
     getExpiringPointsReport,
     invalidateRulesCache,
 } from '../services/loyaltyEngine';
+import {
+    consumePosPointsRedeemOtpToken,
+    isPointsRedeemOtpRequired,
+    requestPosPointsRedeemOtp,
+    verifyPosPointsRedeemOtp,
+} from '../services/walletService';
 import { LoyaltyLot } from '../models/LoyaltyLot';
 import { LoyaltyIncident } from '../models/LoyaltyIncident';
 import { Invoice } from '../models/Invoice';
@@ -72,6 +78,13 @@ const LOYALTY_SETTINGS_WHITELIST = [
     'msg91TemplateOtp',
     'msg91TemplateCampaign',
     'msg91TemplatePoints',
+    'offerBudgetPerCustomerQuarterINR',
+    'maxOffersPerCustomerPerMonth',
+    'maxPointsRedeemedPerCustomerPerDay',
+    'redemptionOtpThresholdPoints',
+    'anomalySettings',
+    'aiInsightsEnabled',
+    'aiDailyLimit',
 ] as const;
 
 function maskSecret(val?: string): string {
@@ -130,6 +143,13 @@ export const updateLoyaltySettings = async (req: AuthRequest, res: Response) => 
                 }
                 updateData[field] = validated[field];
             }
+        }
+
+        if (updateData.aiInsightsEnabled === true && !prevSettings.aiConsentAcknowledged?.acknowledged) {
+            return res.status(400).json({
+                error: 'AI consent disclosure must be acknowledged before enabling AI insights',
+                code: 'AI_CONSENT_REQUIRED',
+            });
         }
 
         const settings = await LoyaltySettings.findOneAndUpdate(
@@ -209,7 +229,7 @@ export const getCustomerTransactions = async (req: AuthRequest, res: Response) =
 export const redeemCustomerPoints = async (req: AuthRequest, res: Response) => {
     try {
         const { customerId } = req.params;
-        const { pointsToRedeem, orderId, billAmountINR } = req.body;
+        const { pointsToRedeem, orderId, billAmountINR, pointsOtpToken } = req.body;
         const hasDbOrderKey = typeof orderId === 'string' && mongoose.Types.ObjectId.isValid(orderId);
         // If orderId is present, LoyaltyTransaction enforces unique idempotencyKey redeem:<orderId>; otherwise fail closed in prod when Redis down
         if (
@@ -226,6 +246,15 @@ export const redeemCustomerPoints = async (req: AuthRequest, res: Response) => {
         const settings = await getOrInitSettings(restaurantId);
         if (settings.isEnabled === false) {
             return res.status(400).json({ error: 'Loyalty program is currently disabled' });
+        }
+
+        if (isPointsRedeemOtpRequired(settings, Number(pointsToRedeem || 0))) {
+            await consumePosPointsRedeemOtpToken({
+                token: pointsOtpToken,
+                restaurantId,
+                customerId,
+                requiredPoints: Number(pointsToRedeem),
+            });
         }
 
         let effectiveBillINR: number | undefined =
@@ -722,6 +751,50 @@ export const resolveLoyaltyIncident = async (req: AuthRequest, res: Response) =>
         }
         return res.json({ incident });
     } catch {
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+// ─── Points Redemption OTP (POS Preventive Control) ───────────────────────────
+
+export const requestPointsRedeemOtp = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId as string;
+        const { customerId, customerPhone, points } = req.body;
+        const r = await requestPosPointsRedeemOtp({
+            restaurantId,
+            customerId,
+            customerPhone,
+            points: Number(points),
+        });
+        return res.json(r);
+    } catch (err: any) {
+        if (err?.isOperational || err?.statusCode) {
+            return res.status(err.statusCode || 400).json({ error: err.message, errorCode: err.errorCode });
+        }
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const verifyPointsRedeemOtp = async (req: AuthRequest, res: Response) => {
+    try {
+        const restaurantId = req.user!.restaurantId as string;
+        const { customerId, customerPhone, points, otp } = req.body;
+        if (!otp || typeof otp !== 'string') {
+            return res.status(400).json({ error: 'OTP is required' });
+        }
+        const r = await verifyPosPointsRedeemOtp({
+            restaurantId,
+            customerId,
+            customerPhone,
+            points: Number(points),
+            otp: otp.trim(),
+        });
+        return res.json(r);
+    } catch (err: any) {
+        if (err?.isOperational || err?.statusCode) {
+            return res.status(err.statusCode || 400).json({ error: err.message, errorCode: err.errorCode });
+        }
         return res.status(500).json({ error: 'Server error' });
     }
 };

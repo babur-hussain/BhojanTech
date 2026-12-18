@@ -65,6 +65,24 @@ export interface ILoyaltySettings extends Document {
     msg91TemplateOtp?: string;
     msg91TemplateCampaign?: string;
     msg91TemplatePoints?: string;
+    // Insights, NBO, Anomaly Controls & Optional AI (all additive & safe defaults)
+    offerBudgetPerCustomerQuarterINR?: number;
+    maxOffersPerCustomerPerMonth?: number;
+    maxPointsRedeemedPerCustomerPerDay?: number | null;
+    redemptionOtpThresholdPoints?: number | null;
+    anomalySettings?: {
+        minSampleSize?: number;
+        zScoreThreshold?: number;
+        ownerWhatsAppAlerts?: boolean;
+    };
+    aiInsightsEnabled?: boolean;
+    aiConsentAcknowledged?: {
+        acknowledged: boolean;
+        actorUserId?: mongoose.Types.ObjectId;
+        acknowledgedAt?: Date;
+        noticeText?: string;
+    };
+    aiDailyLimit?: number;
 }
 
 const LoyaltySettingsSchema: Schema = new Schema(
@@ -134,6 +152,23 @@ const LoyaltySettingsSchema: Schema = new Schema(
         msg91TemplateOtp: { type: String },
         msg91TemplateCampaign: { type: String },
         msg91TemplatePoints: { type: String },
+        offerBudgetPerCustomerQuarterINR: { type: Number, default: 500, min: 0, max: 100000 },
+        maxOffersPerCustomerPerMonth: { type: Number, default: 2, min: 0, max: 50 },
+        maxPointsRedeemedPerCustomerPerDay: { type: Number, default: null, min: 1 },
+        redemptionOtpThresholdPoints: { type: Number, default: null, min: 1 },
+        anomalySettings: {
+            minSampleSize: { type: Number, default: 5, min: 3, max: 100 },
+            zScoreThreshold: { type: Number, default: 3.5, min: 1.5, max: 10 },
+            ownerWhatsAppAlerts: { type: Boolean, default: false },
+        },
+        aiInsightsEnabled: { type: Boolean, default: false },
+        aiConsentAcknowledged: {
+            acknowledged: { type: Boolean, default: false },
+            actorUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+            acknowledgedAt: { type: Date },
+            noticeText: { type: String },
+        },
+        aiDailyLimit: { type: Number, default: 5, min: 1, max: 50 },
     },
     { timestamps: true }
 );

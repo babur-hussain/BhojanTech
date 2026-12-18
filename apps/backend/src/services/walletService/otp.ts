@@ -9,93 +9,134 @@ import { AppError } from '../../utils/AppError';
 import { getOrInitWalletSettings } from './core';
 import { inrToPaise } from './rules';
 
-const WALLET_OTP_TTL_SECONDS = 10 * 60;
-const WALLET_TOKEN_TTL_SECONDS = 5 * 60;
+export type PosOtpPurpose = 'WALLET_SPEND' | 'POINTS_REDEEM';
+
+const OTP_TTL_SECONDS = 10 * 60;
+const TOKEN_TTL_SECONDS = 5 * 60;
 
 // In-memory fallbacks when Redis is unavailable (single-node / test env)
-const fallbackOtpStore = new Map<string, { hash: string; amountPaise: number; expAt: number }>();
+const fallbackOtpStore = new Map<string, { hash: string; value: number; expAt: number }>();
 const fallbackTokenJti = new Map<string, number>();
 
-function otpRedisKey(restaurantId: string, customerId: string): string {
-  return `wallet:otp:${restaurantId}:${customerId}`;
+let otpTestHook: ((info: { purpose: PosOtpPurpose; restaurantId: string; customerId: string; phone: string; otp: string; value: number }) => void) | null = null;
+
+/** Test-only hook to observe generated OTPs without exposing OTPs in HTTP responses. */
+export function setOtpTestHookForTesting(
+  fn: ((info: { purpose: PosOtpPurpose; restaurantId: string; customerId: string; phone: string; otp: string; value: number }) => void) | null
+): void {
+  if (process.env.NODE_ENV !== 'test') return;
+  otpTestHook = fn;
 }
 
-function jtiRedisKey(jti: string): string {
-  return `wallet:otptok:${jti}`;
+function otpRedisKey(purpose: PosOtpPurpose, restaurantId: string, customerId: string): string {
+  return purpose === 'WALLET_SPEND'
+    ? `wallet:otp:${restaurantId}:${customerId}`
+    : `pos_otp:${purpose}:${restaurantId}:${customerId}`;
 }
 
-export async function requestPosWalletSpendOtp(params: {
+function jtiRedisKey(purpose: PosOtpPurpose, jti: string): string {
+  return purpose === 'WALLET_SPEND' ? `wallet:otptok:${jti}` : `pos_otptok:${purpose}:${jti}`;
+}
+
+async function resolveCustomerForOtp(params: {
   restaurantId: string;
-  customerPhone: string;
-  amountINR: number;
-}): Promise<{ sent: boolean; message: string }> {
-  const { restaurantId, customerPhone, amountINR } = params;
-  const settings = await getOrInitWalletSettings(restaurantId);
-  if (!settings.walletEnabled) {
-    throw new AppError('Store wallet is currently disabled', 400, 'WALLET_DISABLED');
+  customerPhone?: string;
+  customerId?: string;
+}) {
+  if (params.customerId) {
+    const c = await Customer.findOne({ _id: params.customerId, restaurantId: params.restaurantId });
+    if (c) return c;
   }
+  if (params.customerPhone) {
+    const c = await Customer.findByPhone(params.restaurantId, params.customerPhone);
+    if (c) return c;
+  }
+  return null;
+}
 
-  const customer = await Customer.findByPhone(restaurantId, customerPhone);
+export async function requestPosOtp(params: {
+  purpose: PosOtpPurpose;
+  restaurantId: string;
+  customerPhone?: string;
+  customerId?: string;
+  boundValue: number; // amountPaise for WALLET_SPEND, points for POINTS_REDEEM
+}): Promise<{ sent: boolean; message: string }> {
+  const { purpose, restaurantId, customerPhone, customerId, boundValue } = params;
+  const customer = await resolveCustomerForOtp({ restaurantId, customerPhone, customerId });
   if (!customer) {
     throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
   }
-
-  const amountPaise = inrToPaise(amountINR);
-  if (amountPaise <= 0) {
-    throw new AppError('Invalid spend amount', 400, 'INVALID_AMOUNT');
+  if (!Number.isFinite(boundValue) || boundValue <= 0) {
+    throw new AppError('Invalid OTP bound value', 400, 'INVALID_AMOUNT');
   }
 
   const otp = crypto.randomInt(100000, 999999).toString();
   const hash = await bcrypt.hash(otp, 10);
-  const key = otpRedisKey(restaurantId, customer._id.toString());
-  const payload = JSON.stringify({ hash, amountPaise });
+  const key = otpRedisKey(purpose, restaurantId, customer._id.toString());
+  const payload = JSON.stringify({ hash, value: boundValue });
 
   if (redis.status === 'ready') {
     try {
-      await redis.set(key, payload, 'EX', WALLET_OTP_TTL_SECONDS);
+      await redis.set(key, payload, 'EX', OTP_TTL_SECONDS);
     } catch {
-      fallbackOtpStore.set(key, { hash, amountPaise, expAt: Date.now() + WALLET_OTP_TTL_SECONDS * 1000 });
+      fallbackOtpStore.set(key, { hash, value: boundValue, expAt: Date.now() + OTP_TTL_SECONDS * 1000 });
     }
   } else {
-    fallbackOtpStore.set(key, { hash, amountPaise, expAt: Date.now() + WALLET_OTP_TTL_SECONDS * 1000 });
+    fallbackOtpStore.set(key, { hash, value: boundValue, expAt: Date.now() + OTP_TTL_SECONDS * 1000 });
+  }
+
+  if (process.env.NODE_ENV === 'test' && otpTestHook) {
+    otpTestHook({
+      purpose,
+      restaurantId,
+      customerId: customer._id.toString(),
+      phone: customer.phone,
+      otp,
+      value: boundValue,
+    });
   }
 
   const loyaltySettings = await getOrInitSettings(restaurantId);
   let smsSent = false;
-  if (loyaltySettings.msg91AuthKey) {
-    smsSent = await sendOTP(customerPhone, otp, {
+  if (loyaltySettings.msg91AuthKey && customer.phone) {
+    smsSent = await sendOTP(customer.phone, otp, {
       authKey: loyaltySettings.msg91AuthKey,
       senderId: loyaltySettings.msg91SenderId,
       language: loyaltySettings.smsLanguage,
     });
   }
 
+  const label = purpose === 'POINTS_REDEEM' ? 'Points redemption OTP' : 'Wallet OTP';
   return {
     sent: smsSent,
-    message: smsSent ? 'Wallet OTP sent to customer' : 'Wallet OTP generated (SMS gateway not configured)',
+    message: smsSent ? `${label} sent to customer` : `${label} generated (SMS gateway not configured)`,
   };
 }
 
-export async function verifyPosWalletSpendOtp(params: {
+export async function verifyPosOtp(params: {
+  purpose: PosOtpPurpose;
   restaurantId: string;
-  customerPhone: string;
-  amountINR: number;
+  customerPhone?: string;
+  customerId?: string;
+  boundValue: number;
   otp: string;
-}): Promise<{ walletOtpToken: string; expiresInSeconds: number; amountPaise: number }> {
-  const { restaurantId, customerPhone, amountINR, otp } = params;
-  const customer = await Customer.findByPhone(restaurantId, customerPhone);
+}): Promise<{ token: string; expiresInSeconds: number; boundValue: number; customerId: string }> {
+  const { purpose, restaurantId, customerPhone, customerId, boundValue, otp } = params;
+  const customer = await resolveCustomerForOtp({ restaurantId, customerPhone, customerId });
   if (!customer) {
     throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
   }
 
-  const amountPaise = inrToPaise(amountINR);
-  const key = otpRedisKey(restaurantId, customer._id.toString());
+  const key = otpRedisKey(purpose, restaurantId, customer._id.toString());
+  let stored: { hash: string; value: number } | null = null;
 
-  let stored: { hash: string; amountPaise: number } | null = null;
   if (redis.status === 'ready') {
     try {
       const raw = await redis.get(key);
-      if (raw) stored = JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        stored = { hash: parsed.hash, value: Number(parsed.value ?? parsed.amountPaise ?? 0) };
+      }
     } catch {
       stored = null;
     }
@@ -103,29 +144,36 @@ export async function verifyPosWalletSpendOtp(params: {
   if (!stored) {
     const fb = fallbackOtpStore.get(key);
     if (fb && fb.expAt > Date.now()) {
-      stored = { hash: fb.hash, amountPaise: fb.amountPaise };
+      stored = { hash: fb.hash, value: fb.value };
     }
   }
 
   if (!stored) {
-    throw new AppError('No active wallet OTP found or OTP expired', 401, 'OTP_EXPIRED');
+    throw new AppError('No active OTP found or OTP expired', 401, 'OTP_EXPIRED');
   }
 
-  if (stored.amountPaise < amountPaise) {
-    throw new AppError('OTP was requested for a lower wallet amount', 401, 'OTP_AMOUNT_MISMATCH');
+  if (stored.value < boundValue) {
+    throw new AppError(
+      purpose === 'POINTS_REDEEM'
+        ? 'OTP was requested for fewer points'
+        : 'OTP was requested for a lower wallet amount',
+      401,
+      'OTP_AMOUNT_MISMATCH'
+    );
   }
 
   const match = await bcrypt.compare(otp, stored.hash);
   if (!match) {
-    throw new AppError('Invalid wallet OTP', 401, 'INVALID_OTP');
+    throw new AppError('Invalid OTP', 401, 'INVALID_OTP');
   }
 
-  // Clear OTP once verified
   fallbackOtpStore.delete(key);
   if (redis.status === 'ready') {
     try {
       await redis.del(key);
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }
 
   const JWT_SECRET = process.env.JWT_SECRET;
@@ -134,44 +182,58 @@ export async function verifyPosWalletSpendOtp(params: {
   }
 
   const jti = crypto.randomUUID();
-  const jKey = jtiRedisKey(jti);
+  const jKey = jtiRedisKey(purpose, jti);
   if (redis.status === 'ready') {
     try {
-      await redis.set(jKey, '1', 'EX', WALLET_TOKEN_TTL_SECONDS);
+      await redis.set(jKey, '1', 'EX', TOKEN_TTL_SECONDS);
     } catch {
-      fallbackTokenJti.set(jti, Date.now() + WALLET_TOKEN_TTL_SECONDS * 1000);
+      fallbackTokenJti.set(jti, Date.now() + TOKEN_TTL_SECONDS * 1000);
     }
   } else {
-    fallbackTokenJti.set(jti, Date.now() + WALLET_TOKEN_TTL_SECONDS * 1000);
+    fallbackTokenJti.set(jti, Date.now() + TOKEN_TTL_SECONDS * 1000);
   }
 
-  const walletOtpToken = jwt.sign(
-    {
-      type: 'wallet_spend_otp',
-      jti,
-      restaurantId: restaurantId.toString(),
-      customerId: customer._id.toString(),
-      amountPaise,
-    },
-    JWT_SECRET,
-    { expiresIn: WALLET_TOKEN_TTL_SECONDS }
-  );
+  const claims: Record<string, any> = {
+    type: purpose === 'WALLET_SPEND' ? 'wallet_spend_otp' : 'pos_otp',
+    purpose,
+    jti,
+    restaurantId: restaurantId.toString(),
+    customerId: customer._id.toString(),
+    boundValue,
+    ...(purpose === 'WALLET_SPEND' ? { amountPaise: boundValue } : { points: boundValue }),
+  };
 
-  return { walletOtpToken, expiresInSeconds: WALLET_TOKEN_TTL_SECONDS, amountPaise };
+  const token = jwt.sign(claims, JWT_SECRET, { expiresIn: TOKEN_TTL_SECONDS });
+  return {
+    token,
+    expiresInSeconds: TOKEN_TTL_SECONDS,
+    boundValue,
+    customerId: customer._id.toString(),
+  };
 }
 
-/**
- * Verifies and atomically consumes a single-use wallet spend OTP token.
- */
-export async function consumePosWalletSpendOtpToken(params: {
+export async function consumePosOtpToken(params: {
+  purpose: PosOtpPurpose;
   token: string | undefined;
   restaurantId: string;
   customerId: string;
-  requiredAmountPaise: number;
+  requiredValue: number;
 }): Promise<void> {
-  const { token, restaurantId, customerId, requiredAmountPaise } = params;
+  const { purpose, token, restaurantId, customerId, requiredValue } = params;
+  const requiredCode = purpose === 'POINTS_REDEEM' ? 'POINTS_OTP_REQUIRED' : 'WALLET_OTP_REQUIRED';
+  const invalidCode = purpose === 'POINTS_REDEEM' ? 'POINTS_OTP_INVALID' : 'WALLET_OTP_INVALID';
+  const mismatchCode = purpose === 'POINTS_REDEEM' ? 'POINTS_OTP_MISMATCH' : 'WALLET_OTP_MISMATCH';
+  const amtCode = purpose === 'POINTS_REDEEM' ? 'POINTS_OTP_AMOUNT_MISMATCH' : 'WALLET_OTP_AMOUNT_MISMATCH';
+  const replayCode = purpose === 'POINTS_REDEEM' ? 'POINTS_OTP_REPLAYED' : 'WALLET_OTP_REPLAYED';
+
   if (!token) {
-    throw new AppError('Customer OTP verification is required for this wallet spend', 400, 'WALLET_OTP_REQUIRED');
+    throw new AppError(
+      purpose === 'POINTS_REDEEM'
+        ? 'Customer OTP verification is required for this points redemption'
+        : 'Customer OTP verification is required for this wallet spend',
+      400,
+      requiredCode
+    );
   }
 
   const JWT_SECRET = process.env.JWT_SECRET;
@@ -183,24 +245,27 @@ export async function consumePosWalletSpendOtpToken(params: {
   try {
     decoded = jwt.verify(token, JWT_SECRET);
   } catch {
-    throw new AppError('Wallet OTP verification expired or invalid', 401, 'WALLET_OTP_INVALID');
+    throw new AppError('OTP verification expired or invalid', 401, invalidCode);
   }
 
+  const expectedType = purpose === 'WALLET_SPEND' ? 'wallet_spend_otp' : 'pos_otp';
+  const purposeMatches = decoded?.purpose ? decoded.purpose === purpose : decoded?.type === expectedType;
+
   if (
-    decoded?.type !== 'wallet_spend_otp' ||
+    !purposeMatches ||
     !decoded?.jti ||
     String(decoded.restaurantId) !== String(restaurantId) ||
     String(decoded.customerId) !== String(customerId)
   ) {
-    throw new AppError('Wallet OTP token does not match customer or restaurant', 401, 'WALLET_OTP_MISMATCH');
+    throw new AppError('OTP token does not match customer or restaurant', 401, mismatchCode);
   }
 
-  if (Number(decoded.amountPaise || 0) < requiredAmountPaise) {
-    throw new AppError('Wallet OTP token amount is less than the requested spend amount', 401, 'WALLET_OTP_AMOUNT_MISMATCH');
+  const tokenValue = Number(decoded.boundValue ?? decoded.amountPaise ?? decoded.points ?? 0);
+  if (tokenValue < requiredValue) {
+    throw new AppError('OTP token value is less than the requested amount', 401, amtCode);
   }
 
-  // Atomically consume single-use jti
-  const jKey = jtiRedisKey(decoded.jti);
+  const jKey = jtiRedisKey(purpose, decoded.jti);
   let consumed = false;
   if (redis.status === 'ready') {
     try {
@@ -219,6 +284,129 @@ export async function consumePosWalletSpendOtpToken(params: {
   }
 
   if (!consumed) {
-    throw new AppError('Wallet OTP token has already been used or expired', 401, 'WALLET_OTP_REPLAYED');
+    throw new AppError('OTP token has already been used or expired', 401, replayCode);
   }
+}
+
+// ─── Wallet Spend OTP Wrappers (backwards-compatible API) ────────────────────
+
+export async function requestPosWalletSpendOtp(params: {
+  restaurantId: string;
+  customerPhone: string;
+  amountINR: number;
+}): Promise<{ sent: boolean; message: string }> {
+  const settings = await getOrInitWalletSettings(params.restaurantId);
+  if (!settings.walletEnabled) {
+    throw new AppError('Store wallet is currently disabled', 400, 'WALLET_DISABLED');
+  }
+  const amountPaise = inrToPaise(params.amountINR);
+  return requestPosOtp({
+    purpose: 'WALLET_SPEND',
+    restaurantId: params.restaurantId,
+    customerPhone: params.customerPhone,
+    boundValue: amountPaise,
+  });
+}
+
+export async function verifyPosWalletSpendOtp(params: {
+  restaurantId: string;
+  customerPhone: string;
+  amountINR: number;
+  otp: string;
+}): Promise<{ walletOtpToken: string; expiresInSeconds: number; amountPaise: number }> {
+  const amountPaise = inrToPaise(params.amountINR);
+  const res = await verifyPosOtp({
+    purpose: 'WALLET_SPEND',
+    restaurantId: params.restaurantId,
+    customerPhone: params.customerPhone,
+    boundValue: amountPaise,
+    otp: params.otp,
+  });
+  return {
+    walletOtpToken: res.token,
+    expiresInSeconds: res.expiresInSeconds,
+    amountPaise: res.boundValue,
+  };
+}
+
+export async function consumePosWalletSpendOtpToken(params: {
+  token: string | undefined;
+  restaurantId: string;
+  customerId: string;
+  requiredAmountPaise: number;
+}): Promise<void> {
+  return consumePosOtpToken({
+    purpose: 'WALLET_SPEND',
+    token: params.token,
+    restaurantId: params.restaurantId,
+    customerId: params.customerId,
+    requiredValue: params.requiredAmountPaise,
+  });
+}
+
+// ─── Points Redemption OTP Wrappers ──────────────────────────────────────────
+
+export function isPointsRedeemOtpRequired(
+  settings: { redemptionOtpThresholdPoints?: number | null } | null | undefined,
+  points: number
+): boolean {
+  const threshold = settings?.redemptionOtpThresholdPoints;
+  return threshold != null && threshold > 0 && points >= threshold;
+}
+
+export async function requestPosPointsRedeemOtp(params: {
+  restaurantId: string;
+  customerPhone?: string;
+  customerId?: string;
+  points: number;
+}): Promise<{ sent: boolean; message: string }> {
+  const pts = Math.trunc(Number(params.points));
+  if (!Number.isFinite(pts) || pts <= 0) {
+    throw new AppError('Points must be a positive integer', 400, 'INVALID_POINTS');
+  }
+  return requestPosOtp({
+    purpose: 'POINTS_REDEEM',
+    restaurantId: params.restaurantId,
+    customerPhone: params.customerPhone,
+    customerId: params.customerId,
+    boundValue: pts,
+  });
+}
+
+export async function verifyPosPointsRedeemOtp(params: {
+  restaurantId: string;
+  customerPhone?: string;
+  customerId?: string;
+  points: number;
+  otp: string;
+}): Promise<{ pointsOtpToken: string; expiresInSeconds: number; points: number }> {
+  const pts = Math.trunc(Number(params.points));
+  const res = await verifyPosOtp({
+    purpose: 'POINTS_REDEEM',
+    restaurantId: params.restaurantId,
+    customerPhone: params.customerPhone,
+    customerId: params.customerId,
+    boundValue: pts,
+    otp: params.otp,
+  });
+  return {
+    pointsOtpToken: res.token,
+    expiresInSeconds: res.expiresInSeconds,
+    points: res.boundValue,
+  };
+}
+
+export async function consumePosPointsRedeemOtpToken(params: {
+  token: string | undefined;
+  restaurantId: string;
+  customerId: string;
+  requiredPoints: number;
+}): Promise<void> {
+  return consumePosOtpToken({
+    purpose: 'POINTS_REDEEM',
+    token: params.token,
+    restaurantId: params.restaurantId,
+    customerId: params.customerId,
+    requiredValue: params.requiredPoints,
+  });
 }

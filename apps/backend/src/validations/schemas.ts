@@ -237,6 +237,19 @@ export const loyaltySettingsBodySchema = z.object({
   msg91TemplateOtp: z.string().optional(),
   msg91TemplateCampaign: z.string().optional(),
   msg91TemplatePoints: z.string().optional(),
+  offerBudgetPerCustomerQuarterINR: z.number().min(0).max(100000).optional(),
+  maxOffersPerCustomerPerMonth: z.number().int().min(0).max(50).optional(),
+  maxPointsRedeemedPerCustomerPerDay: z.number().int().min(1).nullable().optional(),
+  redemptionOtpThresholdPoints: z.number().int().min(1).nullable().optional(),
+  anomalySettings: z
+    .object({
+      minSampleSize: z.number().int().min(3).max(100).optional(),
+      zScoreThreshold: z.number().min(1.5).max(10).optional(),
+      ownerWhatsAppAlerts: z.boolean().optional(),
+    })
+    .optional(),
+  aiInsightsEnabled: z.boolean().optional(),
+  aiDailyLimit: z.number().int().min(1).max(50).optional(),
 });
 
 const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;

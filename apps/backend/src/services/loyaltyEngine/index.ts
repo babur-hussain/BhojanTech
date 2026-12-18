@@ -7,6 +7,8 @@ import { ILoyaltySettings, LoyaltySettings } from '../../models/LoyaltySettings'
 import { LoyaltyTransaction } from '../../models/LoyaltyTransaction';
 import { Order } from '../../models/Order';
 import { redis } from '../../config/redis';
+import { TierTransition } from '../../models/TierTransition';
+import { getISTDateISO, getISTDayRange } from '../../utils/istDate';
 import { AppError } from '../../utils/AppError';
 import { runInTransaction } from '../../utils/transaction';
 import { publishLoyaltyEvent } from './events';
@@ -183,6 +185,55 @@ export function validateRedemptionRequest(params: {
     return { discountINR };
 }
 
+export async function getCustomerPointsRedeemedTodayIST(
+    restaurantId: string | mongoose.Types.ObjectId,
+    customerId: string | mongoose.Types.ObjectId,
+    now: Date = new Date(),
+    session?: ClientSession | null
+): Promise<number> {
+    const { start, end } = getISTDayRange(getISTDateISO(now));
+    const agg = await LoyaltyTransaction.aggregate([
+        {
+            $match: {
+                restaurantId: new mongoose.Types.ObjectId(restaurantId.toString()),
+                customerId: new mongoose.Types.ObjectId(customerId.toString()),
+                type: 'REDEEMED',
+                createdAt: { $gte: start, $lte: end },
+            },
+        },
+        { $group: { _id: null, total: { $sum: { $abs: '$points' } } } },
+    ]).session(session || null);
+    return Number(agg[0]?.total || 0);
+}
+
+export async function assertDailyPointsRedeemCap(params: {
+    restaurantId: string;
+    customerId: string | mongoose.Types.ObjectId;
+    requestedPoints: number;
+    settings: ILoyaltySettings;
+    now?: Date;
+    session?: ClientSession | null;
+}): Promise<{ remainingDailyCap: number | null; error?: string }> {
+    const maxDaily = params.settings.maxPointsRedeemedPerCustomerPerDay;
+    if (maxDaily == null || maxDaily <= 0) {
+        return { remainingDailyCap: null };
+    }
+    const redeemedToday = await getCustomerPointsRedeemedTodayIST(
+        params.restaurantId,
+        params.customerId,
+        params.now || new Date(),
+        params.session
+    );
+    const remaining = Math.max(0, maxDaily - redeemedToday);
+    if (params.requestedPoints > remaining) {
+        return {
+            remainingDailyCap: remaining,
+            error: `Daily points redemption limit is ${maxDaily} pts/day (remaining today: ${remaining} pts)`,
+        };
+    }
+    return { remainingDailyCap: remaining };
+}
+
 async function resolveCustomer(
     restaurantId: string,
     customerRef?: { id?: string; phone?: string },
@@ -267,30 +318,55 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
 
     const maxByBill = enabled ? computeMaxRedeemablePoints(billAfterOtherDiscountsINR, settings) : 0;
     const availableBalance = Math.max(0, (customer?.loyaltyPoints || 0) - (customer?.heldPoints || 0));
-    const maxRedeemablePoints = enabled ? Math.min(availableBalance, maxByBill) : 0;
+    let remainingDailyRedeemPoints: number | null = null;
+    if (enabled && customer && settings.maxPointsRedeemedPerCustomerPerDay != null && settings.maxPointsRedeemedPerCustomerPerDay > 0) {
+        const redeemedToday = await getCustomerPointsRedeemedTodayIST(
+            input.restaurantId,
+            customer._id,
+            input.at,
+            null
+        );
+        remainingDailyRedeemPoints = Math.max(0, settings.maxPointsRedeemedPerCustomerPerDay - redeemedToday);
+    }
+    const maxRedeemablePoints = enabled
+        ? Math.min(
+              availableBalance,
+              maxByBill,
+              remainingDailyRedeemPoints !== null ? remainingDailyRedeemPoints : Number.MAX_SAFE_INTEGER
+          )
+        : 0;
 
     let redemption: LoyaltyEvaluateOutput['redemption'] = { points: 0, discountINR: 0 };
     if (input.requestedRedeemPoints && input.requestedRedeemPoints > 0) {
-        const validation = validateRedemptionRequest({
-            pointsToRedeem: input.requestedRedeemPoints,
-            customerBalance: availableBalance,
-            billAfterOtherDiscountsINR,
-            settings,
-        });
-        if ('error' in validation) {
+        if (remainingDailyRedeemPoints !== null && input.requestedRedeemPoints > remainingDailyRedeemPoints) {
             redemption = {
                 points: 0,
                 discountINR: 0,
-                error: validation.error,
-                ...(validation.maxAllowedPoints !== undefined
-                    ? { maxAllowedPoints: validation.maxAllowedPoints }
-                    : {}),
+                error: `Daily points redemption limit is ${settings.maxPointsRedeemedPerCustomerPerDay} pts/day (remaining today: ${remainingDailyRedeemPoints} pts)`,
+                maxAllowedPoints: maxRedeemablePoints,
             };
         } else {
-            redemption = {
-                points: input.requestedRedeemPoints,
-                discountINR: validation.discountINR,
-            };
+            const validation = validateRedemptionRequest({
+                pointsToRedeem: input.requestedRedeemPoints,
+                customerBalance: availableBalance,
+                billAfterOtherDiscountsINR,
+                settings,
+            });
+            if ('error' in validation) {
+                redemption = {
+                    points: 0,
+                    discountINR: 0,
+                    error: validation.error,
+                    ...(validation.maxAllowedPoints !== undefined
+                        ? { maxAllowedPoints: validation.maxAllowedPoints }
+                        : {}),
+                };
+            } else {
+                redemption = {
+                    points: input.requestedRedeemPoints,
+                    discountINR: validation.discountINR,
+                };
+            }
         }
     }
 
@@ -349,6 +425,9 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
         availableBalance,
         tierDiscountINR,
         maxRedeemablePoints,
+        redemptionOtpThresholdPoints: settings.redemptionOtpThresholdPoints ?? null,
+        maxPointsRedeemedPerCustomerPerDay: settings.maxPointsRedeemedPerCustomerPerDay ?? null,
+        remainingDailyRedeemPoints,
         redemption,
         earnBaseINR,
         earnPreview,
@@ -560,6 +639,16 @@ export async function commit(
             customer.tier = tierConfig.name as CustomerTier;
             if (!prevCfg || tierConfig.minSpend > prevCfg.minSpend) {
                 customer.tierSince = at;
+                TierTransition.create({
+                    restaurantId: input.restaurantId,
+                    branchId: input.branchId || null,
+                    customerId: customer._id,
+                    fromTier: prevTierName,
+                    toTier: tierConfig.name,
+                    direction: 'UPGRADE',
+                    date: getISTDateISO(at),
+                    at,
+                }).catch(() => {});
                 publishLoyaltyEvent({
                     type: 'TIER_UPGRADED',
                     restaurantId: input.restaurantId,
@@ -589,6 +678,18 @@ export async function commit(
             : 0;
 
     if (!input.skipRedemption && input.requestedRedeemPoints && input.requestedRedeemPoints > 0) {
+        const capCheck = await assertDailyPointsRedeemCap({
+            restaurantId: input.restaurantId,
+            customerId: customer._id,
+            requestedPoints: input.requestedRedeemPoints,
+            settings,
+            now: at,
+            session,
+        });
+        if (capCheck.error) {
+            throw new AppError(capCheck.error, 400, 'DAILY_REDEEM_CAP_EXCEEDED');
+        }
+
         const billAfterOtherDiscountsINR = Math.max(
             0,
             +(input.subtotalINR - input.discountsINR - tierDiscountINR).toFixed(2)
@@ -680,6 +781,16 @@ export async function commit(
             customer.tierValidUntil = computeTierValidUntil(at, windowMonths, graceDays);
             tierConfig = qualifiedTier;
             customerTierDirty = true;
+            TierTransition.create({
+                restaurantId: input.restaurantId,
+                branchId: input.branchId || null,
+                customerId: customer._id,
+                fromTier,
+                toTier: qualifiedTier.name,
+                direction: 'UPGRADE',
+                date: getISTDateISO(at),
+                at,
+            }).catch(() => {});
             publishLoyaltyEvent({
                 type: 'TIER_UPGRADED',
                 restaurantId: input.restaurantId,
