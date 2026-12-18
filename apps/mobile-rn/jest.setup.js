@@ -5,6 +5,29 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: jest.fn(async () => {}),
 }));
 
+jest.mock('react-native-keychain', () => {
+    const store = new Map();
+    return {
+        ACCESSIBLE: {
+            AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'AccessibleAfterFirstUnlockThisDeviceOnly',
+        },
+        setGenericPassword: jest.fn(async (username, password, opts) => {
+            const service = opts?.service || 'default';
+            store.set(service, { username, password, service, storage: 'keychain' });
+            return { service, storage: 'keychain' };
+        }),
+        getGenericPassword: jest.fn(async (opts) => {
+            const service = opts?.service || 'default';
+            return store.get(service) || false;
+        }),
+        resetGenericPassword: jest.fn(async (opts) => {
+            const service = opts?.service || 'default';
+            store.delete(service);
+            return true;
+        }),
+    };
+});
+
 jest.mock('react-native-mmkv', () => ({
     MMKV: jest.fn().mockImplementation(() => {
         const map = new Map();

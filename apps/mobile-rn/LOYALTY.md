@@ -82,7 +82,8 @@ Audited in `src/services/offline.ts`:
 - `src/loyalty/safeLogger.ts` masks Indian phone numbers, 6-digit OTPs, JWT tokens, and sensitive fields (`phone`, `otp`, `code`, `voucherCode`, `giftCardCode`, `*OtpToken`, `token`) before logging.
 - `walletOtpToken` and `pointsOtpToken` live strictly inside `useBillOffers` memory, invalidate if the entered amount/points increase or phone changes, and clear on payment completion, logout, or branch switch.
 - `GiftCardIssueScreen` clears the revealed gift card code on explicit close, screen unmount, session clear (logout/branch switch), or when app returns after > 30 seconds in background.
-- Zero new native dependencies were added (`Share` uses built-in `react-native`).
+- Auth `token` and `refreshToken` are stored exclusively in OS Keychain/Keystore via `react-native-keychain` (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), with transparent migration stripping legacy tokens from `AsyncStorage`.
+- Zero new native dependencies were added (`Share` uses built-in `react-native`; `react-native-keychain` was already linked in iOS & Android).
 
 ---
 

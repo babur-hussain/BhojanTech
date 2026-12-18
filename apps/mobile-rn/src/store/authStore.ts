@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Keychain from 'react-native-keychain';
 import { create } from 'zustand';
 import { UserRole } from '../types';
 import { registerAuthHandlers, setAuthToken, setRefreshToken } from '../services/api';
@@ -11,6 +12,7 @@ import {
 } from '../loyalty/capabilitiesStore';
 
 const AUTH_STORAGE_KEY = '@bhojantech/auth_session';
+const AUTH_KEYCHAIN_SERVICE = 'com.bhojantech.auth_tokens';
 
 export interface AuthUser {
     id: string;
@@ -56,12 +58,42 @@ interface AuthState {
 async function persistSession(session: StoredSession | null) {
     try {
         if (session) {
-            await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+            await Keychain.setGenericPassword(
+                session.user.id || 'session',
+                JSON.stringify({
+                    token: session.token,
+                    refreshToken: session.refreshToken || null,
+                }),
+                {
+                    service: AUTH_KEYCHAIN_SERVICE,
+                    accessible: Keychain.ACCESSIBLE.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+                },
+            );
+            // Store non-secret user metadata only in AsyncStorage; never write tokens in plaintext storage.
+            await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ user: session.user }));
         } else {
-            await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+            await Promise.all([
+                Keychain.resetGenericPassword({ service: AUTH_KEYCHAIN_SERVICE }).catch(() => {}),
+                AsyncStorage.removeItem(AUTH_STORAGE_KEY),
+            ]);
         }
     } catch {
         // Non-fatal storage error
+    }
+}
+
+async function readTokensFromKeychain(): Promise<{ token: string; refreshToken: string | null } | null> {
+    try {
+        const creds = await Keychain.getGenericPassword({ service: AUTH_KEYCHAIN_SERVICE });
+        if (!creds || !creds.password) return null;
+        const parsed = JSON.parse(creds.password) as { token?: string; refreshToken?: string | null };
+        if (!parsed?.token) return null;
+        return {
+            token: parsed.token,
+            refreshToken: parsed.refreshToken || null,
+        };
+    } catch {
+        return null;
     }
 }
 
@@ -130,25 +162,50 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
         hydrateFromStorage: async () => {
             try {
-                const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+                const [raw, keychainTokens] = await Promise.all([
+                    AsyncStorage.getItem(AUTH_STORAGE_KEY),
+                    readTokensFromKeychain(),
+                ]);
                 if (!raw) return null;
-                const parsed = JSON.parse(raw) as StoredSession;
-                if (!parsed?.user || !parsed?.token) return null;
-                setAuthToken(parsed.token);
-                setRefreshToken(parsed.refreshToken || null);
-                if (parsed.user.restaurantId) {
-                    connectSocket(parsed.token, parsed.user.restaurantId);
+                const parsed = JSON.parse(raw) as Partial<StoredSession>;
+                if (!parsed?.user) return null;
+
+                let token = keychainTokens?.token || null;
+                let refreshToken = keychainTokens?.refreshToken || null;
+
+                // One-time transparent migration from legacy AsyncStorage token payload into OS Keychain/Keystore
+                if (parsed.token) {
+                    token = token || parsed.token;
+                    refreshToken = refreshToken ?? parsed.refreshToken ?? null;
+                    await persistSession({
+                        user: parsed.user,
+                        token,
+                        refreshToken,
+                    });
+                }
+
+                if (!token) return null;
+
+                const session: StoredSession = {
+                    user: parsed.user,
+                    token,
+                    refreshToken,
+                };
+                setAuthToken(session.token);
+                setRefreshToken(session.refreshToken || null);
+                if (session.user.restaurantId) {
+                    connectSocket(session.token, session.user.restaurantId);
                 }
                 set({
-                    user: parsed.user,
-                    token: parsed.token,
-                    refreshToken: parsed.refreshToken || null,
+                    user: session.user,
+                    token: session.token,
+                    refreshToken: session.refreshToken || null,
                     isAuthenticated: true,
                 });
                 useCapabilitiesStore
                     .getState()
-                    .loadCapabilities(parsed.user.selectedBranchId || parsed.user.branchId || null);
-                return parsed;
+                    .loadCapabilities(session.user.selectedBranchId || session.user.branchId || null);
+                return session;
             } catch {
                 return null;
             }
