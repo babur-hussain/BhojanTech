@@ -10,6 +10,7 @@ import { redis } from '../../config/redis';
 import { TierTransition } from '../../models/TierTransition';
 import { getISTDateISO, getISTDateParts, getISTDayRange } from '../../utils/istDate';
 import { AppError } from '../../utils/AppError';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { runInTransaction } from '../../utils/transaction';
 import { publishLoyaltyEvent } from './events';
 import {
@@ -280,13 +281,15 @@ async function getExpiringSoonForCustomer(
  * Never writes to the database.
  */
 export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEvaluateOutput> {
-    const [settings, rules, customer] = await Promise.all([
+    const [settings, rules, customer, redeemKilled] = await Promise.all([
         getOrInitSettings(input.restaurantId),
         getCachedActiveRules(input.restaurantId),
         resolveCustomer(input.restaurantId, input.customer),
+        isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH'),
     ]);
 
     const enabled = settings.isEnabled !== false;
+    const redemptionAllowed = enabled && !redeemKilled;
     const tierMode = settings.tierMode || 'LIFETIME';
     const windowMonths = settings.tierWindowMonths || 12;
     const totalSpend = customer?.totalSpend || 0;
@@ -316,7 +319,7 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
         +(input.subtotalINR - input.discountsINR - tierDiscountINR).toFixed(2)
     );
 
-    const maxByBill = enabled ? computeMaxRedeemablePoints(billAfterOtherDiscountsINR, settings) : 0;
+    const maxByBill = redemptionAllowed ? computeMaxRedeemablePoints(billAfterOtherDiscountsINR, settings) : 0;
     const availableBalance = Math.max(0, (customer?.loyaltyPoints || 0) - (customer?.heldPoints || 0));
     let remainingDailyRedeemPoints: number | null = null;
     if (enabled && customer && settings.maxPointsRedeemedPerCustomerPerDay != null && settings.maxPointsRedeemedPerCustomerPerDay > 0) {
@@ -328,7 +331,7 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
         );
         remainingDailyRedeemPoints = Math.max(0, settings.maxPointsRedeemedPerCustomerPerDay - redeemedToday);
     }
-    const maxRedeemablePoints = enabled
+    const maxRedeemablePoints = redemptionAllowed
         ? Math.min(
               availableBalance,
               maxByBill,
@@ -338,7 +341,16 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
 
     let redemption: LoyaltyEvaluateOutput['redemption'] = { points: 0, discountINR: 0 };
     if (input.requestedRedeemPoints && input.requestedRedeemPoints > 0) {
-        if (remainingDailyRedeemPoints !== null && input.requestedRedeemPoints > remainingDailyRedeemPoints) {
+        if (!redemptionAllowed) {
+            redemption = {
+                points: 0,
+                discountINR: 0,
+                error: redeemKilled
+                    ? 'Loyalty points redemption is temporarily paused.'
+                    : 'Loyalty program is currently disabled.',
+                maxAllowedPoints: 0,
+            };
+        } else if (remainingDailyRedeemPoints !== null && input.requestedRedeemPoints > remainingDailyRedeemPoints) {
             redemption = {
                 points: 0,
                 discountINR: 0,
@@ -678,6 +690,12 @@ export async function commit(
             : 0;
 
     if (!input.skipRedemption && input.requestedRedeemPoints && input.requestedRedeemPoints > 0) {
+        if (await isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH')) {
+            throw new AppError('Loyalty points redemption is temporarily paused', 503, 'LOYALTY_REDEMPTION_KILL_SWITCH');
+        }
+        if (settings.isEnabled === false) {
+            throw new AppError('Loyalty program is currently disabled', 400, 'LOYALTY_DISABLED');
+        }
         const capCheck = await assertDailyPointsRedeemCap({
             restaurantId: input.restaurantId,
             customerId: customer._id,

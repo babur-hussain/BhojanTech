@@ -1,5 +1,6 @@
 import mongoose, { ClientSession } from 'mongoose';
 import { AppError } from '../../utils/AppError';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { IWallet, Wallet } from '../../models/Wallet';
 import { WalletBonusLot } from '../../models/WalletBonusLot';
 import { IWalletSettings, WalletSettings } from '../../models/WalletSettings';
@@ -341,6 +342,8 @@ export async function spend(params: {
   reason?: string;
   session?: ClientSession | null;
   now?: Date;
+  /** True ONLY for internal webhook capture of an already-placed in-flight WalletHold ("payment wins"). */
+  bypassDisableCheck?: boolean;
 }): Promise<{ wallet: IWallet; tx: IWalletTransaction; alreadyApplied?: boolean }> {
   const {
     restaurantId,
@@ -354,6 +357,7 @@ export async function spend(params: {
     reason,
     session = null,
     now = new Date(),
+    bypassDisableCheck = false,
   } = params;
 
   if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
@@ -364,6 +368,16 @@ export async function spend(params: {
   if (existing) {
     const wallet = await getOrCreateWallet(restaurantId, customerId, session);
     return { wallet, tx: existing, alreadyApplied: true };
+  }
+
+  if (!bypassDisableCheck) {
+    if (await isKillSwitchActive('WALLET_KILL_SWITCH')) {
+      throw new AppError('Store wallet transactions are temporarily paused', 503, 'WALLET_KILL_SWITCH');
+    }
+    const wSettings = await getOrInitWalletSettings(restaurantId, session);
+    if (!wSettings.walletEnabled) {
+      throw new AppError('Store wallet is currently disabled', 400, 'WALLET_DISABLED');
+    }
   }
 
   for (let attempt = 0; attempt < 3; attempt++) {

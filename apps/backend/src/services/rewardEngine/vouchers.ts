@@ -560,6 +560,20 @@ export async function resolveAndEvaluateVoucher(params: {
 }> {
   const { restaurantId, orderContext, customerPhone, now = new Date() } = params;
   const cleanCode = typeof params.code === 'string' ? params.code.trim().toUpperCase() : '';
+  const settings = await getOrInitSettings(restaurantId);
+  if (settings.isEnabled === false || settings.rewardsEnabled === false) {
+    return {
+      voucher: null,
+      resolvedCode: cleanCode,
+      evaluation: {
+        eligible: false,
+        discountINR: 0,
+        allocations: [],
+        reasonCode: 'VOUCHER_NOT_FOUND',
+        reasonMessage: 'Rewards module is currently disabled',
+      },
+    };
+  }
   if (!cleanCode) {
     return {
       voucher: null,
@@ -628,6 +642,26 @@ export async function reserveOrCommitVoucher(params: {
   }).session(session);
   if (existingSameOrder) {
     return { voucher: existingSameOrder, alreadyApplied: true };
+  }
+
+  const isCompletingReservation =
+    mode === 'COMMIT' &&
+    Boolean(
+      await RewardVoucher.findOne({
+        _id: voucherId,
+        restaurantId,
+        reservedOrderId: orderId,
+        status: 'RESERVED',
+      })
+        .select('_id')
+        .session(session)
+        .lean()
+    );
+  if (!isCompletingReservation) {
+    const rSettings = await getOrInitSettings(String(restaurantId), session);
+    if (rSettings.isEnabled === false || rSettings.rewardsEnabled === false) {
+      throw new AppError('Rewards module is currently disabled', 400, 'REWARDS_DISABLED');
+    }
   }
 
   const updateFields =

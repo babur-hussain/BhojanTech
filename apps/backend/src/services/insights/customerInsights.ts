@@ -44,6 +44,7 @@ export async function getCustomerInsightsAndSuggestions(params: {
     LoyaltySettings.findOne({ restaurantId: rid }).lean(),
   ]);
   if (!customer) return { insights: null, suggestions: [] };
+  if (settings?.insightsEnabled === false) return { insights: null, suggestions: [] };
 
   let metrics: any = await CustomerMetrics.findOne({ restaurantId: rid, customerId: cid }).lean();
   if (!metrics && (customer.totalVisits || 0) > 0) {
@@ -278,7 +279,8 @@ export async function buildCustomerNudgesForSummary(params: {
   const cid = new mongoose.Types.ObjectId(params.customerId);
   const soon3d = new Date(now.getTime() + 3 * 86_400_000);
 
-  const [rewards, expVouchersCount, expBonusLots, stampCards, stampPrograms] = await Promise.all([
+  const [settings, rewards, expVouchersCount, expBonusLots, stampCards, stampPrograms] = await Promise.all([
+    LoyaltySettings.findOne({ restaurantId: rid }).select('insightsEnabled').lean(),
     LoyaltyReward.find({ restaurantId: rid, isActive: true }).select('name costPoints').lean(),
     RewardVoucher.countDocuments({
       restaurantId: rid,
@@ -302,6 +304,7 @@ export async function buildCustomerNudgesForSummary(params: {
       .select('_id name stampsRequired')
       .lean(),
   ]);
+  if (settings?.insightsEnabled === false) return [];
 
   const sortedRewards = [...rewards].filter((r: any) => r.costPoints > 0).sort((a: any, b: any) => a.costPoints - b.costPoints);
   const nextRewardDoc = sortedRewards.find((r: any) => r.costPoints > params.availablePoints) || null;

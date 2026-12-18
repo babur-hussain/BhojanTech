@@ -4,7 +4,8 @@ import { LoyaltyIncident } from '../../models/LoyaltyIncident';
 import { Wallet } from '../../models/Wallet';
 import { WalletHold } from '../../models/WalletHold';
 import { WalletTransaction } from '../../models/WalletTransaction';
-import { computeWalletBalances, getOrCreateWallet, isDuplicateKeyError, spend } from './core';
+import { computeWalletBalances, getOrCreateWallet, getOrInitWalletSettings, isDuplicateKeyError, spend } from './core';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { paiseToInr } from './rules';
 
 export const WALLET_HOLD_TTL_MS = 20 * 60 * 1000;
@@ -57,6 +58,14 @@ export async function holdForOrder(params: {
   const existing = await WalletHold.findOne({ restaurantId, idempotencyKey }).session(session);
   if (existing) {
     return { hold: existing, alreadyExists: true };
+  }
+
+  if (await isKillSwitchActive('WALLET_KILL_SWITCH')) {
+    throw new AppError('Store wallet transactions are temporarily paused', 503, 'WALLET_KILL_SWITCH');
+  }
+  const wSettings = await getOrInitWalletSettings(restaurantId, session);
+  if (!wSettings.walletEnabled) {
+    throw new AppError('Store wallet is currently disabled', 400, 'WALLET_DISABLED');
   }
 
   const wallet = await getOrCreateWallet(restaurantId, customerId, session);
@@ -215,6 +224,7 @@ export async function captureHold(params: {
       reason: flipped ? 'Split Razorpay order capture' : `Late webhook capture after hold ${hold.status}`,
       session,
       now,
+      bypassDisableCheck: true,
     });
     return { captured: true, spentPaise: hold.amountPaise };
   } catch {
@@ -235,6 +245,7 @@ export async function captureHold(params: {
           reason: 'Partial late capture',
           session,
           now,
+          bypassDisableCheck: true,
         });
         actualSpent = debitable;
       } catch {

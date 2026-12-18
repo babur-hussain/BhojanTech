@@ -38,8 +38,11 @@ export interface ILoyaltySettings extends Document {
     tierQualifiesOn: TierQualifiesOn; // default 'GRAND_TOTAL'
     maxManualAdjustmentPoints: number; // default 5000
     reuseCodeAfterCancel?: boolean;  // default false for UNIQUE coupon codes
+    couponsEnabled?: boolean;        // default true
     rewardsEnabled?: boolean;        // default true
     stampsEnabled?: boolean;         // default true
+    milestonesEnabled?: boolean;     // default true
+    insightsEnabled?: boolean;       // default true
     refundPointsOnVoucherExpiry?: boolean; // default false
     voucherExtensionDaysOnOrderCancel?: number; // default 7 (0-30)
     maxActiveVouchersPerCustomer?: number; // default 10 (1-50)
@@ -106,8 +109,11 @@ const LoyaltySettingsSchema: Schema = new Schema(
         tierQualifiesOn: { type: String, enum: ['GRAND_TOTAL', 'EARN_BASE'], default: 'GRAND_TOTAL' },
         maxManualAdjustmentPoints: { type: Number, default: 5000, min: 1 },
         reuseCodeAfterCancel: { type: Boolean, default: false },
+        couponsEnabled: { type: Boolean, default: true },
         rewardsEnabled: { type: Boolean, default: true },
         stampsEnabled: { type: Boolean, default: true },
+        milestonesEnabled: { type: Boolean, default: true },
+        insightsEnabled: { type: Boolean, default: true },
         refundPointsOnVoucherExpiry: { type: Boolean, default: false },
         voucherExtensionDaysOnOrderCancel: { type: Number, default: 7, min: 0, max: 30 },
         maxActiveVouchersPerCustomer: { type: Number, default: 10, min: 1, max: 50 },

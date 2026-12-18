@@ -2,6 +2,8 @@ import mongoose, { ClientSession } from 'mongoose';
 import { Customer } from '../../models/Customer';
 import { LoyaltyHold } from '../../models/LoyaltyHold';
 import { LoyaltyIncident } from '../../models/LoyaltyIncident';
+import { LoyaltySettings } from '../../models/LoyaltySettings';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { consumeLotsFIFO, isDuplicateKeyError } from './lots';
 
 export const HOLD_TTL_MS = 20 * 60 * 1000;
@@ -63,6 +65,14 @@ export async function createOrReplaceHold(params: {
     const existing = await LoyaltyHold.findOne({ idempotencyKey }).session(session);
     if (existing) {
         return { hold: existing, alreadyExists: true };
+    }
+
+    if (await isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH')) {
+        return { error: 'Loyalty points redemption is temporarily paused.' };
+    }
+    const settings = await LoyaltySettings.findOne({ restaurantId }).select('isEnabled').session(session).lean();
+    if (settings?.isEnabled === false) {
+        return { error: 'Loyalty program is currently disabled.' };
     }
 
     await releasePriorCustomerHolds(customerId, restaurantId, session);

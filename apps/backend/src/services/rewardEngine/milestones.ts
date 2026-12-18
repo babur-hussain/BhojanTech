@@ -119,7 +119,7 @@ export async function processMilestonesForOrder(params: {
   } = params;
 
   const settings = await getOrInitSettings(restaurantId);
-  if (settings.isEnabled === false) return { grantedCount: 0 };
+  if (settings.isEnabled === false || settings.milestonesEnabled === false) return { grantedCount: 0 };
 
   const cutoff = orderCreatedAt || at;
   // Milestones only apply to events after milestone creation

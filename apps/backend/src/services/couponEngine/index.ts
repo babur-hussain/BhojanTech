@@ -8,6 +8,7 @@ import { Customer } from '../../models/Customer';
 import { LoyaltyIncident } from '../../models/LoyaltyIncident';
 import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { AppError } from '../../utils/AppError';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import logger from '../../utils/logger';
 import { publishLoyaltyEvent } from '../loyaltyEngine/events';
 import {
@@ -116,6 +117,25 @@ export async function resolveAndEvaluateCoupon(params: {
 }): Promise<ResolvedCouponEvaluation> {
   const { restaurantId, orderContext, customerPhone, now = new Date(), logFailures = true } = params;
   const cleanCode = typeof params.code === 'string' ? params.code.trim().toUpperCase() : '';
+
+  const [settings, killed] = await Promise.all([
+    LoyaltySettings.findOne({ restaurantId }).select('isEnabled couponsEnabled').lean(),
+    isKillSwitchActive('COUPON_KILL_SWITCH'),
+  ]);
+  if (killed || settings?.isEnabled === false || settings?.couponsEnabled === false) {
+    return {
+      coupon: null,
+      codeDoc: null,
+      resolvedCode: cleanCode,
+      evaluation: {
+        eligible: false,
+        reasonCode: 'INACTIVE',
+        reasonMessage: killed ? 'Coupons are temporarily paused' : 'Coupons module is disabled',
+        discountINR: 0,
+        allocations: [],
+      },
+    };
+  }
 
   if (!cleanCode) {
     return {
@@ -250,6 +270,14 @@ export async function findEligibleAndAutoApplyCoupons(params: {
 }> {
   const { restaurantId, orderContext, customerPhone, now = new Date() } = params;
 
+  const [settings, killed] = await Promise.all([
+    LoyaltySettings.findOne({ restaurantId }).select('isEnabled couponsEnabled').lean(),
+    isKillSwitchActive('COUPON_KILL_SWITCH'),
+  ]);
+  if (killed || settings?.isEnabled === false || settings?.couponsEnabled === false) {
+    return { autoApply: null, suggestions: [] };
+  }
+
   const coupons = await Coupon.find({
     restaurantId,
     isActive: true,
@@ -348,6 +376,20 @@ export async function reserveOrCommitCoupon(params: {
   if (existing) {
     if (existing.status === 'APPLIED' || (mode === 'RESERVE' && existing.status === 'RESERVED')) {
       return { redemption: existing, alreadyApplied: true };
+    }
+  }
+
+  const isCompletingReservation = mode === 'COMMIT' && existing?.status === 'RESERVED';
+  if (!isCompletingReservation) {
+    if (await isKillSwitchActive('COUPON_KILL_SWITCH')) {
+      throw new AppError('Coupons are temporarily paused', 503, 'COUPON_KILL_SWITCH');
+    }
+    const cSettings = await LoyaltySettings.findOne({ restaurantId })
+      .select('isEnabled couponsEnabled')
+      .session(session)
+      .lean();
+    if (cSettings?.isEnabled === false || cSettings?.couponsEnabled === false) {
+      throw new AppError('Coupons module is currently disabled', 400, 'COUPONS_DISABLED');
     }
   }
 

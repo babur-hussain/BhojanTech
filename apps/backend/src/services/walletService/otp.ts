@@ -4,9 +4,10 @@ import jwt from 'jsonwebtoken';
 import { redis } from '../../config/redis';
 import { Customer, decryptCustomerRecord } from '../../models/Customer';
 import { getOrInitSettings } from '../loyaltyEngine';
+import { getOrInitWalletSettings } from './core';
 import { sendOTP } from '../smsService';
 import { AppError } from '../../utils/AppError';
-import { getOrInitWalletSettings } from './core';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { inrToPaise } from './rules';
 
 export type PosOtpPurpose = 'WALLET_SPEND' | 'POINTS_REDEEM';
@@ -297,6 +298,9 @@ export async function requestPosWalletSpendOtp(params: {
   customerPhone: string;
   amountINR: number;
 }): Promise<{ sent: boolean; message: string }> {
+  if (await isKillSwitchActive('WALLET_KILL_SWITCH')) {
+    throw new AppError('Store wallet transactions are temporarily paused', 503, 'WALLET_KILL_SWITCH');
+  }
   const settings = await getOrInitWalletSettings(params.restaurantId);
   if (!settings.walletEnabled) {
     throw new AppError('Store wallet is currently disabled', 400, 'WALLET_DISABLED');
@@ -362,6 +366,13 @@ export async function requestPosPointsRedeemOtp(params: {
   customerId?: string;
   points: number;
 }): Promise<{ sent: boolean; message: string }> {
+  if (await isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH')) {
+    throw new AppError('Loyalty points redemption is temporarily paused', 503, 'LOYALTY_REDEMPTION_KILL_SWITCH');
+  }
+  const settings = await getOrInitSettings(params.restaurantId);
+  if (settings.isEnabled === false) {
+    throw new AppError('Loyalty program is currently disabled', 400, 'LOYALTY_DISABLED');
+  }
   const pts = Math.trunc(Number(params.points));
   if (!Number.isFinite(pts) || pts <= 0) {
     throw new AppError('Points must be a positive integer', 400, 'INVALID_POINTS');

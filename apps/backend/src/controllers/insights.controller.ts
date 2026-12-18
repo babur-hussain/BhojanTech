@@ -4,6 +4,7 @@ import { Permission } from '@restaurant/types';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { AuditLog } from '../models/AuditLog';
 import { Customer } from '../models/Customer';
+import { LoyaltySettings } from '../models/LoyaltySettings';
 import { AppError } from '../utils/AppError';
 import {
   acknowledgeAiConsent,
@@ -52,9 +53,17 @@ function hasPermission(req: AuthRequest, perm: Permission): boolean {
   return Boolean(req.user.permissions?.includes(perm));
 }
 
+async function assertInsightsEnabled(restaurantId: string): Promise<void> {
+  const settings = await LoyaltySettings.findOne({ restaurantId }).select('insightsEnabled').lean();
+  if (settings?.insightsEnabled === false) {
+    throw new AppError('Insights module is currently disabled', 400, 'INSIGHTS_DISABLED');
+  }
+}
+
 export const overview = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsOverview(scope, req.query);
     return res.json(data);
   } catch (err) {
@@ -65,6 +74,7 @@ export const overview = async (req: AuthRequest, res: Response) => {
 export const cohorts = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsCohorts(scope, req.query);
     return res.json(data);
   } catch (err) {
@@ -75,6 +85,7 @@ export const cohorts = async (req: AuthRequest, res: Response) => {
 export const segments = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsSegments(scope);
     return res.json(data);
   } catch (err) {
@@ -85,6 +96,7 @@ export const segments = async (req: AuthRequest, res: Response) => {
 export const customers = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const includeUnmasked = hasPermission(req, Permission.ANALYTICS_EXPORT);
     const data = await getInsightsCustomers(scope, req.query, includeUnmasked);
     return res.json(data);
@@ -140,6 +152,7 @@ export const customerDetailInsights = async (req: AuthRequest, res: Response) =>
 export const tiers = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsTiers(scope, req.query);
     return res.json(data);
   } catch (err) {
@@ -150,6 +163,7 @@ export const tiers = async (req: AuthRequest, res: Response) => {
 export const branches = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsBranches(scope, req.query);
     return res.json(data);
   } catch (err) {
@@ -160,6 +174,7 @@ export const branches = async (req: AuthRequest, res: Response) => {
 export const offers = async (req: AuthRequest, res: Response) => {
   try {
     const scope = resolveInsightsScope(req);
+    await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsOffers(scope, req.query);
     return res.json(data);
   } catch (err) {

@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { DEFAULT_ROLE_PERMISSIONS } from '@restaurant/types';
 import { AuthRequest, requireAuth } from '../middleware/auth.middleware';
+import { isKillSwitchActive } from '../utils/killSwitches';
 import { getOrInitSettings } from '../services/loyaltyService';
 import { getOrInitWalletSettings } from '../services/walletService/core';
 import { MessagingSettings } from '../models/MessagingSettings';
@@ -18,12 +19,16 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Restaurant context required' });
     }
 
-    const [loyaltySettings, walletSettings, msgSettings] = await Promise.all([
+    const [loyaltySettings, walletSettings, msgSettings, redeemKilled, couponKilled, walletKilled, giftCardKilled] = await Promise.all([
       getOrInitSettings(restaurantId),
       getOrInitWalletSettings(restaurantId),
       MessagingSettings.findOne({ restaurantId })
         .select('messagingEnabled messagingPaused')
         .lean(),
+      isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH'),
+      isKillSwitchActive('COUPON_KILL_SWITCH'),
+      isKillSwitchActive('WALLET_KILL_SWITCH'),
+      isKillSwitchActive('GIFTCARD_KILL_SWITCH'),
     ]);
 
     const rolePerms = DEFAULT_ROLE_PERMISSIONS[req.user!.role] || [];
@@ -48,13 +53,22 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
       permissions: effectivePermissions,
       flags: {
         loyaltyEnabled,
-        couponsEnabled: loyaltyEnabled,
+        couponsEnabled: loyaltyEnabled && loyaltySettings.couponsEnabled !== false && !couponKilled,
         rewardsEnabled: loyaltyEnabled && loyaltySettings.rewardsEnabled !== false,
         stampsEnabled: loyaltyEnabled && loyaltySettings.stampsEnabled !== false,
-        walletEnabled: Boolean(walletSettings.walletEnabled),
-        giftCardsEnabled: Boolean(walletSettings.giftCardsEnabled),
+        milestonesEnabled: loyaltyEnabled && loyaltySettings.milestonesEnabled !== false,
+        walletEnabled: Boolean(walletSettings.walletEnabled) && !walletKilled,
+        giftCardsEnabled: Boolean(walletSettings.giftCardsEnabled) && !giftCardKilled,
         messagingEnabled,
+        insightsEnabled: loyaltySettings.insightsEnabled !== false,
+        aiInsightsEnabled: Boolean(loyaltySettings.aiInsightsEnabled),
         consentCaptureEnabled: true,
+      },
+      killSwitches: {
+        LOYALTY_REDEMPTION_KILL_SWITCH: redeemKilled,
+        COUPON_KILL_SWITCH: couponKilled,
+        WALLET_KILL_SWITCH: walletKilled,
+        GIFTCARD_KILL_SWITCH: giftCardKilled,
       },
       thresholds: {
         redemptionOtpRequired: {

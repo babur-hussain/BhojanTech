@@ -13,6 +13,7 @@ import { WalletTopup } from '../models/WalletTopup';
 import { WalletTopupPlan } from '../models/WalletTopupPlan';
 import { WalletTransaction } from '../models/WalletTransaction';
 import { AppError } from '../utils/AppError';
+import { isKillSwitchActive } from '../utils/killSwitches';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { getISTDateISO, getISTDayRange } from '../utils/istDate';
 import { escapeRegex } from '../utils/security';
@@ -1153,7 +1154,11 @@ export const adminExtendGiftCardHandler = async (req: AuthRequest, res: Response
 export const getCustomerWalletSummary = async (req: CustomerAuthRequest, res: Response) => {
   try {
     const { customerId, restaurantId } = req.customerAuth!;
-    const settings = await getOrInitWalletSettings(restaurantId);
+    const [settings, walletKilled, giftCardKilled] = await Promise.all([
+      getOrInitWalletSettings(restaurantId),
+      isKillSwitchActive('WALLET_KILL_SWITCH'),
+      isKillSwitchActive('GIFTCARD_KILL_SWITCH'),
+    ]);
     const wallet = await getOrCreateWallet(restaurantId, customerId);
     const bal = computeWalletBalances(wallet);
 
@@ -1166,9 +1171,15 @@ export const getCustomerWalletSummary = async (req: CustomerAuthRequest, res: Re
       .sort({ expiresAt: 1 })
       .lean();
 
+    const effectiveWalletEnabled = Boolean(settings.walletEnabled) && !walletKilled;
+
     return res.json({
-      enabled: settings.walletEnabled,
-      giftCardsEnabled: settings.giftCardsEnabled,
+      enabled: effectiveWalletEnabled,
+      giftCardsEnabled: Boolean(settings.giftCardsEnabled) && !giftCardKilled,
+      killSwitchActive: walletKilled,
+      readOnlyNote: !effectiveWalletEnabled
+        ? 'Store wallet is currently disabled or paused for new transactions; your remaining balance is shown read-only.'
+        : null,
       wallet: {
         status: wallet.status,
         frozenReason: wallet.frozenReason || null,

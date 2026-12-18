@@ -1,6 +1,7 @@
 import mongoose, { ClientSession } from 'mongoose';
 import { razorpay } from '../../config/razorpay';
 import { AppError } from '../../utils/AppError';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { getISTDayRange, getISTDateISO } from '../../utils/istDate';
 import { runInTransaction } from '../../utils/transaction';
 import { Customer } from '../../models/Customer';
@@ -117,6 +118,10 @@ export async function topupStart(params: {
   const isCounter = method !== 'RAZORPAY';
   if (isCounter && (method === 'UPI_COUNTER' || method === 'CARD_COUNTER') && !paymentRef) {
     throw new AppError('paymentRef is required for UPI/CARD counter top-ups', 400, 'PAYMENT_REF_REQUIRED');
+  }
+
+  if (await isKillSwitchActive('WALLET_KILL_SWITCH')) {
+    throw new AppError('Wallet top-ups are temporarily paused', 503, 'WALLET_KILL_SWITCH');
   }
 
   const settings = await getOrInitWalletSettings(restaurantId);

@@ -2,6 +2,7 @@ import mongoose, { ClientSession } from 'mongoose';
 import { razorpay } from '../../config/razorpay';
 import { redis } from '../../config/redis';
 import { AppError } from '../../utils/AppError';
+import { isKillSwitchActive } from '../../utils/killSwitches';
 import { runInTransaction } from '../../utils/transaction';
 import {
   decryptTransientSecret,
@@ -231,6 +232,10 @@ export async function purchaseGiftCardStart(params: {
       amountPaise: existing.faceValuePaise,
       alreadyExists: true,
     };
+  }
+
+  if (await isKillSwitchActive('GIFTCARD_KILL_SWITCH')) {
+    throw new AppError('Gift card purchases are temporarily paused', 503, 'GIFTCARD_KILL_SWITCH');
   }
 
   const settings = await getOrInitWalletSettings(restaurantId);
@@ -491,6 +496,10 @@ export async function issueGiftCardAtPosOrAdmin(params: {
     return { giftCard: existing, alreadyExists: true };
   }
 
+  if (await isKillSwitchActive('GIFTCARD_KILL_SWITCH')) {
+    throw new AppError('Gift card issuance is temporarily paused', 503, 'GIFTCARD_KILL_SWITCH');
+  }
+
   const settings = await getOrInitWalletSettings(restaurantId);
   if (!settings.giftCardsEnabled) {
     throw new AppError('Gift cards are currently disabled', 400, 'GIFTCARDS_DISABLED');
@@ -564,6 +573,13 @@ export async function redeemGiftCard(params: {
   now?: Date;
 }): Promise<{ wallet: any; giftCard: IGiftCard; creditedINR: number; alreadyRedeemedIdempotent?: boolean }> {
   const { restaurantId, customerId, code, ip, idempotencyKey, now = new Date() } = params;
+
+  if (
+    (await isKillSwitchActive('GIFTCARD_KILL_SWITCH')) ||
+    (await isKillSwitchActive('WALLET_KILL_SWITCH'))
+  ) {
+    throw new AppError('Gift card redemption is temporarily paused', 503, 'GIFTCARD_KILL_SWITCH');
+  }
 
   const settings = await getOrInitWalletSettings(restaurantId);
   if (!settings.walletEnabled || !settings.giftCardsEnabled) {
