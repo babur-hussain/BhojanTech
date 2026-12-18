@@ -450,38 +450,366 @@ export const getInvoice = async (req: AuthRequest, res: Response) => {
 
 // ─── Preview Bill (before payment) ─────────────────────────────────────────
 
+async function computeServerBillPreview(params: {
+  restaurantId: string;
+  branchId?: string;
+  channel: 'POS' | 'ONLINE';
+  orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+  enrichedItems: any[];
+  engineLines: { menuItemId?: string; categoryId?: string; name?: string; quantity: number; lineTotalINR: number }[];
+  customerPhone?: string;
+  explicitCouponCode?: string;
+  explicitVoucherCode?: string;
+  removeAutoCoupon?: boolean;
+  requestedRedeemPoints?: number;
+  applyTierDiscount?: boolean;
+  manualDiscountInput?: any;
+  currentOrderId?: string;
+  fallbackRequestedCouponCode?: string | null;
+  fallbackRequestedVoucherCode?: string | null;
+  req: AuthRequest;
+}): Promise<{ statusCode: number; body: any }> {
+  const {
+    restaurantId,
+    branchId,
+    channel,
+    orderType,
+    enrichedItems,
+    engineLines,
+    customerPhone,
+    explicitCouponCode,
+    explicitVoucherCode,
+    removeAutoCoupon = false,
+    requestedRedeemPoints = 0,
+    applyTierDiscount = false,
+    manualDiscountInput,
+    currentOrderId,
+    fallbackRequestedCouponCode = null,
+    fallbackRequestedVoucherCode = null,
+    req,
+  } = params;
+
+  const lineItems = buildLineItems(enrichedItems as any);
+  const subtotal = +lineItems.reduce((s, l) => s + l.lineTotal, 0).toFixed(2);
+  const now = new Date();
+
+  const [previewSettings, previewCustDoc, evalRes] = await Promise.all([
+    getOrInitSettings(restaurantId),
+    customerPhone ? Customer.findByPhone(restaurantId, customerPhone) : Promise.resolve(null),
+    evaluateLoyalty({
+      restaurantId,
+      branchId,
+      customer: customerPhone ? { phone: customerPhone } : undefined,
+      channel,
+      orderType,
+      lines: engineLines,
+      subtotalINR: subtotal,
+      discountsINR: 0,
+      taxINR: 0,
+      grandTotalINR: subtotal,
+      at: now,
+    }),
+  ]);
+
+  const offerRes = await resolveBillingOfferSlot({
+    restaurantId,
+    explicitCouponCode,
+    explicitVoucherCode,
+    removeAutoCoupon,
+    branchId,
+    channel,
+    orderType,
+    subtotalINR: subtotal,
+    lines: engineLines,
+    customerId: previewCustDoc?._id?.toString(),
+    customerPhone: customerPhone || undefined,
+    currentOrderId,
+    now,
+  });
+  if (offerRes.error) {
+    return { statusCode: offerRes.error.statusCode, body: offerRes.error.body };
+  }
+  const { resolvedCoupon, resolvedVoucher } = offerRes;
+
+  const manualDiscountINR = manualDiscountInput
+    ? validateManualDiscount(req, manualDiscountInput, subtotal)
+    : 0;
+
+  const previewPipeline = computeDiscountPipeline({
+    subtotalINR: subtotal,
+    coupon: resolvedCoupon
+      ? {
+          couponId: resolvedCoupon.coupon?._id?.toString(),
+          code: resolvedCoupon.resolvedCode,
+          name: resolvedCoupon.coupon?.name,
+          type: resolvedCoupon.coupon?.type,
+          evaluation: resolvedCoupon.evaluation,
+          stacking: resolvedCoupon.coupon?.stacking,
+        }
+      : null,
+    voucher: resolvedVoucher?.voucher
+      ? {
+          voucherId: resolvedVoucher.voucher._id.toString(),
+          code: resolvedVoucher.resolvedCode,
+          name: resolvedVoucher.voucher.templateSnapshot?.name,
+          templateKind: resolvedVoucher.voucher.templateSnapshot?.kind,
+          evaluation: resolvedVoucher.evaluation,
+        }
+      : null,
+    tierDiscountPercent: evalRes.tier?.discountPercent || 0,
+    applyTierDiscount,
+    requestedRedeemPoints: Number.isFinite(requestedRedeemPoints) ? Math.max(0, requestedRedeemPoints) : 0,
+    customerAvailableBalance: evalRes.availableBalance || 0,
+    customerExists: Boolean(previewCustDoc),
+    loyaltySettings: previewSettings,
+    manualDiscountINR,
+  });
+
+  let dailyCapError: string | null = null;
+  let dailyCapMaxAllowed: number | null = null;
+  if (previewCustDoc && previewPipeline.redeemedPoints > 0) {
+    const dailyCap = await assertDailyPointsRedeemCap({
+      restaurantId,
+      customerId: previewCustDoc._id,
+      requestedPoints: previewPipeline.redeemedPoints,
+      settings: previewSettings,
+    });
+    if (dailyCap.error) {
+      dailyCapError = dailyCap.error;
+      dailyCapMaxAllowed = dailyCap.remainingDailyCap ?? 0;
+    }
+  }
+
+  const restaurantDoc = (await Restaurant.findById(restaurantId)
+    .select('gstLineLevelDiscountAllocation')
+    .lean()) as any;
+  const { gstBreakup } = computeGSTBreakupWithLineAllocation(lineItems as any, {
+    totalDiscountINR: previewPipeline.totalDiscountINR,
+    offerDiscountINR: previewPipeline.offerDiscountINR,
+    offerAllocations: [
+      ...(resolvedCoupon?.evaluation?.allocations || []),
+      ...(resolvedVoucher?.evaluation?.allocations || []),
+    ],
+    gstLineLevelDiscountAllocation: Boolean(restaurantDoc?.gstLineLevelDiscountAllocation),
+  });
+  const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
+  const grandTotalRaw = Math.max(0, +(subtotal - previewPipeline.totalDiscountINR).toFixed(2));
+  const rounded = Math.round(grandTotalRaw);
+  const roundOff = +(rounded - grandTotalRaw).toFixed(2);
+
+  // Re-evaluate post-discount earn preview cleanly if discounts > 0
+  const postDiscountEval =
+    previewPipeline.totalDiscountINR > 0 && customerPhone
+      ? await evaluateLoyalty({
+          restaurantId,
+          branchId,
+          customer: { id: previewCustDoc?._id?.toString(), phone: customerPhone },
+          channel,
+          orderType,
+          lines: engineLines,
+          subtotalINR: subtotal,
+          discountsINR: previewPipeline.totalDiscountINR,
+          taxINR: totalGST,
+          grandTotalINR: rounded,
+          at: now,
+        })
+      : evalRes;
+
+  const [activeVouchers, activeRewards, stampsPreview, walletSummary, couponCandidates, insightsPayload] =
+    await Promise.all([
+      previewCustDoc
+        ? RewardVoucher.find({
+            restaurantId,
+            customerId: previewCustDoc._id,
+            status: 'ISSUED',
+            expiresAt: { $gt: now },
+          })
+            .sort({ expiresAt: 1 })
+            .lean()
+        : Promise.resolve([]),
+      previewCustDoc && previewSettings.isEnabled !== false && previewSettings.rewardsEnabled !== false
+        ? LoyaltyReward.find({ restaurantId, isActive: true }).sort({ sortOrder: 1, costPoints: 1 }).lean()
+        : Promise.resolve([]),
+      previewCustDoc
+        ? getStampsPreviewForOrder({
+            restaurantId,
+            customerId: previewCustDoc._id.toString(),
+            branchId,
+            channel,
+            orderType,
+            subtotalINR: subtotal,
+            grandTotalINR: rounded,
+            lines: engineLines,
+            now,
+          })
+        : Promise.resolve([]),
+      buildWalletPreviewSummary({
+        restaurantId,
+        branchId,
+        customerId: previewCustDoc?._id?.toString(),
+        billTotalINR: rounded,
+      }),
+      findEligibleAndAutoApplyCoupons({
+        restaurantId,
+        orderContext: {
+          branchId,
+          channel,
+          orderType,
+          subtotalINR: subtotal,
+          lines: engineLines,
+          hasTierDiscount: applyTierDiscount && previewPipeline.tierDiscountINR > 0,
+          hasPointsRedemption: previewPipeline.redeemedPoints > 0,
+        },
+        customerPhone: customerPhone || undefined,
+        now,
+      }).catch(() => ({ suggestions: [], autoApply: null })),
+      previewCustDoc
+        ? getCustomerInsightsAndSuggestions({
+            restaurantId,
+            customerId: previewCustDoc._id.toString(),
+            now,
+          }).catch(() => ({ insights: null, suggestions: [] }))
+        : Promise.resolve({ insights: null, suggestions: [] }),
+    ]);
+
+  const claimableRewards = previewCustDoc
+    ? await Promise.all(
+        activeRewards.map(async (rw: any) => {
+          const chk = await checkRewardClaimEligibility({
+            restaurantId,
+            customer: previewCustDoc,
+            reward: rw,
+            maxActiveVouchersPerCustomer: previewSettings.maxActiveVouchersPerCustomer || 10,
+            now,
+          });
+          return {
+            ...rw,
+            canClaim: chk.canClaim,
+            lockedReason: chk.lockedReason || null,
+            lockedMessage: chk.message || null,
+          };
+        })
+      )
+    : [];
+
+  const isLoyaltyEnabled = previewSettings.isEnabled !== false;
+  const maxRedeemablePts =
+    typeof evalRes.maxRedeemablePoints === 'number'
+      ? Math.min(evalRes.maxRedeemablePoints, previewPipeline.maxRedeemablePoints)
+      : previewPipeline.maxRedeemablePoints;
+
+  const baseGstBreakup = computeGSTBreakup(lineItems);
+  const baseTotalGST = +baseGstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
+  const baseRounded = Math.round(subtotal);
+  const baseRoundOff = +(baseRounded - subtotal).toFixed(2);
+
+  return {
+    statusCode: 200,
+    body: {
+      lineItems,
+      subtotalINR: subtotal,
+      baseGstBreakup,
+      baseTotalGSTINR: baseTotalGST,
+      baseGrandTotalINR: baseRounded,
+      baseRoundOff,
+      gstBreakup,
+      totalGSTINR: totalGST,
+      grandTotalINR: rounded,
+      roundOff,
+      requestedCouponCode: fallbackRequestedCouponCode,
+      requestedVoucherCode: fallbackRequestedVoucherCode,
+      appliedCoupon:
+        resolvedCoupon?.coupon && resolvedCoupon.evaluation?.eligible
+          ? {
+              couponId: resolvedCoupon.coupon._id.toString(),
+              name: resolvedCoupon.coupon.name,
+              code: resolvedCoupon.resolvedCode,
+              type: resolvedCoupon.coupon.type,
+              discountINR: previewPipeline.couponDiscountINR,
+              allocations: resolvedCoupon.evaluation.allocations,
+              autoApplied: Boolean(resolvedCoupon.autoApplied),
+            }
+          : null,
+      couponEvaluation: resolvedCoupon?.evaluation || null,
+      appliedVoucher:
+        resolvedVoucher?.voucher && resolvedVoucher.evaluation?.eligible
+          ? {
+              voucherId: resolvedVoucher.voucher._id.toString(),
+              name: resolvedVoucher.voucher.templateSnapshot?.name,
+              code: resolvedVoucher.resolvedCode,
+              templateKind: resolvedVoucher.voucher.templateSnapshot?.kind,
+              discountINR: previewPipeline.voucherDiscountINR,
+              allocations: resolvedVoucher.evaluation.allocations,
+            }
+          : null,
+      voucherEvaluation: resolvedVoucher?.evaluation || null,
+      suggestedAddition: resolvedVoucher?.evaluation?.suggestedAddition || null,
+      couponSuggestions: couponCandidates.suggestions || [],
+      autoApplyCoupon: couponCandidates.autoApply || null,
+      activeVouchers,
+      claimableRewards,
+      stampsPreview,
+      wallet: walletSummary,
+      pipeline: previewPipeline,
+      customer: previewCustDoc
+        ? {
+            _id: previewCustDoc._id,
+            name: previewCustDoc.name,
+            phone: previewCustDoc.phone,
+            tier: previewCustDoc.tier,
+            segment: previewCustDoc.segment,
+            loyaltyPoints: previewCustDoc.loyaltyPoints,
+            heldPoints: previewCustDoc.heldPoints || 0,
+            availablePoints: Math.max(
+              0,
+              (previewCustDoc.loyaltyPoints || 0) - (previewCustDoc.heldPoints || 0)
+            ),
+            tierValidUntil: previewCustDoc.tierValidUntil || null,
+            totalVisits: previewCustDoc.totalVisits,
+            totalSpend: previewCustDoc.totalSpend,
+          }
+        : null,
+      isLoyaltyEnabled,
+      pointsPerRupeeRedemption: previewSettings.pointsPerRupeeRedemption ?? 10,
+      minimumRedemptionPoints: previewSettings.minimumRedemptionPoints ?? 500,
+      maxRedemptionPercent: previewSettings.maxRedemptionPercent ?? 100,
+      tierDiscountPercent: evalRes.tier?.discountPercent || 0,
+      earnPreview: postDiscountEval.earnPreview,
+      maxRedeemablePoints: maxRedeemablePts,
+      redemptionOtpThresholdPoints: evalRes.redemptionOtpThresholdPoints ?? null,
+      maxPointsRedeemedPerCustomerPerDay: evalRes.maxPointsRedeemedPerCustomerPerDay ?? null,
+      remainingDailyRedeemPoints:
+        dailyCapMaxAllowed !== null
+          ? dailyCapMaxAllowed
+          : evalRes.remainingDailyRedeemPoints ?? null,
+      dailyCapError,
+      expiringSoon: evalRes.expiringSoon,
+      loyaltyRulesApplied: postDiscountEval.earnPreview.breakdown,
+      insights: insightsPayload.insights,
+      suggestions: insightsPayload.suggestions,
+    },
+  };
+}
+
 export const previewBill = async (req: AuthRequest, res: Response) => {
   try {
     const { orderId } = req.params;
     const order = await Order.findOne({ _id: orderId, restaurantId: req.user!.restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found' });
 
-    // Enrich items with gstSlab
-    // Priority: stored order item gstSlab > MenuItem lookup > default 5%
     const menuItemIds = order.items
-      .map(i => i.menuItemId)
-      .filter(id => id && id.toString() !== '000000000000000000000000');
-    const menuItems = menuItemIds.length > 0
-      ? await MenuItem.find({ _id: { $in: menuItemIds } })
-      : [];
+      .map((i) => i.menuItemId)
+      .filter((id) => id && id.toString() !== '000000000000000000000000');
+    const menuItems = menuItemIds.length > 0 ? await MenuItem.find({ _id: { $in: menuItemIds } }) : [];
 
-    const enrichedItems = order.items.map(i => {
-      const mi = menuItems.find(m => m._id.toString() === i.menuItemId?.toString());
+    const enrichedItems = order.items.map((i) => {
+      const mi = menuItems.find((m) => m._id.toString() === i.menuItemId?.toString());
       return {
         ...(i as any).toObject(),
-        gstSlab: (i as any).gstSlab ?? mi?.gstSlab ?? 0,  // stored gstSlab wins
+        gstSlab: (i as any).gstSlab ?? mi?.gstSlab ?? 0,
         hindiName: mi?.hindiName,
       };
     });
-
-    const lineItems = buildLineItems(enrichedItems as any);
-    const subtotal = +lineItems.reduce((s, l) => s + l.lineTotal, 0).toFixed(2); // GST-inclusive total
-    const gstBreakup = computeGSTBreakup(lineItems);
-    const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-    // Item prices in BhojanTech are GST-inclusive (computeGSTBreakup extracts tax reverse-inclusively)
-    const grandTotalRaw = subtotal;
-    const rounded = Math.round(grandTotalRaw);
-    const roundOff = +(rounded - grandTotalRaw).toFixed(2);
 
     const previewPhone = (typeof req.query.phone === 'string' && req.query.phone.trim()) || order.customerPhone;
     const engineLines = order.items.map((i: any) => {
@@ -495,20 +823,6 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
       };
     });
 
-    const evalRes = await evaluateLoyalty({
-      restaurantId: req.user!.restaurantId as string,
-      branchId: order.branchId?.toString(),
-      customer: previewPhone ? { phone: previewPhone } : undefined,
-      channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
-      orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
-      lines: engineLines,
-      subtotalINR: subtotal,
-      discountsINR: 0,
-      taxINR: totalGST,
-      grandTotalINR: rounded,
-      at: new Date(),
-    });
-
     const explicitCodeQuery = typeof req.query.couponCode === 'string' ? req.query.couponCode.trim().toUpperCase() : '';
     const explicitVoucherQuery = typeof req.query.voucherCode === 'string' ? req.query.voucherCode.trim().toUpperCase() : '';
     const explicitVoucherCode =
@@ -516,139 +830,161 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
     const explicitCode =
       explicitCodeQuery || (!explicitVoucherCode && order.requestedCouponCode ? order.requestedCouponCode.trim().toUpperCase() : '');
     const removeAuto = req.query.removeAutoCoupon === 'true';
+    const requestedRedeemPoints = req.query.redeemPoints ? Number(req.query.redeemPoints) : 0;
+    const applyTierDiscount = req.query.applyTierDiscount === 'true';
+    const manualDiscountAmount = req.query.manualDiscountINR ? Number(req.query.manualDiscountINR) : 0;
+    const manualDiscountInput =
+      Number.isFinite(manualDiscountAmount) && manualDiscountAmount > 0
+        ? { type: 'FLAT', value: manualDiscountAmount, approvedBy: req.user!.name }
+        : undefined;
 
-    const previewNow = new Date();
-    const previewCustDoc = previewPhone
-      ? await Customer.findByPhone(req.user!.restaurantId as string, previewPhone)
-      : null;
-
-    const offerRes = await resolveBillingOfferSlot({
+    const previewRes = await computeServerBillPreview({
       restaurantId: req.user!.restaurantId as string,
+      branchId: order.branchId?.toString() || req.user!.branchId,
+      channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
+      orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
+      enrichedItems,
+      engineLines,
+      customerPhone: previewPhone || undefined,
       explicitCouponCode: explicitCode,
       explicitVoucherCode,
       removeAutoCoupon: removeAuto,
-      branchId: order.branchId?.toString(),
-      channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
-      orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
-      subtotalINR: subtotal,
-      lines: engineLines,
-      customerId: previewCustDoc?._id?.toString(),
-      customerPhone: previewPhone || undefined,
+      requestedRedeemPoints,
+      applyTierDiscount,
+      manualDiscountInput,
       currentOrderId: order._id.toString(),
-      now: previewNow,
+      fallbackRequestedCouponCode: order.requestedCouponCode || null,
+      fallbackRequestedVoucherCode: order.requestedVoucherCode || null,
+      req,
     });
-    if (offerRes.error) {
-      return res.status(offerRes.error.statusCode).json(offerRes.error.body);
+    if (previewRes.statusCode !== 200) {
+      return res.status(previewRes.statusCode).json(previewRes.body);
     }
-    const { resolvedCoupon, resolvedVoucher } = offerRes;
 
-    const previewSettings = await getOrInitSettings(req.user!.restaurantId as string);
-    const previewPipeline = computeDiscountPipeline({
-      subtotalINR: subtotal,
-      coupon: resolvedCoupon
-        ? {
-            couponId: resolvedCoupon.coupon?._id?.toString(),
-            code: resolvedCoupon.resolvedCode,
-            name: resolvedCoupon.coupon?.name,
-            type: resolvedCoupon.coupon?.type,
-            evaluation: resolvedCoupon.evaluation,
-            stacking: resolvedCoupon.coupon?.stacking,
-          }
-        : null,
-      voucher: resolvedVoucher?.voucher
-        ? {
-            voucherId: resolvedVoucher.voucher._id.toString(),
-            code: resolvedVoucher.resolvedCode,
-            name: resolvedVoucher.voucher.templateSnapshot?.name,
-            templateKind: resolvedVoucher.voucher.templateSnapshot?.kind,
-            evaluation: resolvedVoucher.evaluation,
-          }
-        : null,
-      tierDiscountPercent: evalRes.tier?.discountPercent || 0,
-      applyTierDiscount: false,
-      customerAvailableBalance: evalRes.availableBalance || 0,
-      loyaltySettings: previewSettings,
-      manualDiscountINR: 0,
-    });
-
-    const [activeVouchers, stampsPreview, walletSummary] = await Promise.all([
-      previewCustDoc
-        ? RewardVoucher.find({
-            restaurantId: req.user!.restaurantId,
-            customerId: previewCustDoc._id,
-            status: 'ISSUED',
-            expiresAt: { $gt: previewNow },
-          })
-            .sort({ expiresAt: 1 })
-            .lean()
-        : Promise.resolve([]),
-      previewCustDoc
-        ? getStampsPreviewForOrder({
-            restaurantId: req.user!.restaurantId as string,
-            customerId: previewCustDoc._id.toString(),
-            branchId: order.branchId?.toString(),
-            channel: order.isOnlineOrder ? 'ONLINE' : 'POS',
-            orderType: order.tableNumber === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN',
-            subtotalINR: subtotal,
-            grandTotalINR: Math.max(0, +(subtotal - previewPipeline.totalDiscountINR).toFixed(2)),
-            lines: engineLines,
-            now: previewNow,
-          })
-        : Promise.resolve([]),
-      buildWalletPreviewSummary({
-        restaurantId: req.user!.restaurantId as string,
-        branchId: order.branchId?.toString() || req.user!.branchId,
-        customerId: previewCustDoc?._id?.toString(),
-        billTotalINR: Math.max(0, +(subtotal - previewPipeline.totalDiscountINR).toFixed(2)),
-      }),
-    ]);
+    const d = previewRes.body;
+    const authoritativeMode =
+      req.query.authoritative === '1' ||
+      req.query.authoritative === 'true' ||
+      requestedRedeemPoints > 0 ||
+      applyTierDiscount ||
+      manualDiscountAmount > 0 ||
+      Boolean(explicitCodeQuery) ||
+      Boolean(explicitVoucherQuery);
 
     return res.json({
       order,
-      lineItems,
-      subtotalINR: subtotal,
-      gstBreakup,
-      totalGSTINR: totalGST,
-      grandTotalINR: rounded,
-      roundOff,
-      requestedCouponCode: order.requestedCouponCode || null,
-      requestedVoucherCode: order.requestedVoucherCode || null,
-      appliedCoupon: resolvedCoupon?.coupon && resolvedCoupon.evaluation?.eligible
-        ? {
-            couponId: resolvedCoupon.coupon._id.toString(),
-            name: resolvedCoupon.coupon.name,
-            code: resolvedCoupon.resolvedCode,
-            type: resolvedCoupon.coupon.type,
-            discountINR: previewPipeline.couponDiscountINR,
-            allocations: resolvedCoupon.evaluation.allocations,
-            autoApplied: Boolean(resolvedCoupon.autoApplied),
-          }
-        : null,
-      couponEvaluation: resolvedCoupon?.evaluation || null,
-      appliedVoucher: resolvedVoucher?.voucher && resolvedVoucher.evaluation?.eligible
-        ? {
-            voucherId: resolvedVoucher.voucher._id.toString(),
-            name: resolvedVoucher.voucher.templateSnapshot?.name,
-            code: resolvedVoucher.resolvedCode,
-            templateKind: resolvedVoucher.voucher.templateSnapshot?.kind,
-            discountINR: previewPipeline.voucherDiscountINR,
-            allocations: resolvedVoucher.evaluation.allocations,
-          }
-        : null,
-      voucherEvaluation: resolvedVoucher?.evaluation || null,
-      activeVouchers,
-      stampsPreview,
-      wallet: walletSummary,
-      pipeline: previewPipeline,
-      earnPreview: evalRes.earnPreview,
-      maxRedeemablePoints: evalRes.maxRedeemablePoints ?? previewPipeline.maxRedeemablePoints,
-      redemptionOtpThresholdPoints: evalRes.redemptionOtpThresholdPoints ?? null,
-      maxPointsRedeemedPerCustomerPerDay: evalRes.maxPointsRedeemedPerCustomerPerDay ?? null,
-      remainingDailyRedeemPoints: evalRes.remainingDailyRedeemPoints ?? null,
-      expiringSoon: evalRes.expiringSoon,
-      loyaltyRulesApplied: evalRes.earnPreview.breakdown,
+      ...d,
+      // Legacy top-level GST/grandTotal when no discount intent params requested; post-discount otherwise
+      gstBreakup: authoritativeMode ? d.gstBreakup : d.baseGstBreakup,
+      totalGSTINR: authoritativeMode ? d.totalGSTINR : d.baseTotalGSTINR,
+      grandTotalINR: authoritativeMode ? d.grandTotalINR : d.baseGrandTotalINR,
+      roundOff: authoritativeMode ? d.roundOff : d.baseRoundOff,
+      serverPreview: {
+        subtotalINR: d.subtotalINR,
+        gstBreakup: d.gstBreakup,
+        totalGSTINR: d.totalGSTINR,
+        grandTotalINR: d.grandTotalINR,
+        roundOff: d.roundOff,
+        pipeline: d.pipeline,
+        earnPreview: d.earnPreview,
+        maxRedeemablePoints: d.maxRedeemablePoints,
+        redemptionOtpThresholdPoints: d.redemptionOtpThresholdPoints,
+        remainingDailyRedeemPoints: d.remainingDailyRedeemPoints,
+        dailyCapError: d.dailyCapError,
+      },
     });
   } catch (err) {
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
+export const previewDirectBill = async (req: AuthRequest, res: Response) => {
+  try {
+    const restaurantId = req.user!.restaurantId as string;
+    const branchId = getCreateBranchId(req)?.toString() || req.user!.branchId;
+    const {
+      items = [],
+      orderType = 'TAKEAWAY',
+      discount,
+      customerPhone,
+      redeemPoints,
+      couponCode,
+      voucherCode,
+      removeAutoCoupon = false,
+      applyTierDiscount = false,
+    } = req.body || {};
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.json({
+        lineItems: [],
+        subtotalINR: 0,
+        gstBreakup: [],
+        totalGSTINR: 0,
+        grandTotalINR: 0,
+        roundOff: 0,
+        pipeline: {
+          subtotalINR: 0,
+          couponDiscountINR: 0,
+          couponApplied: false,
+          voucherDiscountINR: 0,
+          voucherApplied: false,
+          tierDiscountINR: 0,
+          pointsDiscountINR: 0,
+          redeemedPoints: 0,
+          maxRedeemablePoints: 0,
+          manualDiscountINR: 0,
+          totalDiscountINR: 0,
+          netAfterDiscountsINR: 0,
+        },
+        earnPreview: { totalPoints: 0, breakdown: [] },
+        maxRedeemablePoints: 0,
+        activeVouchers: [],
+        claimableRewards: [],
+        stampsPreview: [],
+        suggestions: [],
+        couponSuggestions: [],
+      });
+    }
+
+    const formattedItems = await resolveCatalogItems(restaurantId, branchId, items, {
+      allowCustomItems: true,
+      defaultSentToKitchen: false,
+    });
+    const menuIds = formattedItems
+      .filter((fi) => fi.menuItemId && fi.menuItemId.toString() !== '000000000000000000000000')
+      .map((fi) => fi.menuItemId!);
+    const menuDocs = menuIds.length > 0 ? await MenuItem.find({ _id: { $in: menuIds } }).select('categoryId').lean() : [];
+    const catMap = new Map(menuDocs.map((m: any) => [m._id.toString(), m.categoryId?.toString()]));
+    const engineLines = formattedItems.map((fi) => ({
+      menuItemId: fi.menuItemId?.toString(),
+      categoryId: fi.menuItemId ? catMap.get(fi.menuItemId.toString()) : undefined,
+      name: fi.name,
+      quantity: fi.quantity,
+      lineTotalINR: +(fi.priceAtOrderTime * fi.quantity).toFixed(2),
+    }));
+
+    const out = await computeServerBillPreview({
+      restaurantId,
+      branchId,
+      channel: 'POS',
+      orderType: ['DINE_IN', 'TAKEAWAY', 'DELIVERY'].includes(orderType) ? orderType : 'TAKEAWAY',
+      enrichedItems: formattedItems,
+      engineLines,
+      customerPhone: typeof customerPhone === 'string' && customerPhone.trim() ? customerPhone.trim() : undefined,
+      explicitCouponCode: typeof couponCode === 'string' && couponCode.trim() ? couponCode.trim().toUpperCase() : undefined,
+      explicitVoucherCode: typeof voucherCode === 'string' && voucherCode.trim() ? voucherCode.trim().toUpperCase() : undefined,
+      removeAutoCoupon: Boolean(removeAutoCoupon),
+      requestedRedeemPoints: redeemPoints ? Number(redeemPoints) : 0,
+      applyTierDiscount: Boolean(applyTierDiscount),
+      manualDiscountInput: discount,
+      req,
+    });
+    return res.status(out.statusCode).json(out.body);
+  } catch (err: any) {
+    if (err instanceof AppError || err?.isOperational) {
+      return res.status(err.statusCode || 400).json({ error: err.message, ...(err.errorCode ? { errorCode: err.errorCode } : {}) });
+    }
+    console.error('[BillingPreviewDirect] Error:', err);
     return res.status(500).json({ error: 'Server error' });
   }
 };

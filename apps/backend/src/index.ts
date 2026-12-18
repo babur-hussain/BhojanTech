@@ -336,6 +336,8 @@ import customerPreferencesRoutes from './routes/customerPreferences.routes';
 app.use('/api/customer/preferences', customerPreferencesRoutes);
 import insightsRoutes from './routes/insights.routes';
 app.use('/api/insights', insightsRoutes);
+import meRoutes from './routes/me.routes';
+app.use('/api/me', meRoutes);
 
 // Initialize scheduled tasks
 initCronJobs();

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import test, { after, before, beforeEach } from 'node:test';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -66,6 +68,11 @@ const couponRoutes = unwrap(await import('../dist/routes/coupon.routes.js'));
 const loyaltyRoutes = unwrap(await import('../dist/routes/loyalty.routes.js'));
 const customerRoutes = unwrap(await import('../dist/routes/customer.routes.js'));
 const billingRoutes = unwrap(await import('../dist/routes/billing.routes.js'));
+const meRoutes = unwrap(await import('../dist/routes/me.routes.js'));
+const walletRoutes = unwrap(await import('../dist/routes/wallet.routes.js'));
+const giftcardRoutes = unwrap(await import('../dist/routes/giftcard.routes.js'));
+const { MenuCategory } = await import('../dist/models/MenuCategory.js');
+const { MenuItem } = await import('../dist/models/MenuItem.js');
 
 let replSet;
 let server;
@@ -114,6 +121,9 @@ before(async () => {
   app.use('/api/loyalty', loyaltyRoutes);
   app.use('/api/customers', customerRoutes);
   app.use('/api/billing', billingRoutes);
+  app.use('/api/me', meRoutes);
+  app.use('/api/wallet', walletRoutes);
+  app.use('/api/giftcards', giftcardRoutes);
 
   server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -575,4 +585,159 @@ test('Task 0b: historical Invoices missing discount.flatAmount/value/approvedBy 
     'Historical test reversal'
   );
   assert.ok(revRes);
+});
+
+test('Task 0c & 0d: GET /api/me/capabilities, POST /api/billing/preview-direct, and contract doc routes match Express routers', async () => {
+  const rest = await Restaurant.create({
+    name: 'Cap Bistro',
+    address: 'Indiranagar',
+    phone: '9800009200',
+    ownerId: new mongoose.Types.ObjectId(),
+  });
+  const branch = await Branch.create({
+    restaurantId: rest._id,
+    name: 'Main',
+    address: '100ft Rd',
+    city: 'Bengaluru',
+    pincode: '560038',
+    phone: '9800009201',
+    invoicePrefix: 'CAP',
+  });
+  const waiter = await User.create({
+    restaurantId: rest._id,
+    firebaseUid: `uid-cap-w-${seq++}`,
+    name: 'Waiter Cap',
+    email: 'waiter@cap.local',
+    role: UserRole.WAITER,
+  });
+  const owner = await User.create({
+    restaurantId: rest._id,
+    firebaseUid: `uid-cap-o-${seq++}`,
+    name: 'Owner Cap',
+    email: 'owner@cap.local',
+    role: UserRole.OWNER,
+  });
+
+  await LoyaltySettings.create({
+    restaurantId: rest._id,
+    isEnabled: true,
+    rewardsEnabled: true,
+    stampsEnabled: false,
+    redemptionOtpThresholdPoints: 150,
+    maxPointsRedeemedPerCustomerPerDay: 400,
+    maxRedemptionPercent: 50,
+    pointsPerRupeeRedemption: 2,
+    minimumRedemptionPoints: 50,
+  });
+  await WalletSettings.create({
+    restaurantId: rest._id,
+    walletEnabled: true,
+    giftCardsEnabled: false,
+    walletSpendOtpThresholdINR: 300,
+  });
+  await updateMessagingSettings(rest._id.toString(), { messagingEnabled: true }, owner._id.toString());
+
+  const waiterTok = signOwner(waiter);
+  const capRes = await reqJson('/api/me/capabilities', waiterTok);
+  assert.equal(capRes.status, 200);
+  assert.equal(capRes.json.apiCapabilityVersion, 1);
+  assert.equal(capRes.json.flags.loyaltyEnabled, true);
+  assert.equal(capRes.json.flags.stampsEnabled, false);
+  assert.equal(capRes.json.flags.walletEnabled, true);
+  assert.equal(capRes.json.flags.giftCardsEnabled, false);
+  assert.equal(capRes.json.flags.messagingEnabled, true);
+  assert.equal(capRes.json.flags.consentCaptureEnabled, true);
+  assert.equal(capRes.json.thresholds.redemptionOtpRequired.points, 150);
+  assert.equal(capRes.json.thresholds.redemptionOtpRequired.walletINR, 300);
+  assert.equal(capRes.json.thresholds.maxRedemptionPercent, 50);
+  assert.equal(capRes.json.thresholds.maxPointsRedeemedPerCustomerPerDay, 400);
+  assert.ok(Array.isArray(capRes.json.permissions) && capRes.json.permissions.includes('POS_ACCESS'));
+  assert.equal(capRes.json.permissions.includes('INVOICE_CREATE'), false);
+
+  // Test preview-direct server-authoritative calculation
+  const cat = await MenuCategory.create({ restaurantId: rest._id, name: 'Mains' });
+  const item = await MenuItem.create({
+    restaurantId: rest._id,
+    categoryId: cat._id,
+    name: 'Thali',
+    isVeg: true,
+    variants: [{ name: 'Full', priceINR: 500 }],
+    gstSlab: 5,
+    branchAvailability: [{ branchId: branch._id, isAvailable: true }],
+  });
+  const cust = await Customer.create({
+    restaurantId: rest._id,
+    name: 'Kiran',
+    phone: '9876501234',
+    loyaltyPoints: 300,
+    referralCode: `RFCP${seq++}`,
+    firstVisitDate: new Date(),
+    lastVisitDate: new Date(),
+  });
+  await LoyaltyLot.create({
+    restaurantId: rest._id,
+    customerId: cust._id,
+    source: 'EARN',
+    sourceTxId: new mongoose.Types.ObjectId(),
+    pointsOriginal: 300,
+    pointsRemaining: 300,
+    earnedAt: new Date(),
+    expiresAt: new Date(Date.now() + 90 * 86_400_000),
+    status: 'ACTIVE',
+  });
+
+  const ownerTok = signOwner(owner);
+  const prevDirect = await reqJson('/api/billing/preview-direct', ownerTok, {
+    method: 'POST',
+    body: {
+      items: [{ menuItemId: item._id.toString(), quantity: 2 }],
+      orderType: 'TAKEAWAY',
+      customerPhone: '9876501234',
+      redeemPoints: 100,
+    },
+  });
+  assert.equal(prevDirect.status, 200);
+  assert.equal(prevDirect.json.subtotalINR, 1000);
+  assert.equal(prevDirect.json.pipeline.redeemedPoints, 100);
+  assert.equal(prevDirect.json.pipeline.pointsDiscountINR, 50); // 100 / 2
+  assert.equal(prevDirect.json.grandTotalINR, 950);
+
+  // Router verification against docs/mobile-loyalty-contract.md
+  const contractPath = path.resolve(process.cwd(), '..', '..', 'docs', 'mobile-loyalty-contract.md');
+  const contractMd = fs.readFileSync(contractPath, 'utf8');
+  const rows = [];
+  for (const line of contractMd.split('\n')) {
+    const m = /^\|\s*`(GET|POST|PUT|PATCH|DELETE)`\s*\|\s*`(\/api\/[^`]+)`\s*\|/.exec(line.trim());
+    if (m) rows.push({ method: m[1].toLowerCase(), path: m[2] });
+  }
+  assert.ok(rows.length >= 25, `Expected documented contract endpoints, got ${rows.length}`);
+
+  const mounted = [
+    { prefix: '/api/me', router: meRoutes },
+    { prefix: '/api/billing', router: billingRoutes },
+    { prefix: '/api/loyalty', router: loyaltyRoutes },
+    { prefix: '/api/customers', router: customerRoutes },
+    { prefix: '/api/wallet', router: walletRoutes },
+    { prefix: '/api/giftcards', router: giftcardRoutes },
+    { prefix: '/api/insights', router: insightsRoutes },
+  ];
+
+  const extractRoutes = (router, prefix) => {
+    const out = [];
+    for (const layer of router.stack || []) {
+      if (layer.route?.path) {
+        const sub = layer.route.path === '/' ? '' : layer.route.path;
+        for (const [m, enabled] of Object.entries(layer.route.methods || {})) {
+          if (enabled) out.push({ method: m.toLowerCase(), fullPath: `${prefix}${sub}` });
+        }
+      }
+    }
+    return out;
+  };
+  const actual = mounted.flatMap((m) => extractRoutes(m.router, m.prefix));
+
+  for (const docEp of rows) {
+    const found = actual.some((a) => a.method === docEp.method && a.fullPath === docEp.path);
+    assert.ok(found, `Contract endpoint ${docEp.method.toUpperCase()} ${docEp.path} not found in Express routers`);
+  }
 });

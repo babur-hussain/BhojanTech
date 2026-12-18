@@ -57,6 +57,7 @@ router.post('/wallet/otp/request', requirePermission([Permission.INVOICE_CREATE,
 router.post('/wallet/otp/verify', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), verifyBillingWalletOtp);
 router.get('/coupons/eligible', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), getEligiblePosCoupons);
 router.get('/preview/:orderId', requirePermission(Permission.INVOICE_VIEW), billingCtrl.previewBill);
+router.post('/preview-direct', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS]), billingCtrl.previewDirectBill);
 router.get('/invoice/:id', requirePermission(Permission.INVOICE_VIEW), billingCtrl.getInvoice);
 router.put('/invoice/:id', requirePermission(Permission.INVOICE_EDIT), billingCtrl.updateInvoice);
 router.get('/customer/:phone', requirePermission([Permission.INVOICE_CREATE, Permission.INVOICE_VIEW, Permission.POS_ACCESS]), billingCtrl.billingCustomerLookup);
