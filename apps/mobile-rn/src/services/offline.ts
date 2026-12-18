@@ -220,22 +220,27 @@ export function clearQueue() {
 
 export async function syncQueue(apiFn: (endpoint: string, options: any) => Promise<any>) {
     const queue = getQueue();
-    if (queue.length === 0) return;
+    if (queue.length === 0) return { synced: 0, dropped: 0, remaining: 0 };
 
     const failed: OfflineAction[] = [];
+    let synced = 0;
+    let dropped = 0;
     for (const action of queue) {
         // Hard guard: never replay money-moving/loyalty/offer payloads even if injected into storage
         const check = canEnqueueOfflineAction(action.endpoint, action.body);
         if (!check.allowed) {
+            dropped += 1;
             continue;
         }
         try {
             await apiFn(action.endpoint, { method: action.method, body: action.body });
+            synced += 1;
         } catch {
             failed.push(action);
         }
     }
     cacheSet(OFFLINE_QUEUE_KEY, failed);
+    return { synced, dropped, remaining: failed.length };
 }
 
 // ─── Connectivity Listener ──────────────────────────────────────────────────
