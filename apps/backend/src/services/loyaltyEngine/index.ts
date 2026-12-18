@@ -8,6 +8,7 @@ import { LoyaltyTransaction } from '../../models/LoyaltyTransaction';
 import { Order } from '../../models/Order';
 import { redis } from '../../config/redis';
 import { AppError } from '../../utils/AppError';
+import { runInTransaction } from '../../utils/transaction';
 import { publishLoyaltyEvent } from './events';
 import {
     backfillMissingLots,
@@ -64,8 +65,8 @@ export async function getCachedActiveRules(
     const key = rulesCacheKey(restaurantId);
     const canUseCache =
         !session &&
-        process.env.NODE_ENV !== 'test' &&
         process.env.DISABLE_LOYALTY_QUEUE !== 'true' &&
+        (process.env.NODE_ENV !== 'test' || Boolean(process.env.REDIS_URL)) &&
         redis.status === 'ready';
 
     if (canUseCache) {
@@ -1193,66 +1194,73 @@ export async function adjust(params: {
     const now = new Date();
     const scopedKey = `adjust:${params.restaurantId}:${cleanKey}`;
 
-    if (params.points > 0) {
-        const res = await createLotAndCredit({
+    const runAdjust = async (txSession: ClientSession | null) => {
+        if (params.points > 0) {
+            const res = await createLotAndCredit({
+                customerId: params.customerId,
+                restaurantId: params.restaurantId,
+                points: params.points,
+                txType: 'ADJUSTMENT',
+                lotSource: 'ADJUSTMENT',
+                description: `Manual adjustment (+${params.points}): ${cleanReason}`,
+                earnedAt: now,
+                expiresAt: computeExpiryDate(settings.expiryMonths, now),
+                idempotencyKey: scopedKey,
+                actorUserId: params.actorUserId,
+                reason: cleanReason,
+                session: txSession,
+            });
+            return {
+                pointsAdjusted: res.pointsCredited,
+                newBalance: res.newBalance,
+                alreadyApplied: res.alreadyApplied,
+            };
+        }
+
+        const absPoints = Math.abs(params.points);
+        const cust = await Customer.findOne({ _id: params.customerId, restaurantId: params.restaurantId })
+            .select('loyaltyPoints heldPoints')
+            .session(txSession || null);
+        if (!cust) {
+            throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
+        }
+        const available = Math.max(0, (cust.loyaltyPoints || 0) - (cust.heldPoints || 0));
+        if (available < absPoints) {
+            throw new AppError(
+                `Insufficient available points (available: ${available})`,
+                400,
+                'INSUFFICIENT_POINTS'
+            );
+        }
+
+        const consumeRes = await consumeLotsFIFO({
             customerId: params.customerId,
             restaurantId: params.restaurantId,
-            points: params.points,
-            txType: 'ADJUSTMENT',
-            lotSource: 'ADJUSTMENT',
-            description: `Manual adjustment (+${params.points}): ${cleanReason}`,
-            earnedAt: now,
-            expiresAt: computeExpiryDate(settings.expiryMonths, now),
+            pointsToRedeem: absPoints,
+            pointsPerRupeeRedemption: settings.pointsPerRupeeRedemption,
+            expiryMonths: settings.expiryMonths,
             idempotencyKey: scopedKey,
+            txType: 'ADJUSTMENT',
+            description: `Manual adjustment (-${absPoints}): ${cleanReason}`,
             actorUserId: params.actorUserId,
             reason: cleanReason,
-            session: params.session,
+            session: txSession,
+            now,
         });
+        if ('error' in consumeRes) {
+            throw new AppError(consumeRes.error, 400, 'ADJUSTMENT_DEBIT_FAILED');
+        }
         return {
-            pointsAdjusted: res.pointsCredited,
-            newBalance: res.newBalance,
-            alreadyApplied: res.alreadyApplied,
+            pointsAdjusted: -absPoints,
+            newBalance: consumeRes.newBalance,
+            alreadyApplied: consumeRes.alreadyApplied,
         };
-    }
-
-    const absPoints = Math.abs(params.points);
-    const cust = await Customer.findOne({ _id: params.customerId, restaurantId: params.restaurantId })
-        .select('loyaltyPoints heldPoints')
-        .session(params.session || null);
-    if (!cust) {
-        throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
-    }
-    const available = Math.max(0, (cust.loyaltyPoints || 0) - (cust.heldPoints || 0));
-    if (available < absPoints) {
-        throw new AppError(
-            `Insufficient available points (available: ${available})`,
-            400,
-            'INSUFFICIENT_POINTS'
-        );
-    }
-
-    const consumeRes = await consumeLotsFIFO({
-        customerId: params.customerId,
-        restaurantId: params.restaurantId,
-        pointsToRedeem: absPoints,
-        pointsPerRupeeRedemption: settings.pointsPerRupeeRedemption,
-        expiryMonths: settings.expiryMonths,
-        idempotencyKey: scopedKey,
-        txType: 'ADJUSTMENT',
-        description: `Manual adjustment (-${absPoints}): ${cleanReason}`,
-        actorUserId: params.actorUserId,
-        reason: cleanReason,
-        session: params.session,
-        now,
-    });
-    if ('error' in consumeRes) {
-        throw new AppError(consumeRes.error, 400, 'ADJUSTMENT_DEBIT_FAILED');
-    }
-    return {
-        pointsAdjusted: -absPoints,
-        newBalance: consumeRes.newBalance,
-        alreadyApplied: consumeRes.alreadyApplied,
     };
+
+    if (params.session !== undefined) {
+        return runAdjust(params.session);
+    }
+    return runInTransaction((txSession) => runAdjust(txSession));
 }
 
 export {
