@@ -18,7 +18,8 @@ import {
   sweepExpiredPendingTopups,
   sweepExpiredWalletHolds,
 } from '../services/walletService';
-import { withRedisLock } from './redisCluster';
+import { withRedisLock as acquireRedisLock } from './redisCluster';
+import { markCronSuccess } from './metrics';
 import { getISTDateISO } from './istDate';
 import { Integration } from '../models/Integration';
 import { runWinbackCron, syncTemplatesFromLoomiFlow } from '../services/messaging';
@@ -26,6 +27,13 @@ import { computeSnapshotsForAllRestaurants } from '../services/insights/snapshot
 import { recomputeAllCustomerMetrics } from '../services/insights/metrics';
 import { scanAnomaliesAllRestaurants } from '../services/insights/anomalies';
 import { runWeeklyAiSummariesCron } from '../services/insights/ai';
+
+async function withRedisLock(lockName: string, ttlSeconds: number, fn: () => Promise<void>) {
+  return acquireRedisLock(lockName, ttlSeconds, async () => {
+    await fn();
+    await markCronSuccess(lockName);
+  });
+}
 
 export const initCronJobs = () => {
   // Run every minute to enforce per-restaurant Store Close / Midnight (>2h) & Final 3AM sweeps cleanly in IST

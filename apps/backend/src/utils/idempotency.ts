@@ -1,6 +1,8 @@
 import { Response } from 'express';
+import crypto from 'crypto';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { redis } from '../config/redis';
+import { idempotentReplaysCounter } from './metrics';
 
 const CACHE_TTL_SECONDS = 300; // 5 minutes
 const LOCK_TTL_SECONDS = 30;
@@ -89,6 +91,30 @@ export function ensureIdempotencyOr503(
 interface CachedIdempotentResponse {
   statusCode: number;
   body: unknown;
+  payloadHash?: string;
+}
+
+function stableSortValue(val: unknown): unknown {
+  if (Array.isArray(val)) return val.map(stableSortValue);
+  if (val && typeof val === 'object' && !(val instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(val as Record<string, unknown>).sort()) {
+      out[k] = stableSortValue((val as Record<string, unknown>)[k]);
+    }
+    return out;
+  }
+  return val;
+}
+
+export function computeIdempotencyPayloadHash(req: AuthRequest): string {
+  const rawBody = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+  delete rawBody.idempotencyKey;
+  const canonical = JSON.stringify({
+    method: req.method,
+    path: `${req.baseUrl || ''}${req.path || ''}`,
+    body: stableSortValue(rawBody),
+  });
+  return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
 /**
@@ -124,6 +150,7 @@ export async function withIdempotency(
 
   const rid = req.user?.restaurantId || 'anon';
   const uid = req.user?.userId || 'anon';
+  const payloadHash = computeIdempotencyPayloadHash(req);
   const resKey = `idem:res:${scope}:${rid}:${uid}:${key}`;
   const lockKey = `idem:lock:${scope}:${rid}:${uid}:${key}`;
 
@@ -131,6 +158,13 @@ export async function withIdempotency(
     const existing = await redis.get(resKey);
     if (existing) {
       const parsed = JSON.parse(existing) as CachedIdempotentResponse;
+      if (parsed.payloadHash && parsed.payloadHash !== payloadHash) {
+        return res.status(409).json({
+          error: 'Idempotency key has already been used with a different request payload',
+          errorCode: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+        });
+      }
+      idempotentReplaysCounter.labels(scope).inc();
       return res.status(parsed.statusCode).json(parsed.body);
     }
   } catch {
@@ -158,6 +192,13 @@ export async function withIdempotency(
         const finished = await redis.get(resKey);
         if (finished) {
           const parsed = JSON.parse(finished) as CachedIdempotentResponse;
+          if (parsed.payloadHash && parsed.payloadHash !== payloadHash) {
+            return res.status(409).json({
+              error: 'Idempotency key has already been used with a different request payload',
+              errorCode: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+            });
+          }
+          idempotentReplaysCounter.labels(scope).inc();
           return res.status(parsed.statusCode).json(parsed.body);
         }
       }
@@ -184,7 +225,12 @@ export async function withIdempotency(
     const result = await handler();
     if (result.statusCode >= 200 && result.statusCode < 300) {
       try {
-        await redis.set(resKey, JSON.stringify(result), 'EX', CACHE_TTL_SECONDS);
+        await redis.set(
+          resKey,
+          JSON.stringify({ ...result, payloadHash }),
+          'EX',
+          CACHE_TTL_SECONDS
+        );
       } catch { /* ignore */ }
     }
     return res.status(result.statusCode).json(result.body);

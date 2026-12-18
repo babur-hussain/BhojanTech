@@ -27,6 +27,7 @@ import {
     requestPosPointsRedeemOtp,
     verifyPosPointsRedeemOtp,
 } from '../services/walletService';
+import { diagnoseInvariants } from '../services/loyaltyEngine/invariants';
 import { LoyaltyLot } from '../models/LoyaltyLot';
 import { LoyaltyIncident } from '../models/LoyaltyIncident';
 import { Invoice } from '../models/Invoice';
@@ -801,5 +802,18 @@ export const verifyPointsRedeemOtp = async (req: AuthRequest, res: Response) => 
             return res.status(err.statusCode || 400).json({ error: err.message, errorCode: err.errorCode });
         }
         return res.status(500).json({ error: 'Server error' });
+    }
+};
+
+export const getLoyaltyDiagnostics = async (req: AuthRequest, res: Response) => {
+    try {
+        if (!req.user || (req.user.role !== 'OWNER' && req.user.role !== 'SUPER_OWNER')) {
+            return res.status(403).json({ error: 'Owner role required for diagnostics' });
+        }
+        const restaurantId = String(req.user.restaurantId);
+        const report = await diagnoseInvariants({ restaurantId, maxRuntimeMs: 6000 });
+        return res.json(report);
+    } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Diagnostics check failed' });
     }
 };

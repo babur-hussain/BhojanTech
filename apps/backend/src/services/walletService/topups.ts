@@ -2,6 +2,7 @@ import mongoose, { ClientSession } from 'mongoose';
 import { razorpay } from '../../config/razorpay';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
+import { walletTopupCaptureDuration } from '../../utils/metrics';
 import { getISTDayRange, getISTDateISO } from '../../utils/istDate';
 import { runInTransaction } from '../../utils/transaction';
 import { Customer } from '../../models/Customer';
@@ -460,6 +461,7 @@ export async function topupConfirmFromWebhook(params: {
   razorpayPaymentId?: string;
   now?: Date;
 }): Promise<{ confirmed: boolean; alreadyConfirmed?: boolean; mismatch?: boolean; incidentCreated?: boolean }> {
+  const stopTimer = walletTopupCaptureDuration.startTimer();
   const { topupId, capturedAmountPaise, razorpayPaymentId, now = new Date() } = params;
   if (!mongoose.Types.ObjectId.isValid(topupId)) {
     throw new AppError('Invalid topupId', 400, 'INVALID_TOPUP_ID');
@@ -538,6 +540,7 @@ export async function topupConfirmFromWebhook(params: {
     });
   }
 
+  stopTimer();
   return result;
 }
 

@@ -65,6 +65,18 @@ export function resetLoomiFlowCircuitBreaker(): void {
     circuitBreaker.isOpen = false;
 }
 
+export function getLoomiFlowCircuitState() {
+    const halfOpenReady =
+        circuitBreaker.isOpen &&
+        Date.now() - circuitBreaker.lastFailureTime > CIRCUIT_BREAKER_RESET_MS;
+    return {
+        configured: isConfigured(),
+        isOpen: halfOpenReady ? false : circuitBreaker.isOpen,
+        consecutiveFailures: circuitBreaker.consecutiveFailures,
+        lastFailureAt: circuitBreaker.lastFailureTime ? new Date(circuitBreaker.lastFailureTime).toISOString() : null,
+    };
+}
+
 function recordSuccess(): void {
     resetLoomiFlowCircuitBreaker();
 }

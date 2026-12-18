@@ -42,6 +42,7 @@ const {
   recomputeForInvoice,
 } = await import('../dist/services/loyaltyEngine/index.js');
 const { verifyCustomerBalanceMatchesLots, expireDueLots } = await import('../dist/services/loyaltyEngine/lots.js');
+const { checkRestaurantInvariants } = await import('../dist/services/loyaltyEngine/invariants.js');
 const {
   createOrReplaceHold,
   captureHoldForOrder,
@@ -192,115 +193,13 @@ describe('Task 0f: Deterministic Money-Invariant Fuzz Test', () => {
 
     async function assertAllInvariants(step) {
       const prefix = `[FUZZ_SEED=${FUZZ_SEED} op=${step}]`;
-
-      // 1. Customer Loyalty Points == ACTIVE Lots & Held Points == HELD Holds
-      const allCusts = await Customer.find({ restaurantId: rest._id }).lean();
-      for (const c of allCusts) {
-        assert.ok(c.loyaltyPoints >= 0, `${prefix} negative loyaltyPoints for ${c._id}`);
-        assert.ok((c.heldPoints || 0) >= 0, `${prefix} negative heldPoints for ${c._id}`);
-
-        const lotMatch = await verifyCustomerBalanceMatchesLots(c._id.toString(), restaurantId);
-        assert.equal(
-          lotMatch.matches,
-          true,
-          `${prefix} lot mismatch for ${c._id}: loyaltyPoints=${lotMatch.loyaltyPoints} activeLotsSum=${lotMatch.activeLotsSum}`
-        );
-
-        const txAgg = await LoyaltyTransaction.aggregate([
-          { $match: { restaurantId: rest._id, customerId: c._id } },
-          { $group: { _id: null, sum: { $sum: '$points' } } },
-        ]);
-        const ledgerSum = txAgg[0]?.sum || 0;
-        assert.equal(c.loyaltyPoints, ledgerSum, `${prefix} loyaltyPoints (${c.loyaltyPoints}) !== ledger (${ledgerSum})`);
-
-        const holdAgg = await LoyaltyHold.aggregate([
-          { $match: { restaurantId: rest._id, customerId: c._id, status: 'HELD' } },
-          { $group: { _id: null, sum: { $sum: '$points' } } },
-        ]);
-        assert.equal(c.heldPoints || 0, holdAgg[0]?.sum || 0, `${prefix} heldPoints mismatch`);
-      }
-
-      // 2. Wallet buckets == ledger sums, bonus == ACTIVE bonus lots, held == HELD WalletHolds
-      const wallets = await Wallet.find({ restaurantId: rest._id }).lean();
-      for (const w of wallets) {
-        assert.ok(w.paidPaise >= 0 && w.giftPaise >= 0 && w.bonusPaise >= 0 && w.heldPaise >= 0, `${prefix} negative wallet bucket`);
-
-        const wTxAgg = await WalletTransaction.aggregate([
-          { $match: { restaurantId: rest._id, walletId: w._id } },
-          {
-            $group: {
-              _id: null,
-              paid: { $sum: '$deltas.paid' },
-              gift: { $sum: '$deltas.gift' },
-              bonus: { $sum: '$deltas.bonus' },
-            },
-          },
-        ]);
-        const sums = wTxAgg[0] || { paid: 0, gift: 0, bonus: 0 };
-        assert.equal(w.paidPaise, sums.paid, `${prefix} paidPaise mismatch`);
-        assert.equal(w.giftPaise, sums.gift, `${prefix} giftPaise mismatch`);
-        assert.equal(w.bonusPaise, sums.bonus, `${prefix} bonusPaise mismatch`);
-
-        const bonusLotsAgg = await WalletBonusLot.aggregate([
-          { $match: { restaurantId: rest._id, walletId: w._id, status: 'ACTIVE' } },
-          { $group: { _id: null, sum: { $sum: '$remainingPaise' } } },
-        ]);
-        assert.equal(w.bonusPaise, bonusLotsAgg[0]?.sum || 0, `${prefix} bonusPaise != ACTIVE bonus lots`);
-
-        const wHoldAgg = await WalletHold.aggregate([
-          { $match: { restaurantId: rest._id, customerId: w.customerId, status: 'HELD' } },
-          { $group: { _id: null, sum: { $sum: '$amountPaise' } } },
-        ]);
-        assert.equal(w.heldPaise, wHoldAgg[0]?.sum || 0, `${prefix} wallet heldPaise mismatch`);
-      }
-
-      // 3. Every SUCCEEDED WalletTopup has exactly 1 TOPUP WalletTransaction
-      const succeededTopups = await WalletTopup.find({ restaurantId: rest._id, status: 'SUCCEEDED' }).lean();
-      for (const tu of succeededTopups) {
-        const cnt = await WalletTransaction.countDocuments({
-          restaurantId: rest._id,
-          topupId: tu._id,
-          type: 'TOPUP',
-        });
-        assert.equal(cnt, 1, `${prefix} SUCCEEDED topup ${tu._id} expected 1 TOPUP tx, found ${cnt}`);
-      }
-
-      // 4. Coupon usageCount & per-customer usage match non-reversed/non-released CouponRedemption
-      const freshCoupon = await Coupon.findById(coupon._id).lean();
-      const activeReds = await CouponRedemption.countDocuments({
-        couponId: coupon._id,
-        status: { $in: ['RESERVED', 'APPLIED'] },
-      });
-      assert.equal(freshCoupon.usageCount, activeReds, `${prefix} Coupon.usageCount (${freshCoupon.usageCount}) !== activeReds (${activeReds})`);
-      const usages = await CouponCustomerUsage.find({ couponId: coupon._id }).lean();
-      for (const u of usages) {
-        const cCnt = await CouponRedemption.countDocuments({
-          couponId: coupon._id,
-          customerId: u.customerId,
-          status: { $in: ['RESERVED', 'APPLIED'] },
-        });
-        assert.equal(u.count, cCnt, `${prefix} CouponCustomerUsage mismatch for ${u.customerId}`);
-      }
-
-      // 5. Voucher states are consistent with invoices
-      const vouchers = await RewardVoucher.find({ restaurantId: rest._id }).lean();
-      for (const v of vouchers) {
-        if (v.status === 'USED') {
-          assert.ok(v.usedOrderId, `${prefix} USED voucher ${v._id} missing usedOrderId`);
-          const invExists = await Invoice.exists({ restaurantId: rest._id, orderId: v.usedOrderId });
-          assert.ok(invExists, `${prefix} USED voucher ${v._id} references missing invoice for order ${v.usedOrderId}`);
-        } else if (v.status === 'ISSUED') {
-          assert.ok(!v.usedOrderId, `${prefix} ISSUED voucher ${v._id} unexpectedly has usedOrderId`);
-        }
-      }
-
-      // 6. Invoice discount & GST reconciliation
-      const invoices = await Invoice.find({ restaurantId: rest._id }).lean();
-      for (const inv of invoices) {
-        assert.ok(inv.discount <= inv.subtotal + 0.01, `${prefix} Invoice discount > subtotal`);
-        const expected = +(inv.subtotal - inv.discount + inv.totalGST + (inv.roundOff || 0)).toFixed(2);
-        assert.ok(Math.abs(inv.grandTotalINR - expected) <= 0.02, `${prefix} Invoice GST reconciliation mismatch (${inv.grandTotalINR} vs ${expected})`);
-      }
+      const { mismatches, timedOut } = await checkRestaurantInvariants(restaurantId, { maxRuntimeMs: 10_000 });
+      assert.equal(timedOut, false, `${prefix} invariant check timed out`);
+      assert.equal(
+        mismatches.length,
+        0,
+        `${prefix} invariant mismatch(es): ${mismatches.map((m) => `${m.category}(${m.entityType}:${m.entityId}): ${m.detail}`).join(' | ')}`
+      );
     }
 
     try {

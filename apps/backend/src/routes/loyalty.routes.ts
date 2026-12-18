@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
 import { Permission } from '@restaurant/types';
 import {
@@ -20,10 +21,19 @@ import {
     resolveLoyaltyIncident,
     requestPointsRedeemOtp,
     verifyPointsRedeemOtp,
+    getLoyaltyDiagnostics,
 } from '../controllers/loyalty.controller';
 
 const router: Router = Router();
 router.use(requireAuth);
+
+const diagnosticsLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 6,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many diagnostics requests. Please wait a minute.' },
+});
 
 router.get('/settings', requirePermission([Permission.SETTINGS_MANAGE, Permission.INVOICE_CREATE, Permission.CUSTOMER_VIEW]), getLoyaltySettings);
 router.put('/settings', requirePermission(Permission.SETTINGS_MANAGE), updateLoyaltySettings);
@@ -44,5 +54,6 @@ router.put('/rules/:id', requirePermission([Permission.LOYALTY_MANAGE, Permissio
 router.delete('/rules/:id', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), deleteLoyaltyRule);
 router.post('/simulate', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]), simulateLoyalty);
 router.get('/expiring', requirePermission([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE, Permission.CUSTOMER_VIEW]), getExpiringLoyaltyPoints);
+router.get('/diagnostics', diagnosticsLimiter, getLoyaltyDiagnostics);
 
 export default router;

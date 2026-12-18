@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { Queue, Worker } from 'bullmq';
+import { markWorkerHeartbeat, messagingSendsCounter } from '../../utils/metrics';
 import { processJourneySend, processCampaignSendJob, JourneySendJobData, CampaignSendJobData } from './journeys';
 
 const JOURNEY_SEND_QUEUE = 'journey-send';
@@ -149,13 +150,16 @@ export function startMessagingWorkers(): void {
 
   if (!journeyWorker) {
     try {
+      void markWorkerHeartbeat('journey-send');
       journeyWorker = new Worker<JourneySendJobData>(
         JOURNEY_SEND_QUEUE,
         async (job) => {
+          void markWorkerHeartbeat('journey-send');
           const res = await processJourneySend(job.data.enrollmentId, {
             attemptNumber: job.attemptsMade + 1,
             maxAttempts: job.opts.attempts || 3,
           });
+          messagingSendsCounter.labels('WHATSAPP', String(res.status || 'UNKNOWN')).inc();
           if (res.rescheduledDelayMs && res.rescheduledDelayMs > 0) {
             await enqueueJourneySendJob(
               job.data.enrollmentId,
@@ -178,13 +182,16 @@ export function startMessagingWorkers(): void {
 
   if (!campaignWorker) {
     try {
+      void markWorkerHeartbeat('campaign-send');
       campaignWorker = new Worker<CampaignSendJobData>(
         CAMPAIGN_SEND_QUEUE,
         async (job) => {
+          void markWorkerHeartbeat('campaign-send');
           const res = await processCampaignSendJob(job.data, {
             attemptNumber: job.attemptsMade + 1,
             maxAttempts: job.opts.attempts || 3,
           });
+          messagingSendsCounter.labels('CAMPAIGN', String(res.status || 'UNKNOWN')).inc();
           if (res.rescheduledDelayMs && res.rescheduledDelayMs > 0) {
             await enqueueCampaignSendJob(job.data, res.rescheduledDelayMs);
           }

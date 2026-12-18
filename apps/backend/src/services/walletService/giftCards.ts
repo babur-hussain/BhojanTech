@@ -3,6 +3,7 @@ import { razorpay } from '../../config/razorpay';
 import { redis } from '../../config/redis';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
+import { giftCardRedeemDuration } from '../../utils/metrics';
 import { runInTransaction } from '../../utils/transaction';
 import {
   decryptTransientSecret,
@@ -579,6 +580,7 @@ export async function redeemGiftCard(params: {
   idempotencyKey: string;
   now?: Date;
 }): Promise<{ wallet: any; giftCard: IGiftCard; creditedINR: number; alreadyRedeemedIdempotent?: boolean }> {
+  const stopTimer = giftCardRedeemDuration.startTimer();
   const { restaurantId, customerId, code, ip, idempotencyKey, now = new Date() } = params;
 
   if (
@@ -732,6 +734,7 @@ export async function redeemGiftCard(params: {
     faceValuePaise: out.card.faceValuePaise,
   });
 
+  stopTimer();
   return {
     wallet: computeWalletBalances(out.wallet),
     giftCard: out.card,

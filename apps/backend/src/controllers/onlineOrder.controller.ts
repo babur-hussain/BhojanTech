@@ -11,6 +11,7 @@ import { razorpay } from '../config/razorpay';
 import { sendOrderConfirmationWA } from '../services/whatsappService';
 import { emitToRoom } from '../utils/socket';
 import { verifyHmacSignature } from '../utils/security';
+import { webhookDuration, webhookOutcomesCounter } from '../utils/metrics';
 import {
     handleRazorpayRefundOrDisputeWebhook,
     RAZORPAY_DISPUTE_EVENTS,
@@ -804,9 +805,16 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
 };
 
 export const verifyPaymentWebhook = async (req: Request, res: Response) => {
+    const startMs = Date.now();
+    const recordWebhookMetric = (eventName: string, outcome: string) => {
+        const ev = eventName || 'unknown';
+        webhookOutcomesCounter.labels('razorpay', ev, outcome).inc();
+        webhookDuration.labels('razorpay', ev).observe((Date.now() - startMs) / 1000);
+    };
     try {
         const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
         if (!secret) {
+            recordWebhookMetric('unknown', 'misconfigured');
             return res.status(500).json({ error: 'Razorpay webhook secret not configured' });
         }
 
@@ -815,6 +823,7 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
         const signature = req.headers['x-razorpay-signature'] as string | undefined;
 
         if (!verifyHmacSignature(rawPayload, signature, secret, 'hex')) {
+            recordWebhookMetric(String(req.body?.event || 'unknown'), 'invalid_signature');
             return res.status(401).json({ error: 'Invalid Signature' });
         }
 
@@ -828,6 +837,7 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
                 event,
                 payload: req.body.payload,
             });
+            recordWebhookMetric(event, outcome.status || 'ok');
             return res.status(200).json(outcome);
         }
 
@@ -1036,8 +1046,10 @@ export const verifyPaymentWebhook = async (req: Request, res: Response) => {
             return res.status(200).json({ status: 'failed_handled' });
         }
 
+        recordWebhookMetric(String(event || 'unknown'), 'ignored');
         return res.status(200).json({ status: 'ignored' });
     } catch (error) {
+        recordWebhookMetric(String(req.body?.event || 'unknown'), 'error');
         console.error('Razorpay Webhook Error:', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }

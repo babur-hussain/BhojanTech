@@ -1,4 +1,14 @@
 import { Queue, Worker } from 'bullmq';
+import {
+    couponApplyCounter,
+    giftCardRedeemCounter,
+    loyaltyEarnCounter,
+    loyaltyRedeemCounter,
+    markWorkerHeartbeat,
+    voucherUseCounter,
+    walletSpendCounter,
+    walletTopupCaptureCounter,
+} from '../../utils/metrics';
 
 export type LoyaltyDomainEvent =
     | {
@@ -268,6 +278,29 @@ function getLoyaltyQueue(): Queue | null {
  */
 export function publishLoyaltyEvent(event: LoyaltyDomainEvent): void {
     try {
+        switch (event.type) {
+            case 'POINTS_EARNED':
+                loyaltyEarnCounter.labels('success').inc();
+                break;
+            case 'POINTS_REDEEMED':
+                loyaltyRedeemCounter.labels('success').inc();
+                break;
+            case 'COUPON_APPLIED':
+                couponApplyCounter.labels('success').inc();
+                break;
+            case 'VOUCHER_USED':
+                voucherUseCounter.labels('success').inc();
+                break;
+            case 'WALLET_SPENT':
+                walletSpendCounter.labels('success').inc();
+                break;
+            case 'WALLET_TOPUP_SUCCEEDED':
+                walletTopupCaptureCounter.labels(String(event.method || 'ONLINE'), 'success').inc();
+                break;
+            case 'GIFTCARD_REDEEMED':
+                giftCardRedeemCounter.labels('success').inc();
+                break;
+        }
         const q = getLoyaltyQueue();
         if (!q) return;
         q.add(event.type, event, {
@@ -319,9 +352,11 @@ export function startLoyaltyEventWorker(): Worker | null {
     }
     if (workerInstance) return workerInstance;
     try {
+        void markWorkerHeartbeat('loyalty-events');
         workerInstance = new Worker(
             LOYALTY_QUEUE_NAME,
             async (job) => {
+                void markWorkerHeartbeat('loyalty-events');
                 if (job.name === 'HOLD_EXPIRY') {
                     const { restaurantId, orderId } = job.data || {};
                     if (restaurantId && orderId) {
@@ -352,7 +387,7 @@ export function startLoyaltyEventWorker(): Worker | null {
                     }
                     return;
                 }
-                console.log(`[LoyaltyEvent:${job.name}]`, JSON.stringify(job.data));
+                console.log(`[LoyaltyEvent:${job.name}]`, { restaurantId: job.data?.restaurantId });
                 import('../messaging/journeys')
                     .then(({ dispatchLoyaltyEventToJourneys }) =>
                         dispatchLoyaltyEventToJourneys({

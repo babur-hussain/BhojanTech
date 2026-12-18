@@ -1,4 +1,5 @@
 import { Queue, Worker } from 'bullmq';
+import { markWorkerHeartbeat } from '../../utils/metrics';
 import { processMilestonesForOrder } from './milestones';
 import { processStampsForOrder } from './stamps';
 import type { CouponEvalLine } from '../couponEngine/rules';
@@ -197,9 +198,11 @@ export function startAwardsWorker(): Worker<PostCommitAwardPayload> | null {
   if (awardsWorker) return awardsWorker;
 
   try {
+    void markWorkerHeartbeat('loyalty-awards');
     awardsWorker = new Worker<PostCommitAwardPayload>(
       AWARDS_QUEUE_NAME,
       async (job) => {
+        void markWorkerHeartbeat('loyalty-awards');
         await runPostCommitAwards(job.data);
       },
       { connection: getRedisConnectionOptions() }

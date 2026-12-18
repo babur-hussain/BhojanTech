@@ -346,10 +346,15 @@ startAwardsWorker();
 startMessagingWorkers();
 console.log(`[Messaging] Startup kill switch JOURNEYS_ENABLED=${isJourneysKillSwitchEnabled()}`);
 import healthRoutes from './routes/health.routes';
+import opsRoutes from './routes/ops.routes';
+import { getMetricsHandler } from './utils/metrics';
 
 // ... other imports and setup ...
 
+app.use('/api/ops', opsRoutes);
+app.get('/metrics', getMetricsHandler);
 app.use('/health', healthRoutes);
+app.use('/api/health', healthRoutes);
 
 // Sentry error handler must come BEFORE custom error handler
 Sentry.setupExpressErrorHandler(app);

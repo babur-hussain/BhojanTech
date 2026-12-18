@@ -100,6 +100,21 @@ LoyaltyIncidentSchema.index(
     }
 );
 
+LoyaltyIncidentSchema.pre('save', function (next) {
+    (this as any)._wasNew = this.isNew;
+    next();
+});
+
+LoyaltyIncidentSchema.post('save', function (doc: any) {
+    if (doc?._wasNew) {
+        import('../utils/metrics')
+            .then(({ incidentsCreatedCounter }) => {
+                incidentsCreatedCounter.labels(String(doc.kind || 'UNKNOWN')).inc();
+            })
+            .catch(() => {});
+    }
+});
+
 export const LoyaltyIncident = mongoose.model<ILoyaltyIncident>(
     'LoyaltyIncident',
     LoyaltyIncidentSchema

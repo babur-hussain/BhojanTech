@@ -1,27 +1,44 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../utils/AppError';
 import logger from '../utils/logger';
-import * as Sentry from '@sentry/node';
+import { captureMoneyError } from '../config/sentry';
+
+function inferModuleFromPath(pathStr: string): string {
+    const p = (pathStr || '').toLowerCase();
+    if (p.includes('wallet')) return 'wallet';
+    if (p.includes('giftcard')) return 'giftcards';
+    if (p.includes('coupon')) return 'coupons';
+    if (p.includes('reward') || p.includes('stamp') || p.includes('milestone')) return 'rewards';
+    if (p.includes('loyalty')) return 'loyalty';
+    if (p.includes('billing') || p.includes('order')) return 'billing';
+    if (p.includes('messaging') || p.includes('campaign') || p.includes('whatsapp')) return 'messaging';
+    if (p.includes('insights')) return 'insights';
+    return 'api';
+}
 
 export const errorHandler = (err: any, req: Request, res: Response, next: NextFunction) => {
     let statusCode = 500;
     let message = 'Internal Server Error';
     let code = 'UNKNOWN_ERROR';
+    const mod = inferModuleFromPath(`${req.baseUrl || ''}${req.path || ''}`);
+    const restaurantId = (req as any).user?.restaurantId || (req as any).customerAuth?.restaurantId;
 
     if (err instanceof AppError) {
         statusCode = err.statusCode;
         message = err.message;
         code = err.errorCode || 'APP_ERROR';
-        // Report 5xx operational errors to Sentry
-        if (statusCode >= 500) Sentry.captureException(err);
-    } else if (err.name === 'ValidationError' || err.name === 'CastError') {
-        // Mongoose errors — never report to Sentry (client mistake)
+        // Only report unexpected 5xx errors; never report business validation/limit/OTP errors
+        if (statusCode >= 500) {
+            captureMoneyError(err, { module: mod, restaurantId, errorCode: code });
+        }
+    } else if (err.name === 'ValidationError' || err.name === 'CastError' || err.name === 'ZodError') {
+        // Mongoose / Zod validation errors — never report to Sentry
         statusCode = 400;
         message = 'Invalid request data';
         code = 'DATABASE_VALIDATION_ERROR';
     } else {
-        // Unknown / programmer error — always report, never expose details
-        Sentry.captureException(err);
+        // Unknown / programmer error — always report, grouped by module + error code without PII
+        captureMoneyError(err, { module: mod, restaurantId, errorCode: code });
         message = 'An unexpected error occurred';
     }
 

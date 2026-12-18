@@ -1,6 +1,7 @@
 import mongoose, { ClientSession } from 'mongoose';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
+import { walletSpendDuration } from '../../utils/metrics';
 import { IWallet, Wallet } from '../../models/Wallet';
 import { WalletBonusLot } from '../../models/WalletBonusLot';
 import { IWalletSettings, WalletSettings } from '../../models/WalletSettings';
@@ -157,6 +158,7 @@ export async function applyBucketCredit(params: {
   session?: ClientSession | null;
   now?: Date;
 }): Promise<{ wallet: IWallet; tx: IWalletTransaction; alreadyApplied?: boolean }> {
+  const stopTimer = walletSpendDuration.startTimer();
   const {
     restaurantId,
     customerId,
@@ -345,6 +347,7 @@ export async function spend(params: {
   /** True ONLY for internal webhook capture of an already-placed in-flight WalletHold ("payment wins"). */
   bypassDisableCheck?: boolean;
 }): Promise<{ wallet: IWallet; tx: IWalletTransaction; alreadyApplied?: boolean }> {
+  const stopTimer = walletSpendDuration.startTimer();
   const {
     restaurantId,
     customerId,
@@ -549,6 +552,7 @@ export async function spend(params: {
         channel,
       });
 
+      stopTimer();
       return { wallet: updatedWallet, tx };
     } catch (err: any) {
       if (isDuplicateKeyError(err)) {
@@ -600,6 +604,7 @@ export async function spendReversal(params: {
   session?: ClientSession | null;
   now?: Date;
 }): Promise<{ reversed: boolean; reversedPaise: number; tx?: IWalletTransaction; alreadyApplied?: boolean }> {
+  const stopTimer = walletSpendDuration.startTimer();
   const {
     restaurantId,
     orderId,
@@ -867,6 +872,7 @@ export async function reverseExternalTopupOrGiftBucket(params: {
   frozen: boolean;
   alreadyApplied?: boolean;
 }> {
+  const stopTimer = walletSpendDuration.startTimer();
   const {
     restaurantId,
     customerId,

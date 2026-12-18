@@ -13,6 +13,8 @@ import {
   ArrowUp,
   ArrowDown,
   X,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -28,7 +30,7 @@ import {
 import { api } from '../utils/api';
 import { toast, confirmDialog } from '../utils/feedback';
 
-type TabId = 'overview' | 'rules' | 'simulator' | 'settings';
+type TabId = 'overview' | 'rules' | 'simulator' | 'settings' | 'readiness';
 
 interface LoyaltyRule {
   _id: string;
@@ -113,6 +115,10 @@ export default function LoyaltyPage() {
   const [resolveAction, setResolveAction] = useState<'WRITTEN_OFF' | 'RECOVERED'>('WRITTEN_OFF');
   const [resolveNote, setResolveNote] = useState('');
   const [resolvingSubmitting, setResolvingSubmitting] = useState(false);
+
+  // Readiness state
+  const [readiness, setReadiness] = useState<any>(null);
+  const [loadingReadiness, setLoadingReadiness] = useState(false);
 
   // Shared metadata
   const [branches, setBranches] = useState<any[]>([]);
@@ -218,10 +224,23 @@ export default function LoyaltyPage() {
     }
   };
 
+  const fetchReadiness = async () => {
+    setLoadingReadiness(true);
+    try {
+      const res = await api.get('/ops/readiness');
+      setReadiness(res.data);
+    } catch {
+      showToast('Failed to load operational readiness checks', 'error');
+    } finally {
+      setLoadingReadiness(false);
+    }
+  };
+
   useEffect(() => {
     if (activeTab === 'overview') fetchOverview(range);
     else if (activeTab === 'rules') fetchRules();
     else if (activeTab === 'settings') fetchSettings();
+    else if (activeTab === 'readiness') fetchReadiness();
   }, [activeTab]);
 
   useEffect(() => {
@@ -479,6 +498,7 @@ export default function LoyaltyPage() {
             { id: 'rules', label: 'Rules', icon: Sliders },
             { id: 'simulator', label: 'Simulator', icon: Play },
             { id: 'settings', label: 'Tiers & Settings', icon: SettingsIcon },
+            { id: 'readiness', label: 'Readiness', icon: ShieldCheck },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -1518,6 +1538,81 @@ export default function LoyaltyPage() {
             </button>
           </div>
         </form>
+      )}
+
+      {/* READINESS TAB */}
+      {activeTab === 'readiness' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-black text-gray-900">Production Readiness Checklist</h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Live health, index safety, cron freshness, webhook secrets, and DPDP consent posture for this restaurant.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {readiness && (
+                <div className="flex items-center gap-2 text-xs font-bold">
+                  <span className="px-2.5 py-1 rounded-full bg-green-100 text-green-800">
+                    Pass: {readiness.summary?.pass ?? 0}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                    Warn: {readiness.summary?.warn ?? 0}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800">
+                    Fail: {readiness.summary?.fail ?? 0}
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={fetchReadiness}
+                disabled={loadingReadiness}
+                className="px-3.5 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw size={14} className={loadingReadiness ? 'animate-spin' : ''} />
+                {loadingReadiness ? 'Checking...' : 'Re-run Checks'}
+              </button>
+            </div>
+          </div>
+
+          {loadingReadiness && !readiness ? (
+            <div className="p-10 text-center text-gray-400 text-sm">Running readiness checks...</div>
+          ) : readiness?.checks ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {readiness.checks.map((chk: any) => {
+                const badgeCls =
+                  chk.status === 'pass'
+                    ? 'bg-green-100 text-green-800 border-green-200'
+                    : chk.status === 'warn'
+                      ? 'bg-amber-100 text-amber-800 border-amber-200'
+                      : 'bg-red-100 text-red-800 border-red-200';
+                const borderCls =
+                  chk.status === 'pass'
+                    ? 'border-green-200'
+                    : chk.status === 'warn'
+                      ? 'border-amber-200'
+                      : 'border-red-300';
+                return (
+                  <div key={chk.key} className={`bg-white border ${borderCls} rounded-xl p-4 space-y-1.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-gray-900">{chk.label}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-black uppercase border ${badgeCls}`}>
+                        {chk.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-600">{chk.detail}</p>
+                    {chk.fixHint && (
+                      <p className="text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        Fix: {chk.fixHint}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       )}
 
       {/* RULE CREATE/EDIT MODAL */}
