@@ -6,8 +6,8 @@ export async function scheduleMenuSync(menuItemId: string, branchId?: string) {
     { menuItemId, branchId },
     {
       jobId: `sync-${menuItemId}-${Date.now()}`,
-      removeOnComplete: true,
-      removeOnFail: false,
+      removeOnComplete: { count: 200, age: 86400 },
+      removeOnFail: { count: 500, age: 7 * 86400 },
     }
   );
 }

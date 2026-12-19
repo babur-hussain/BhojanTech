@@ -53,11 +53,18 @@ export const TableOrder = () => {
         };
 
         socket.on('order_update', handleOrderUpdate);
-        const interval = setInterval(fetchOrder, 15000);
+        const interval = setInterval(() => {
+            if (document.visibilityState === 'visible') fetchOrder();
+        }, 15000);
+        const onVis = () => {
+            if (document.visibilityState === 'visible') fetchOrder();
+        };
+        document.addEventListener('visibilitychange', onVis);
 
         return () => {
             socket.off('order_update', handleOrderUpdate);
             clearInterval(interval);
+            document.removeEventListener('visibilitychange', onVis);
         };
     }, [tableNumber, navigate]);
 

@@ -39,10 +39,20 @@ export default function LiveAnalytics() {
             if (document.visibilityState === 'visible') fetchLive();
         };
         document.addEventListener('visibilitychange', onVis);
-        const unsubOrder = subscribe('order_update', fetchLive);
-        const unsubTable = subscribe('table_update', fetchLive);
+
+        let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleRefresh = () => {
+            if (debounceTimer) clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                fetchLive();
+            }, 400);
+        };
+
+        const unsubOrder = subscribe('order_update', scheduleRefresh);
+        const unsubTable = subscribe('table_update', scheduleRefresh);
         return () => {
             clearInterval(t);
+            if (debounceTimer) clearTimeout(debounceTimer);
             document.removeEventListener('visibilitychange', onVis);
             unsubOrder();
             unsubTable();

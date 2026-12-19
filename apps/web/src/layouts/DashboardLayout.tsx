@@ -1,14 +1,15 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import BranchSelector from '../components/BranchSelector';
-import CommandPalette from '../components/CommandPalette';
 import { UserRole, Permission } from '@restaurant/types';
 import GlobalSoundPlayer from '../components/GlobalSoundPlayer';
-import FloatingChatWidget from '../components/AI/FloatingChatWidget';
 import ErrorBoundary from '../components/ErrorBoundary';
 import PageLoader from '../components/PageLoader';
+
+const CommandPalette = lazy(() => import('../components/CommandPalette'));
+const FloatingChatWidget = lazy(() => import('../components/AI/FloatingChatWidget'));
 import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 import { api } from '../utils/api';
 import { resolveEffectivePermissions } from '../config/navigation';
@@ -231,9 +232,17 @@ export default function DashboardLayout() {
 
       {(user.role === UserRole.SUPER_OWNER ||
         user.role === UserRole.OWNER ||
-        user.permissions?.includes(Permission.REPORTS_VIEW)) && <FloatingChatWidget />}
+        user.permissions?.includes(Permission.REPORTS_VIEW)) && (
+        <Suspense fallback={null}>
+          <FloatingChatWidget />
+        </Suspense>
+      )}
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

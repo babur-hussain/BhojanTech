@@ -17,7 +17,9 @@ export const menuSyncQueue = new Queue('menu-sync', {
         backoff: {
             type: 'exponential',
             delay: 2000
-        }
+        },
+        removeOnComplete: { count: 200, age: 86400 },
+        removeOnFail: { count: 500, age: 7 * 86400 },
     }
 });
 

@@ -15,13 +15,13 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/order\.restaurantname\.com\/api\/.*/i,
-            handler: 'NetworkFirst',
+            urlPattern: /^https:\/\/server\.bhojantech\.lfvs\.in\/api\/v1\/public\/.*/i,
+            handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'api-cache',
+              cacheName: 'public-api-cache',
               expiration: {
                 maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24 // 24 hours
+                maxAgeSeconds: 60 * 5 // 5 minutes
               },
               cacheableResponse: {
                 statuses: [0, 200]
@@ -52,5 +52,23 @@ export default defineConfig({
         ]
       }
     })
-  ]
+  ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (/\/node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(react|react-dom|react-router-dom|react-router|scheduler)\//.test(id)) {
+            return 'vendor-react';
+          }
+          if (id.includes('socket.io-client') || id.includes('axios')) {
+            return 'vendor-network';
+          }
+          if (id.includes('lucide-react')) {
+            return 'vendor-icons';
+          }
+        },
+      },
+    },
+  },
 });

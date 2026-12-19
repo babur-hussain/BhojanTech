@@ -95,7 +95,9 @@ export default function KDS() {
   const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 15_000);
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') setNow(new Date());
+    }, 15_000);
     return () => clearInterval(t);
   }, []);
 

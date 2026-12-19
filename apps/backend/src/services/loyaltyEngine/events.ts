@@ -264,6 +264,10 @@ export function getLoyaltyQueue(): Queue | null {
         try {
             queueInstance = new Queue(LOYALTY_QUEUE_NAME, {
                 connection: getRedisConnectionOptions(),
+                defaultJobOptions: {
+                    removeOnComplete: { count: 500, age: 86400 },
+                    removeOnFail: { count: 1000, age: 7 * 86400 },
+                },
             });
             queueInstance.on('error', () => {
                 // Non-fatal: never throw into billing

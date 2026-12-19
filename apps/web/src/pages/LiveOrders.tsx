@@ -315,9 +315,11 @@ export default function LiveOrders() {
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [, tick] = useState(0);
 
-  // Clock tick every 30s to refresh elapsed times
+  // Clock tick every 30s to refresh elapsed times (paused when tab is hidden)
   useEffect(() => {
-    const t = setInterval(() => tick(n => n + 1), 30000);
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') tick(n => n + 1);
+    }, 30000);
     return () => clearInterval(t);
   }, []);
 
@@ -342,8 +344,17 @@ export default function LiveOrders() {
 
   useEffect(() => {
     fetchOrders();
-    const t = setInterval(fetchOrders, 30000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchOrders();
+    }, 30000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') fetchOrders();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [fetchOrders, selectedBranchId]);
 
   // Real-time socket updates

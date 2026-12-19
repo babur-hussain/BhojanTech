@@ -153,10 +153,12 @@ export default function RetailItems() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [fetchItems]);
 
-  // Periodic background poll every 5 minutes as a safety net
+  // Periodic background poll every 5 minutes as a safety net (when visible)
   useEffect(() => {
     const interval = setInterval(() => {
-      fetchItems(true);
+      if (document.visibilityState === 'visible') {
+        fetchItems(true);
+      }
     }, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, [fetchItems]);

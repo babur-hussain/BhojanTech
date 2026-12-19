@@ -89,9 +89,18 @@ export const liveActivity = async (req: AuthRequest, res: Response) => {
 
     const [tables, openOrders, todayInvoices, recentInvoices] = await Promise.all([
       Table.find(query).populate('currentOrderId').lean(),
-      Order.find({ ...query, status: { $in: ['OPEN', 'BILLED'] } }).sort({ createdAt: -1 }).lean(),
-      Invoice.find({ ...query, createdAt: { $gte: todayStart, $lte: todayEnd } }).lean(),
-      Invoice.find(query).sort({ createdAt: -1 }).limit(15).lean(),
+      Order.find({ ...query, status: { $in: ['OPEN', 'BILLED'] } })
+        .select('_id tableNumber status totalAmountINR waiterName createdAt currentOrderId items')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Invoice.find({ ...query, createdAt: { $gte: todayStart, $lte: todayEnd } })
+        .select('grandTotalINR paymentMode createdAt')
+        .lean(),
+      Invoice.find(query)
+        .select('invoiceNumber tableNumber waiterName grandTotalINR paymentMode createdAt')
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
     ]);
 
     // Table enrichment

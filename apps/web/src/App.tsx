@@ -5,10 +5,11 @@ import { PermissionGuard } from './components/Auth/PermissionGuard';
 import FeedbackProvider from './components/UI/FeedbackProvider';
 import { Permission } from '@restaurant/types';
 import Login from './pages/Login';
-import PrivacyPolicy from './pages/PrivacyPolicy';
-import AccountDeletion from './pages/AccountDeletion';
 import DashboardLayout from './layouts/DashboardLayout';
 import PageLoader from './components/PageLoader';
+
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const AccountDeletion = lazy(() => import('./pages/AccountDeletion'));
 
 /** Retry dynamic chunk imports once (handles stale asset hashes after a new deploy). */
 function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
@@ -81,8 +82,22 @@ function App() {
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-            <Route path="/account-deletion" element={<AccountDeletion />} />
+            <Route
+              path="/privacy-policy"
+              element={
+                <Suspense fallback={<PageLoader />}>
+                  <PrivacyPolicy />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/account-deletion"
+              element={
+                <Suspense fallback={<PageLoader />}>
+                  <AccountDeletion />
+                </Suspense>
+              }
+            />
             <Route
               path="/setup"
               element={
