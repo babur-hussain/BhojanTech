@@ -14,14 +14,21 @@ out
 
 # env
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.test.example
 
 # misc
 .DS_Store
 *.pem
+*.csr
+*.srl
+*.bak
+*.orig
+package-lock.json
+load-report*.json
+smoke-report*.json
+apps/backend/scripts/load/*.json
 
 # debug
 npm-debug.log*
