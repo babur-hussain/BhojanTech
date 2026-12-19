@@ -86,6 +86,10 @@ jobs:
       - name: Build shared types & backend
         run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build
 
+      - name: Pre-download MongoMemoryServer binary
+        working-directory: apps/backend
+        run: node -e "import('mongodb-memory-server').then(async ({ MongoBinary }) => { await MongoBinary.getPath(); })"
+
       - name: Backend tests (TZ=${{ matrix.tz }}, live Redis)
         env:
           TZ: ${{ matrix.tz }}

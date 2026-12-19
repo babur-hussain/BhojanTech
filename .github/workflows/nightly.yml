@@ -50,6 +50,10 @@ jobs:
       - name: Mobile Jest tests
         run: pnpm --filter @restaurant/mobile-rn test
 
+      - name: Pre-download MongoMemoryServer binary
+        working-directory: apps/backend
+        run: node -e "import('mongodb-memory-server').then(async ({ MongoBinary }) => { await MongoBinary.getPath(); })"
+
       - name: Backend 3x Redis soak suite (strict non-flaky)
         env:
           REDIS_URL: redis://localhost:6379
