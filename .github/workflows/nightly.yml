@@ -62,3 +62,54 @@ jobs:
             export TZ
             pnpm --filter @restaurant/backend test
           done
+
+  load-smoke-lite-and-docs-hygiene:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate docs links and public-repo secret hygiene
+        run: node scripts/check-docs-hygiene.mjs
+
+      - name: Build shared types & backend
+        run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build
+
+      - name: Run reduced-scale CI load + micro-soak suite with fake providers
+        env:
+          REDIS_URL: redis://localhost:6379
+          LOAD_PROFILE: ci
+          LOAD_REPORT_JSON: /tmp/nightly-load-ci.json
+        run: pnpm --filter @restaurant/backend exec tsx scripts/load/load-runner.ts
+
+      - name: Run smoke-lite + ops guard tests against local stack
+        env:
+          NODE_ENV: test
+          REDIS_URL: redis://localhost:6379
+          REQUIRE_REDIS_TESTS: 'true'
+        run: cd apps/backend && node --test --test-reporter=spec tests/ops-load-smoke.test.mjs
