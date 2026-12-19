@@ -17,7 +17,7 @@ export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
 
     const query = getBaseQuery(req);
     query.status = { $in: ['PENDING', 'PREPARING', 'READY'] };
-    let kots = await KOT.find(query).sort('createdAt').lean();
+    let kots = await KOT.find(query).sort('createdAt').limit(200).lean();
 
     // Filter out orphaned KOTs (missing/cancelled order, or completed direct bills with no kitchen-sent items)
     const orderIds = Array.from(new Set(kots.map((k: any) => k.orderId?.toString()).filter(Boolean)));

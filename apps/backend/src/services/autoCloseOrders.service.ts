@@ -43,12 +43,23 @@ function getRoom(restaurantId: string, branchId?: unknown): string {
  * Computes the effective auto-close cutoff timestamp for a restaurant's settings and closes
  * eligible open orders, freeing linked tables and clearing lingering KOTs from Kitchen Display.
  */
+const SWEEP_THROTTLE_MS = 60_000;
+const lastSweepAt = new Map<string, number>();
+
 export async function sweepRestaurantOpenOrders(
   restaurantId: string | mongoose.Types.ObjectId,
   settingsInput?: Partial<IAutoCloseSettings> | null,
   now: Date = new Date()
 ): Promise<number> {
   const ridStr = restaurantId.toString();
+  if (!settingsInput) {
+    const prev = lastSweepAt.get(ridStr) || 0;
+    if (now.getTime() - prev < SWEEP_THROTTLE_MS) {
+      return 0;
+    }
+    if (lastSweepAt.size > 5000) lastSweepAt.clear();
+    lastSweepAt.set(ridStr, now.getTime());
+  }
   let mergedSettings: IAutoCloseSettings = {
     ...DEFAULT_AUTO_CLOSE_SETTINGS,
     ...(settingsInput || {}),

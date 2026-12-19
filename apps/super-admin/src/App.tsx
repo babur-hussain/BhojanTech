@@ -94,6 +94,8 @@ export default function App() {
       if (err?.response?.status === 401) {
         localStorage.removeItem('super_admin_token');
         setToken(null);
+      } else {
+        showToast(err?.response?.data?.error || err?.message || 'Failed to load dashboard data');
       }
     } finally {
       setLoading(false);

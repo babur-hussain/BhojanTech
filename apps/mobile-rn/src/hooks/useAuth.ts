@@ -17,6 +17,11 @@ import {
 } from '@react-native-google-signin/google-signin';
 import { AuthUser, useAuthStore } from '../store/authStore';
 import { api, ApiError } from '../services/api';
+import {
+    getFCMToken,
+    unregisterDeviceTokenFromBackend,
+    unsubscribeFromRestaurant,
+} from '../services/notifications';
 import { Endpoints } from '../constants/api';
 
 // Web client ID from google-services.json (client_type: 3)
@@ -244,7 +249,18 @@ export function useAuth() {
 
     // ─── Logout ─────────────────────────────────────────────────────────────
     const handleLogout = async () => {
-        const refreshToken = useAuthStore.getState().refreshToken;
+        const { refreshToken, user: currentUser } = useAuthStore.getState();
+        try {
+            const fcmToken = await getFCMToken();
+            if (fcmToken) {
+                await unregisterDeviceTokenFromBackend(fcmToken);
+            }
+            if (currentUser?.restaurantId) {
+                await unsubscribeFromRestaurant(currentUser.restaurantId, currentUser.role);
+            }
+        } catch {
+            // Non-fatal push cleanup
+        }
         try {
             await api(Endpoints.AUTH_LOGOUT, {
                 method: 'POST',

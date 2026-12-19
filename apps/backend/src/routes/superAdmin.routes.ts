@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { PushDeviceToken } from '../models/PushDeviceToken';
 import { PushNotificationRule } from '../models/PushNotificationRule';
 import { PushNotificationLog } from '../models/PushNotificationLog';
@@ -8,10 +9,14 @@ import { ensureDefaultPushRules, sendPushNotification } from '../services/pushNo
 
 const router: Router = Router();
 
+const IS_PROD = process.env.NODE_ENV === 'production';
 const SUPER_ADMIN_SECRET =
-    process.env.SUPER_ADMIN_JWT_SECRET || process.env.JWT_SECRET || 'super-admin-dev-secret';
+    process.env.SUPER_ADMIN_JWT_SECRET || process.env.JWT_SECRET || (IS_PROD ? '' : 'super-admin-dev-secret');
 const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || 'superadmin@restaurantsos.lfvs.in';
 const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD || 'SuperAdmin@2026!';
+if (IS_PROD && !process.env.SUPER_ADMIN_PASSWORD) {
+    console.warn('[SuperAdmin] WARNING: SUPER_ADMIN_PASSWORD env var is not set; using fallback password.');
+}
 
 function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
     const authHeader = req.headers.authorization;
@@ -32,6 +37,9 @@ function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
 }
 
 router.post('/auth/login', async (req: Request, res: Response) => {
+    if (!SUPER_ADMIN_SECRET || !SUPER_ADMIN_PASSWORD) {
+        return res.status(503).json({ error: 'Super Admin authentication is not configured on this server' });
+    }
     const { email, password } = req.body || {};
     if (email !== SUPER_ADMIN_EMAIL || password !== SUPER_ADMIN_PASSWORD) {
         return res.status(401).json({ error: 'Invalid Super Admin credentials' });
@@ -109,13 +117,26 @@ router.post('/push/send', requireSuperAdmin, async (req: Request, res: Response)
         if (!title || !body || !targetType) {
             return res.status(400).json({ error: 'title, body, and targetType are required' });
         }
+        const allowedTargets = ['all', 'restaurant', 'role', 'user', 'topic'];
+        if (!allowedTargets.includes(targetType)) {
+            return res.status(400).json({ error: 'Invalid targetType' });
+        }
+        if (targetType !== 'all' && (!targetValue || typeof targetValue !== 'string' || !targetValue.trim())) {
+            return res.status(400).json({ error: 'targetValue is required for the selected targetType' });
+        }
+        if ((targetType === 'restaurant' || targetType === 'user') && !mongoose.Types.ObjectId.isValid(targetValue)) {
+            return res.status(400).json({ error: `Invalid ${targetType} ID` });
+        }
+        if (imageUrl && !/^https?:\/\/.+/i.test(String(imageUrl).trim())) {
+            return res.status(400).json({ error: 'imageUrl must be a valid http(s) URL' });
+        }
         const log = await sendPushNotification({
-            title,
-            body,
-            imageUrl,
+            title: String(title).trim(),
+            body: String(body).trim(),
+            imageUrl: imageUrl ? String(imageUrl).trim() : undefined,
             channelId: channelId || 'general',
             targetType,
-            targetValue,
+            targetValue: targetValue ? String(targetValue).trim() : undefined,
             data,
             sentBy: (req as any).superAdmin?.email || 'super-admin',
         });

@@ -33,7 +33,7 @@ export const getActiveOrders = async (req: AuthRequest, res: Response) => {
     const query = getBaseQuery(req);
     query.status = { $in: ['OPEN', 'BILLED', 'PAID'] };
 
-    const orders = await Order.find(query).sort({ createdAt: -1 }).lean();
+    const orders = await Order.find(query).sort({ createdAt: -1 }).limit(500).lean();
     return res.json(orders);
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
