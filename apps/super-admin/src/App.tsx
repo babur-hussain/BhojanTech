@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Bell, Send, Shield, Sliders, History, LogOut, RefreshCw } from 'lucide-react';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
+const API_BASE = import.meta.env.DEV
+  ? '/api'
+  : import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
 const api = axios.create({ baseURL: `${API_BASE.replace(/\/+$/, '')}/super-admin` });
 
 api.interceptors.request.use((config) => {
