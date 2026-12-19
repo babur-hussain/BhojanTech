@@ -743,7 +743,8 @@ export default function LoyaltyClubPage() {
     <LoyaltyClubProvider value={contextValue}>
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Sticky Restaurant & Branch Scope Bar + Section Navigation */}
-        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md rounded-2xl border border-gray-200/80 shadow-sm p-4 space-y-3">
+        <div className="sticky -top-4 md:-top-6 z-20 -mt-4 md:-mt-6 pt-4 md:pt-6 pb-2 bg-[#F5F5F7]">
+          <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-3.5 sm:p-4 space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="p-2.5 rounded-xl bg-gradient-to-br from-maroon to-rose-700 text-white shadow-sm shrink-0">
@@ -835,8 +836,8 @@ export default function LoyaltyClubPage() {
             </div>
           </div>
 
-          {/* Section Tabs (clean horizontal scroll on tablet/narrow screens) */}
-          <div className="flex flex-nowrap gap-1.5 bg-gray-100 p-1 rounded-xl overflow-x-auto">
+          {/* Section Tabs (wraps cleanly so no tab is clipped) */}
+          <div className="flex flex-wrap gap-1.5 bg-gray-100 p-1.5 rounded-xl">
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeSection === tab.id;
@@ -845,10 +846,10 @@ export default function LoyaltyClubPage() {
                   key={tab.id}
                   type="button"
                   onClick={() => navigateToSection(tab.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition ${
                     active
                       ? 'bg-white text-maroon shadow-sm'
-                      : 'text-gray-600 hover:text-gray-900 hover:bg-white/50'
+                      : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
                   }`}
                 >
                   <Icon size={14} />
@@ -856,6 +857,7 @@ export default function LoyaltyClubPage() {
                 </button>
               );
             })}
+          </div>
           </div>
         </div>
 
@@ -999,7 +1001,7 @@ export default function LoyaltyClubPage() {
                       className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-maroon/20"
                     />
                   </div>
-                  <div className="md:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="md:col-span-2 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
                     {loyaltySettings && (
                       <>
                         {[
@@ -1012,7 +1014,7 @@ export default function LoyaltyClubPage() {
                         ].map((flag) => (
                           <label
                             key={flag.key}
-                            className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50/70 text-xs font-bold text-gray-700 cursor-pointer hover:bg-gray-100/70"
+                            className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50/70 text-xs font-bold text-gray-700 cursor-pointer hover:bg-gray-100/70 whitespace-nowrap overflow-hidden"
                           >
                             <input
                               type="checkbox"
