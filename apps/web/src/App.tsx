@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, type ComponentType } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { PermissionGuard } from './components/Auth/PermissionGuard';
 import FeedbackProvider from './components/UI/FeedbackProvider';
@@ -45,16 +45,9 @@ const IntegrationsSettings = lazyRetry(() => import('./pages/IntegrationsSetting
 const Customers = lazyRetry(() => import('./pages/Customers'));
 const CustomerLedger = lazyRetry(() => import('./pages/CustomerLedger'));
 const OutstandingReport = lazyRetry(() => import('./pages/OutstandingReport'));
-const Campaigns = lazyRetry(() => import('./pages/Campaigns'));
-const Messaging = lazyRetry(() => import('./pages/Messaging'));
 const CustomerAnalytics = lazyRetry(() => import('./pages/CustomerAnalytics'));
-const LoyaltyPage = lazyRetry(() => import('./pages/LoyaltyPage'));
 const LoyaltyClubPage = lazyRetry(() => import('./pages/LoyaltyClubPage'));
-const RewardsPage = lazyRetry(() => import('./pages/RewardsPage'));
-const CouponsPage = lazyRetry(() => import('./pages/CouponsPage'));
-const WalletPage = lazyRetry(() => import('./pages/WalletPage'));
 const LiveAnalytics = lazyRetry(() => import('./pages/LiveAnalytics'));
-const Insights = lazyRetry(() => import('./pages/Insights'));
 const AccountantDashboard = lazyRetry(() => import('./pages/accounting/AccountantDashboard'));
 const GSTFiling = lazyRetry(() => import('./pages/accounting/GSTFiling'));
 const ProfitLoss = lazyRetry(() => import('./pages/accounting/ProfitLoss'));
@@ -69,6 +62,15 @@ const Bookings = lazyRetry(() => import('./pages/Bookings'));
 const pg = (perms: Permission[], component: React.ReactNode, mode: 'all' | 'any' = 'all') => (
   <PermissionGuard requiredPermissions={perms} mode={mode}>{component}</PermissionGuard>
 );
+
+function RedirectToLoyaltyClub({ section }: { section: string }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  if (!params.get('section')) {
+    params.set('section', section);
+  }
+  return <Navigate to={`/loyalty-club?${params.toString()}`} replace />;
+}
 
 function App() {
   return (
@@ -111,13 +113,13 @@ function App() {
               <Route path="inventory" element={pg([Permission.INVENTORY_VIEW], <Inventory />)} />
               <Route path="staff" element={pg([Permission.STAFF_VIEW], <StaffManagement />)} />
               <Route path="analytics" element={pg([Permission.ANALYTICS_VIEW], <LiveAnalytics />)} />
-              <Route path="insights" element={pg([Permission.ANALYTICS_VIEW], <Insights />)} />
+              <Route path="insights" element={<RedirectToLoyaltyClub section="insights" />} />
               <Route path="dashboard" element={pg([Permission.DASHBOARD_VIEW], <AnalyticsDashboard />)} />
               <Route path="customers" element={pg([Permission.CUSTOMER_VIEW], <Customers />)} />
               <Route path="customer-ledger/:customerId" element={pg([Permission.CUSTOMER_VIEW], <CustomerLedger />)} />
               <Route path="reports/outstanding" element={pg([Permission.CUSTOMER_VIEW], <OutstandingReport />)} />
-              <Route path="campaigns" element={pg([Permission.CAMPAIGN_VIEW], <Campaigns />)} />
-              <Route path="marketing" element={pg([Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE], <Messaging />)} />
+              <Route path="campaigns" element={<RedirectToLoyaltyClub section="campaigns" />} />
+              <Route path="marketing" element={<RedirectToLoyaltyClub section="messaging" />} />
               <Route path="customer-analytics" element={pg([Permission.CUSTOMER_ANALYTICS_VIEW], <CustomerAnalytics />)} />
               <Route path="reports" element={pg([Permission.REPORTS_VIEW], <ReportsPage />)} />
               <Route path="delivery-orders" element={pg([Permission.ORDER_VIEW], <DeliveryOrdersLive />)} />
@@ -130,6 +132,7 @@ function App() {
                     Permission.COUPON_MANAGE,
                     Permission.WALLET_MANAGE,
                     Permission.MARKETING_MANAGE,
+                    Permission.CAMPAIGN_VIEW,
                     Permission.ANALYTICS_VIEW,
                     Permission.SETTINGS_MANAGE,
                   ],
@@ -137,10 +140,10 @@ function App() {
                   'any'
                 )}
               />
-              <Route path="loyalty" element={pg([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE], <LoyaltyPage />)} />
-              <Route path="rewards" element={pg([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE], <RewardsPage />)} />
-              <Route path="coupons" element={pg([Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE], <CouponsPage />)} />
-              <Route path="wallet" element={pg([Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE], <WalletPage />)} />
+              <Route path="loyalty" element={<RedirectToLoyaltyClub section="loyalty" />} />
+              <Route path="rewards" element={<RedirectToLoyaltyClub section="rewards" />} />
+              <Route path="coupons" element={<RedirectToLoyaltyClub section="coupons" />} />
+              <Route path="wallet" element={<RedirectToLoyaltyClub section="wallet" />} />
               <Route path="settings" element={pg([Permission.SETTINGS_MANAGE], <RestaurantSettings />)} />
               <Route path="ca" element={pg([Permission.REPORTS_VIEW], <AccountantDashboard />)} />
               <Route path="ca/gst" element={pg([Permission.REPORTS_VIEW], <GSTFiling />)} />

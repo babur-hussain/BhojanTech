@@ -4,6 +4,7 @@ import { Search, Settings, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import { getFilteredNavCategories } from '../config/navigation';
+import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -12,6 +13,7 @@ interface CommandPaletteProps {
 
 export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const { user } = useAuth();
+  const programName = useGlobalSettingsStore((s) => s.programName);
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -20,13 +22,16 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const allEntries = useMemo(() => {
     const categories = getFilteredNavCategories(user);
     const flat = categories.flatMap((cat) =>
-      cat.items.map((item) => ({
-        name: item.name,
-        to: item.to,
-        category: cat.label,
-        icon: item.icon,
-        keywords: `${item.name} ${cat.label} ${item.keywords || ''}`.toLowerCase(),
-      }))
+      cat.items.map((item) => {
+        const displayName = item.to === '/loyalty-club' ? programName || item.name : item.name;
+        return {
+          name: displayName,
+          to: item.to,
+          category: cat.label,
+          icon: item.icon,
+          keywords: `${displayName} ${item.name} ${cat.label} ${item.keywords || ''}`.toLowerCase(),
+        };
+      })
     );
     if (user && (user.role === UserRole.SUPER_OWNER || user.role === UserRole.OWNER)) {
       flat.push({
@@ -38,7 +43,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
       });
     }
     return flat;
-  }, [user]);
+  }, [user, programName]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

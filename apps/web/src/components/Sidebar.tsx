@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { getFilteredNavCategories } from '../config/navigation';
+import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 
 interface SidebarProps {
   mobileOpen?: boolean;
@@ -68,6 +69,7 @@ export default function Sidebar({
     });
   };
 
+  const programName = useGlobalSettingsStore((s) => s.programName);
   const navCategories = getFilteredNavCategories(user);
   const canOpenSettings =
     user && ([UserRole.SUPER_OWNER, UserRole.OWNER] as UserRole[]).includes(user.role);
@@ -172,7 +174,9 @@ export default function Sidebar({
 
                 {isSectionOpen && (
                   <nav className="mt-1 space-y-0.5">
-                    {category.items.map((item) => (
+                    {category.items.map((item) => {
+                      const label = item.to === '/loyalty-club' ? programName || item.name : item.name;
+                      return (
                       <NavLink
                         key={item.to}
                         to={item.to}
@@ -181,7 +185,7 @@ export default function Sidebar({
                         onClick={() => {
                           if (isDrawer) onCloseMobile?.();
                         }}
-                        title={compact ? item.name : undefined}
+                        title={compact ? label : undefined}
                         className={({ isActive }) =>
                           `group flex items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30 ${compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
                           } text-[14.5px] rounded-xl transition-all duration-150 ${isActive
@@ -197,11 +201,12 @@ export default function Sidebar({
                                 }`}
                               aria-hidden="true"
                             />
-                            {!compact && <span className="truncate">{item.name}</span>}
+                            {!compact && <span className="truncate">{label}</span>}
                           </>
                         )}
                       </NavLink>
-                    ))}
+                      );
+                    })}
                   </nav>
                 )}
               </div>

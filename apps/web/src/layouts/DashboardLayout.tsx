@@ -10,6 +10,8 @@ import FloatingChatWidget from '../components/AI/FloatingChatWidget';
 import ErrorBoundary from '../components/ErrorBoundary';
 import PageLoader from '../components/PageLoader';
 import { useGlobalSettingsStore } from '../store/globalSettingsStore';
+import { api } from '../utils/api';
+import { resolveEffectivePermissions } from '../config/navigation';
 import { useQZTray } from '../hooks/useQZTray';
 import { Menu as MenuIcon, Printer, Search, Volume2, VolumeX } from 'lucide-react';
 import { playNewOrderAlert } from '../utils/audio';
@@ -56,6 +58,27 @@ export default function DashboardLayout() {
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
+
+  // Hydrate live Loyalty Club programName for Sidebar/CommandPalette
+  useEffect(() => {
+    if (!user?.restaurantId) return;
+    const isOwner = user.role === UserRole.SUPER_OWNER || user.role === UserRole.OWNER;
+    const perms = resolveEffectivePermissions(user);
+    const canReadSettings =
+      isOwner ||
+      perms.includes(Permission.SETTINGS_MANAGE) ||
+      perms.includes(Permission.INVOICE_CREATE) ||
+      perms.includes(Permission.CUSTOMER_VIEW);
+    if (!canReadSettings) return;
+
+    api
+      .get('/loyalty/settings')
+      .then((res) => {
+        const name = res.data?.settings?.programName;
+        if (name) useGlobalSettingsStore.getState().setProgramName(name);
+      })
+      .catch(() => {});
+  }, [user?.restaurantId, user?.role]);
 
   if (loading) {
     return <PageLoader />;
