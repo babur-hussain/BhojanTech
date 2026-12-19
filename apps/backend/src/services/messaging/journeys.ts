@@ -19,7 +19,7 @@ import { LoyaltyIncident } from '../../models/LoyaltyIncident';
 import { WalletBonusLot } from '../../models/WalletBonusLot';
 import { Order } from '../../models/Order';
 import { MessagingSettings, IMessagingSettings } from '../../models/MessagingSettings';
-import { LoyaltySettings } from '../../models/LoyaltySettings';
+import { LoyaltySettings, normalizeProgramName } from '../../models/LoyaltySettings';
 import { Campaign } from '../../models/Campaign';
 import { CampaignRecipient } from '../../models/CampaignRecipient';
 import { TemplateCategory } from '../../models/MessageTemplate';
@@ -1354,8 +1354,12 @@ export async function processJourneySend(
   const rewardRef = await attachJourneyReward({ enrollment, journey, customer, now });
 
   // 13. Build template context & render variables
-  const restaurant = await Restaurant.findById(restaurantId).select('name').lean();
+  const [restaurant, lsProgram] = await Promise.all([
+    Restaurant.findById(restaurantId).select('name').lean(),
+    LoyaltySettings.findOne({ restaurantId }).select('programName').lean(),
+  ]);
   const restaurantName = restaurant?.name || 'Restaurant';
+  const programName = normalizeProgramName(lsProgram?.programName);
   const unsub = buildUnsubscribeLink(settings, restaurantId, customer._id.toString(), [
     'MARKETING',
     'LOYALTY_UPDATES',
@@ -1369,6 +1373,7 @@ export async function processJourneySend(
   const varContext: Record<string, unknown> = {
     firstName,
     restaurantName,
+    programName,
     points: payload.points ?? rewardRef?.points ?? customer.loyaltyPoints ?? 0,
     newBalance: payload.newBalance ?? customer.loyaltyPoints ?? 0,
     expiryDate: expiryDateStr,
@@ -1769,8 +1774,12 @@ export async function processCampaignSendJob(
 
   const phoneHash = customer.phoneHash || computePhoneHash(customer.phone);
   const correlationId = `cmp_${campaign._id.toString()}_${recipient._id.toString()}`;
-  const restaurant = await Restaurant.findById(restaurantId).select('name').lean();
+  const [restaurant, lsProgram] = await Promise.all([
+    Restaurant.findById(restaurantId).select('name').lean(),
+    LoyaltySettings.findOne({ restaurantId }).select('programName').lean(),
+  ]);
   const restaurantName = restaurant?.name || 'Restaurant';
+  const programName = normalizeProgramName(lsProgram?.programName);
   const unsub = buildUnsubscribeLink(settings, restaurantId, customer._id.toString(), [
     'MARKETING',
     'LOYALTY_UPDATES',
@@ -1851,6 +1860,7 @@ export async function processCampaignSendJob(
   const varContext: Record<string, unknown> = {
     firstName,
     restaurantName,
+    programName,
     offerText: campaign.variableMapping?.offerText || campaign.message || campaign.name,
     couponCode: campaign.variableMapping?.couponCode || 'OFFER',
     expiryDate: campaign.variableMapping?.expiryDate || defaultExpiryStr,

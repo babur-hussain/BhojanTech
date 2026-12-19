@@ -6,7 +6,6 @@ import { LoyaltyLotSource } from '../models/LoyaltyLot';
 import {
     applyReferralBonuses,
     assertDailyPointsRedeemCap,
-    commit,
     computeExpiryDate,
     computeMaxRedeemablePoints,
     consumeLotsFIFO,
@@ -18,7 +17,6 @@ import {
     validateRedemptionRequest,
 } from './loyaltyEngine';
 import { evaluateEarnRulesPure, resolveTierPure } from './loyaltyEngine/rules';
-import { getISTDateParts } from '../utils/istDate';
 
 // Thin compatibility wrappers delegating all money movement and calculations to LoyaltyEngine.
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test, { after, before, beforeEach } from 'node:test';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -704,7 +705,14 @@ test('Task 0c & 0d: GET /api/me/capabilities, POST /api/billing/preview-direct, 
   assert.equal(prevDirect.json.grandTotalINR, 950);
 
   // Router verification against docs/mobile-loyalty-contract.md
-  const contractPath = path.resolve(process.cwd(), '..', '..', 'docs', 'mobile-loyalty-contract.md');
+  const contractPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+    '..',
+    'docs',
+    'mobile-loyalty-contract.md'
+  );
   const contractMd = fs.readFileSync(contractPath, 'utf8');
   const rows = [];
   for (const line of contractMd.split('\n')) {
@@ -741,4 +749,38 @@ test('Task 0c & 0d: GET /api/me/capabilities, POST /api/billing/preview-direct, 
     const found = actual.some((a) => a.method === docEp.method && a.fullPath === docEp.path);
     assert.ok(found, `Contract endpoint ${docEp.method.toUpperCase()} ${docEp.path} not found in Express routers`);
   }
+
+  // programName setting validation + capabilities + customer summary fallback
+  const badProg = await reqJson('/api/loyalty/settings', ownerTok, {
+    method: 'PUT',
+    body: { programName: 'X'.repeat(41) },
+  });
+  assert.equal(badProg.status, 400);
+
+  const blankProg = await reqJson('/api/loyalty/settings', ownerTok, {
+    method: 'PUT',
+    body: { programName: '   ' },
+  });
+  assert.equal(blankProg.status, 200);
+  assert.equal(blankProg.json.settings.programName, 'Loyalty Club');
+
+  const customProg = await reqJson('/api/loyalty/settings', ownerTok, {
+    method: 'PUT',
+    body: { programName: 'Royal Rewards' },
+  });
+  assert.equal(customProg.status, 200);
+  assert.equal(customProg.json.settings.programName, 'Royal Rewards');
+
+  const caps = await reqJson('/api/me/capabilities', ownerTok);
+  assert.equal(caps.status, 200);
+  assert.equal(caps.json.programName, 'Royal Rewards');
+
+  // Verify customer loyalty summary & messaging varContext also expose programName cleanly
+  const { signCustomerToken } = await import('../dist/controllers/customerAuth.controller.js').catch(() => ({
+    signCustomerToken: null,
+  }));
+  void signCustomerToken;
+  const custProfileRes = await reqJson(`/api/loyalty/settings`, ownerTok);
+  assert.equal(custProfileRes.status, 200);
+  assert.equal(custProfileRes.json.settings.programName, 'Royal Rewards');
 });

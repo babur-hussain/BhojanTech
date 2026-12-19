@@ -12,6 +12,7 @@ import {
     clearAllLoyaltySessionState,
     createInitialBillTabState,
     dispatchTabAction,
+    formatProgramTitle,
     formatRupees,
     formatRupeesExact,
     formatSignedRupees,
@@ -477,5 +478,15 @@ describe('Safe Logger Masking', () => {
         expect(redacted.giftCardCode).toBe('***REDACTED***');
         expect(redacted.note).not.toContain('9876543210');
         expect(redacted.note).not.toContain('482910');
+    });
+});
+
+describe('Program Name Display Helpers', () => {
+    it('falls back to Loyalty Club when blank or absent and truncates to 40 chars', () => {
+        expect(formatProgramTitle(undefined)).toBe('Loyalty Club');
+        expect(formatProgramTitle(null)).toBe('Loyalty Club');
+        expect(formatProgramTitle('   ')).toBe('Loyalty Club');
+        expect(formatProgramTitle('Spice Rewards')).toBe('Spice Rewards');
+        expect(formatProgramTitle('A'.repeat(55)).length).toBe(40);
     });
 });

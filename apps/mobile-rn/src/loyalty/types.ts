@@ -17,6 +17,7 @@ export interface CapabilityFlags {
 
 export interface CapabilitiesResponse {
     apiCapabilityVersion: number;
+    programName?: string;
     userId: string;
     role: string;
     restaurantId: string;

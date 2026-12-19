@@ -425,6 +425,7 @@ export default function LoyaltyPage() {
     try {
       const res = await api.put('/loyalty/settings', {
         isEnabled: settings.isEnabled,
+        programName: String(settings.programName || '').trim() || 'Loyalty Club',
         tierMode: settings.tierMode,
         tierWindowMonths: Number(settings.tierWindowMonths),
         tierGraceDays: Number(settings.tierGraceDays),
@@ -497,7 +498,7 @@ export default function LoyaltyPage() {
         <div>
           <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2.5">
             <Award className="text-maroon" size={26} />
-            Loyalty Engine
+            {settings?.programName || 'Loyalty Club'} — Loyalty Engine
           </h1>
           <p className="text-sm text-gray-500 mt-1">
             Monitor liability, configure dynamic earn rules, simulate bills, and manage rolling tiers.
@@ -1100,6 +1101,17 @@ export default function LoyaltyPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Program Name</label>
+              <input
+                type="text"
+                maxLength={40}
+                placeholder="Loyalty Club"
+                value={settings.programName ?? 'Loyalty Club'}
+                onChange={(e) => setSettings({ ...settings, programName: e.target.value })}
+                className="w-full border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Tier Mode</label>
               <select

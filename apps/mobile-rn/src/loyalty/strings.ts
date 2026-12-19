@@ -4,6 +4,13 @@
  * Structured as key-value dictionaries so a second locale can be added cleanly later.
  */
 
+export const DEFAULT_PROGRAM_NAME = 'Loyalty Club';
+
+export function formatProgramTitle(programName?: string | null): string {
+    const trimmed = typeof programName === 'string' ? programName.trim() : '';
+    return trimmed.length > 0 ? trimmed.slice(0, 40) : DEFAULT_PROGRAM_NAME;
+}
+
 export const REASON_CODE_MESSAGES: Record<string, string> = {
     // Billing / Loyalty / Idempotency
     DAILY_REDEEM_CAP_EXCEEDED: 'Daily points redemption limit reached for this customer.',

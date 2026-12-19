@@ -3,6 +3,7 @@ import { DEFAULT_ROLE_PERMISSIONS } from '@restaurant/types';
 import { AuthRequest, requireAuth } from '../middleware/auth.middleware';
 import { isKillSwitchActive } from '../utils/killSwitches';
 import { getOrInitSettings } from '../services/loyaltyService';
+import { normalizeProgramName } from '../models/LoyaltySettings';
 import { getOrInitWalletSettings } from '../services/walletService/core';
 import { MessagingSettings } from '../models/MessagingSettings';
 import { isJourneysKillSwitchEnabled } from '../services/messaging';
@@ -46,6 +47,7 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
 
     return res.json({
       apiCapabilityVersion: API_CAPABILITY_VERSION,
+      programName: normalizeProgramName(loyaltySettings.programName),
       userId: req.user!.userId,
       role: req.user!.role,
       restaurantId,

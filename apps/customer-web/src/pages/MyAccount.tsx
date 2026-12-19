@@ -10,6 +10,7 @@ export const MyAccount = () => {
     const { user, isAuthenticated, logout } = useAuthStore();
     const [profilePayload, setProfilePayload] = useState<any>(null);
     const [nudges, setNudges] = useState<any[]>([]);
+    const [programName, setProgramName] = useState<string | null>(null);
 
     // Redirect to login if not authenticated
     useEffect(() => {
@@ -29,7 +30,10 @@ export const MyAccount = () => {
                 .then(data => setProfilePayload(data))
                 .catch(err => console.error('Failed to load profile', err));
             api.get('/customer/loyalty/summary')
-                .then(res => setNudges(Array.isArray(res.data?.nudges) ? res.data.nudges : []))
+                .then(res => {
+                    setNudges(Array.isArray(res.data?.nudges) ? res.data.nudges : []);
+                    if (res.data?.programName) setProgramName(String(res.data.programName));
+                })
                 .catch(() => {});
         }
     }, [isAuthenticated]);
@@ -156,7 +160,7 @@ export const MyAccount = () => {
                     <button onClick={() => navigate('/rewards')} className="w-full flex items-center justify-between p-4 border-b border-gray-50 hover:bg-gray-50">
                         <div className="flex items-center gap-3">
                             <div className="bg-amber-50 text-amber-600 p-2 rounded-lg"><Award size={20} /></div>
-                            <span className="font-semibold text-gray-800">Rewards & Points History</span>
+                            <span className="font-semibold text-gray-800">{S.programTitle(programName)}</span>
                         </div>
                         <ChevronRight size={18} className="text-gray-400" />
                     </button>

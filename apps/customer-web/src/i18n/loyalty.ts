@@ -1,4 +1,12 @@
 export const LOYALTY_STRINGS = {
+  defaultProgramName: 'Loyalty Club',
+  defaultProgramNameHi: 'लॉयल्टी क्लब',
+  programTitle: (programName?: string | null, lang: 'en' | 'hi' = 'en') =>
+    programName && programName.trim()
+      ? programName.trim()
+      : lang === 'hi'
+        ? 'लॉयल्टी क्लब'
+        : 'Loyalty Club',
   rewardsTitle: 'Rewards & Loyalty',
   availablePoints: 'Available Points',
   heldPointsNote: (pts: number) => `${pts} pts currently held on a pending payment`,

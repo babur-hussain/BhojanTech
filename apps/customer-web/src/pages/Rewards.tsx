@@ -150,7 +150,7 @@ export const Rewards = () => {
           <button onClick={() => navigate(-1)} className="p-2 rounded-xl border border-gray-200">
             <ArrowLeft size={18} />
           </button>
-          <h1 className="text-lg font-black text-gray-900">{S.rewardsTitle}</h1>
+          <h1 className="text-lg font-black text-gray-900">{S.programTitle(summary?.programName)}</h1>
         </div>
         <div className="grid grid-cols-3 gap-1.5 bg-gray-100 p-1 rounded-xl">
           <button

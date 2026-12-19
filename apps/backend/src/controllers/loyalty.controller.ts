@@ -3,7 +3,7 @@ import { Response } from 'express';
 import { Permission } from '@restaurant/types';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
-import { LoyaltySettings } from '../models/LoyaltySettings';
+import { DEFAULT_PROGRAM_NAME, LoyaltySettings, normalizeProgramName } from '../models/LoyaltySettings';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Customer, decryptPopulatedCustomerList, withEncryptedPhoneSelect } from '../models/Customer';
 import { Order } from '../models/Order';
@@ -44,6 +44,7 @@ import {
 
 const LOYALTY_SETTINGS_WHITELIST = [
     'isEnabled',
+    'programName',
     'pointsPerRupee',
     'earnOn',
     'earnExcludesTax',
@@ -111,6 +112,7 @@ export const getLoyaltySettings = async (req: AuthRequest, res: Response) => {
             settingsObj.msg91AuthKey = maskSecret(settingsObj.msg91AuthKey);
         }
         settingsObj.maxVouchersPerOrder = 1;
+        settingsObj.programName = normalizeProgramName(settingsObj.programName);
 
         return res.json({ settings: settingsObj });
     } catch (err) {
@@ -147,6 +149,9 @@ export const updateLoyaltySettings = async (req: AuthRequest, res: Response) => 
                 }
                 updateData[field] = validated[field];
             }
+        }
+        if ('programName' in updateData) {
+            updateData.programName = normalizeProgramName(updateData.programName || DEFAULT_PROGRAM_NAME);
         }
 
         if (updateData.aiInsightsEnabled === true && !prevSettings.aiConsentAcknowledged?.acknowledged) {

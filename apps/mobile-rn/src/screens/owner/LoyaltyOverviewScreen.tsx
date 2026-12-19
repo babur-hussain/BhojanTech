@@ -17,9 +17,11 @@ import {
     fetchInsightsAlerts,
     fetchInsightsOverview,
     fetchLoyaltyIncidents,
+    formatProgramTitle,
     friendlyErrorMessage,
     InsightsOverviewResponse,
     updateInsightsAlert,
+    useCapabilitiesStore,
 } from '../../loyalty';
 import { formatRupees } from '../../loyalty/money';
 
@@ -86,6 +88,7 @@ export default function LoyaltyOverviewScreen() {
         }
     };
 
+    const programName = useCapabilitiesStore((s) => s.programName);
     const kpis = overview?.kpis;
     const series = overview?.series || [];
     const maxSeriesRev = Math.max(1, ...series.map((s) => s.revenueINR || 0));
@@ -106,6 +109,7 @@ export default function LoyaltyOverviewScreen() {
                 />
             }
         >
+            <Text style={styles.sectionTitle}>{formatProgramTitle(programName)}</Text>
             {/* Period Switcher */}
             <View style={styles.rangeRow}>
                 {(['7d', '30d', '90d'] as RangeKey[]).map((r) => (

@@ -14,6 +14,7 @@ import { create } from 'zustand';
 import { Endpoints } from '../constants/api';
 import { api, ApiError } from '../services/api';
 import { safeLogger } from './safeLogger';
+import { DEFAULT_PROGRAM_NAME, formatProgramTitle } from './strings';
 import type { CapabilitiesResponse, CapabilityFlags } from './types';
 
 export type CapabilityStatus = 'IDLE' | 'LEGACY' | 'LOADED' | 'UNKNOWN' | 'AUTH_ERROR';
@@ -86,6 +87,7 @@ interface CapabilitiesState {
     legacyMode: boolean;
     retryAttempt: number;
     apiCapabilityVersion: number;
+    programName: string;
     restaurantId: string | null;
     branchId: string | null;
     permissions: string[];
@@ -109,6 +111,7 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set, get) => ({
     legacyMode: false,
     retryAttempt: 0,
     apiCapabilityVersion: 0,
+    programName: DEFAULT_PROGRAM_NAME,
     restaurantId: null,
     branchId: null,
     permissions: [],
@@ -136,6 +139,7 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set, get) => ({
                 legacyMode: false,
                 retryAttempt: 0,
                 apiCapabilityVersion: data.apiCapabilityVersion ?? 1,
+                programName: formatProgramTitle(data.programName),
                 restaurantId: data.restaurantId || null,
                 branchId: branchId ?? data.branchId ?? null,
                 permissions: Array.isArray(data.permissions) ? data.permissions : [],
@@ -166,6 +170,7 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set, get) => ({
                     legacyMode: true,
                     retryAttempt: 0,
                     apiCapabilityVersion: 0,
+                    programName: DEFAULT_PROGRAM_NAME,
                     permissions: [],
                     flags: { ...EMPTY_CAPABILITY_FLAGS },
                     thresholds: { ...EMPTY_THRESHOLDS },
@@ -236,6 +241,7 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set, get) => ({
             legacyMode: false,
             retryAttempt: 0,
             apiCapabilityVersion: 0,
+            programName: DEFAULT_PROGRAM_NAME,
             restaurantId: null,
             branchId: null,
             permissions: [],

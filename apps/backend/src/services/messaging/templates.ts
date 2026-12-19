@@ -455,6 +455,7 @@ export const SAMPLE_TEMPLATE_CONTEXT: Record<string, string> = {
   tier: 'GOLD',
   amount: '500',
   offerText: '20% off weekend dinner',
+  programName: 'Loyalty Club',
   link: `${(process.env.CUSTOMER_WEB_URL || process.env.CUSTOMER_APP_URL || 'https://order.example.com').replace(/\/+$/, '')}/unsubscribe?token=preview`,
 };
 

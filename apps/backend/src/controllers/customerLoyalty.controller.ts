@@ -10,6 +10,7 @@ import {
     evaluate,
     getOrInitSettings,
 } from '../services/loyaltyEngine';
+import { normalizeProgramName } from '../models/LoyaltySettings';
 import { resolveTierPure } from '../services/loyaltyEngine/rules';
 import { resolveAndEvaluateCoupon } from '../services/couponEngine';
 import { resolveAndEvaluateVoucher } from '../services/rewardEngine';
@@ -158,6 +159,7 @@ export const getCustomerLoyaltySummary = async (
                 refereeBonusPoints: settings.refereeBonusPoints || 0,
             },
             restaurantName: restaurant?.name || '',
+            programName: normalizeProgramName(settings.programName),
             pointsPerRupee: settings.pointsPerRupee,
             pointsPerRupeeRedemption: settings.pointsPerRupeeRedemption,
             minimumRedemptionPoints: settings.minimumRedemptionPoints,

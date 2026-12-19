@@ -158,6 +158,9 @@ const tierConfigSchema = z.object({
 
 export const loyaltySettingsBodySchema = z.object({
   isEnabled: z.boolean().optional(),
+  programName: z
+    .union([z.string().trim().max(40, 'programName must be at most 40 characters'), z.null()])
+    .optional(),
   pointsPerRupee: z.number().positive('pointsPerRupee must be > 0').optional(),
   earnOn: z.enum(['GRAND_TOTAL', 'SUBTOTAL_AFTER_DISCOUNT', 'SUBTOTAL_BEFORE_DISCOUNT']).optional(),
   earnExcludesTax: z.boolean().optional(),

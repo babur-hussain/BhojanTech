@@ -20,9 +20,19 @@ export type EarnOnPolicy = 'GRAND_TOTAL' | 'SUBTOTAL_AFTER_DISCOUNT' | 'SUBTOTAL
 export type TierMode = 'LIFETIME' | 'ROLLING';
 export type TierQualifiesOn = 'GRAND_TOTAL' | 'EARN_BASE';
 
+export const DEFAULT_PROGRAM_NAME = 'Loyalty Club';
+
+export function normalizeProgramName(raw?: unknown): string {
+    if (typeof raw !== 'string') return DEFAULT_PROGRAM_NAME;
+    const trimmed = raw.trim();
+    if (!trimmed) return DEFAULT_PROGRAM_NAME;
+    return trimmed.slice(0, 40);
+}
+
 export interface ILoyaltySettings extends Document {
     restaurantId: mongoose.Types.ObjectId;
     isEnabled: boolean;              // default true
+    programName?: string;            // default 'Loyalty Club', max 40 chars
     // Earning
     pointsPerRupee: number;          // default 0.1 (1 pt per ₹10)
     earnOn: EarnOnPolicy;            // default 'GRAND_TOTAL'
@@ -92,6 +102,7 @@ const LoyaltySettingsSchema: Schema = new Schema(
     {
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, unique: true, index: true },
         isEnabled: { type: Boolean, default: true },
+        programName: { type: String, trim: true, maxlength: 40, default: DEFAULT_PROGRAM_NAME },
         pointsPerRupee: { type: Number, default: 0.1 },
         earnOn: {
             type: String,
