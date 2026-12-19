@@ -58,6 +58,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "546344163655-frti700n8m6i61rqqfcmvg7u8bait4cs.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.restaurantsos.app",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
+        },
+        {
+          "client_id": "546344163655-nlht0l8nebi2i7o19nee6l22esblsn4p.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.restaurantsos.app",
+            "certificate_hash": "de58a9516a049641245ef5427afc8633f06f5f05"
+          }
+        },
+        {
           "client_id": "546344163655-o5b9645chs8s0tubd087046djrspb1cf.apps.googleusercontent.com",
           "client_type": 3
         }
