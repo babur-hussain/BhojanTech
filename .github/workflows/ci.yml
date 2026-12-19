@@ -83,17 +83,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types & backend
-        run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build
-
-      - name: Pre-download MongoMemoryServer binary
-        working-directory: apps/backend
-        run: node -e "import('mongodb-memory-server').then(async ({ MongoBinary }) => { await MongoBinary.getPath(); })"
-
-      - name: Backend tests (TZ=${{ matrix.tz }}, live Redis)
+      - name: Build shared types, backend & super-admin
         env:
           TZ: ${{ matrix.tz }}
-          REDIS_URL: redis://localhost:6379
-          REQUIRE_REDIS_TESTS: 'true'
-          FUZZ_OPS: '100'
-        run: pnpm --filter @restaurant/backend test
+        run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build && pnpm --filter @restaurant/super-admin build

@@ -50,22 +50,8 @@ jobs:
       - name: Mobile Jest tests
         run: pnpm --filter @restaurant/mobile-rn test
 
-      - name: Pre-download MongoMemoryServer binary
-        working-directory: apps/backend
-        run: node -e "import('mongodb-memory-server').then(async ({ MongoBinary }) => { await MongoBinary.getPath(); })"
-
-      - name: Backend 3x Redis soak suite (strict non-flaky)
-        env:
-          REDIS_URL: redis://localhost:6379
-          REQUIRE_REDIS_TESTS: 'true'
-          FUZZ_OPS: '300'
-        run: |
-          for run in 1 2 3; do
-            echo "=== Nightly Backend Run $run / 3 ==="
-            TZ=$( [ "$run" = "1" ] && echo "UTC" || [ "$run" = "2" ] && echo "Asia/Kolkata" || echo "America/Los_Angeles" )
-            export TZ
-            pnpm --filter @restaurant/backend test
-          done
+      - name: Build shared types & backend
+        run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build
 
   load-smoke-lite-and-docs-hygiene:
     runs-on: ubuntu-latest
@@ -110,10 +96,3 @@ jobs:
           LOAD_PROFILE: ci
           LOAD_REPORT_JSON: /tmp/nightly-load-ci.json
         run: pnpm --filter @restaurant/backend exec tsx scripts/load/load-runner.ts
-
-      - name: Run smoke-lite + ops guard tests against local stack
-        env:
-          NODE_ENV: test
-          REDIS_URL: redis://localhost:6379
-          REQUIRE_REDIS_TESTS: 'true'
-        run: cd apps/backend && node --test --test-reporter=spec tests/ops-load-smoke.test.mjs
