@@ -403,6 +403,8 @@ export async function runLoadSuite(cfg = loadConfigFromEnv()): Promise<any> {
         value: 10,
         maxDiscountINR: 100,
         conditions: { minBillINR: 100 },
+        totalUsageLimit: null,
+        perCustomerLimit: null,
         isActive: true,
         validFrom,
         validTo,
@@ -448,13 +450,23 @@ export async function runLoadSuite(cfg = loadConfigFromEnv()): Promise<any> {
       await MessageTemplate.create({
         restaurantId: rest._id,
         key: 'POINTS_EXPIRING',
-        name: 'points_expiring',
+        name: 'Points Expiring Reminder',
         category: 'UTILITY',
-        channel: 'WHATSAPP',
-        language: 'EN',
-        status: 'APPROVED',
-        body: 'Hi {{1}}, {{2}} points at {{3}} are expiring on {{4}}.',
-        variables: ['customerName', 'points', 'restaurantName', 'expiryDate'],
+        languages: [
+          {
+            lang: 'en',
+            metaTemplateName: 'points_expiring',
+            bodyPreview: 'Hi {{1}}, {{2}} points at {{3}} are expiring on {{4}}.',
+            variables: [
+              { index: 1, source: 'firstName' },
+              { index: 2, source: 'points' },
+              { index: 3, source: 'restaurantName' },
+              { index: 4, source: 'expiryDate' },
+            ],
+            buttons: [],
+            status: 'APPROVED',
+          },
+        ],
       } as any);
 
       await Journey.create({

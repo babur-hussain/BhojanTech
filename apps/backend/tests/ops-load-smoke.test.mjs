@@ -421,3 +421,100 @@ test('Task 2 End-to-End Staging Smoke Script executes cleanly against local Expr
   assert.ok(results.some((r) => r.step === 'dpdp-data-export' && r.status === 'PASS'));
   assert.ok(results.some((r) => r.step === 'metrics-token-check' && r.status === 'PASS'));
 });
+
+test('Concurrency Regression: parallel commitLoyalty + transactional claimReward maintain exact lot/ledger/balance invariants', async () => {
+  const { commit: commitLoyalty } = await import('../dist/services/loyaltyEngine/index.js');
+  const { claimReward } = await import('../dist/services/rewardEngine/vouchers.js');
+  const { diagnoseInvariants } = await import('../dist/services/loyaltyEngine/invariants.js');
+  const { runInTransaction } = await import('../dist/utils/transaction.js');
+
+  const now = new Date();
+  const validTo = new Date(now.getTime() + 30 * 86400_000);
+  const rest = await Restaurant.create({
+    name: 'Race Guard Bistro',
+    address: '12 Concurrency Rd',
+    phone: '9000000020',
+    ownerId: new mongoose.Types.ObjectId(),
+    plan: 'PRO',
+    isActive: true,
+  });
+  const rid = rest._id.toString();
+  await LoyaltySettings.create({
+    restaurantId: rest._id,
+    isEnabled: true,
+    pointsPerRupee: 0.1,
+    pointsPerRupeeRedemption: 1,
+    minimumRedemptionPoints: 10,
+    minOrderForPoints: 50,
+    maxRedemptionPercent: 50,
+  });
+  const reward = await LoyaltyReward.create({
+    restaurantId: rest._id,
+    name: 'Race Reward',
+    costPoints: 20,
+    isActive: true,
+    template: { kind: 'FLAT', value: 20, conditions: { minBillINR: 50 } },
+  });
+  const cust = await Customer.create({
+    restaurantId: rest._id,
+    phone: '9000000088',
+    phoneLast4: '0088',
+    name: 'Concurrent Guest',
+    firstVisitDate: now,
+    lastVisitDate: now,
+    referralCode: 'RACEREF1',
+  });
+  await createLotAndCredit({
+    restaurantId: rid,
+    customerId: cust._id.toString(),
+    points: 100,
+    txType: 'EARNED',
+    lotSource: 'EARN',
+    description: 'Initial seed',
+    expiresAt: validTo,
+    idempotencyKey: 'race-seed-pts',
+  });
+
+  // 8 parallel post-bill earn commits + 6 parallel transactional reward claims on the SAME customer
+  const ops = [];
+  for (let i = 0; i < 8; i++) {
+    ops.push(
+      commitLoyalty({
+        restaurantId: rid,
+        customer: { phone: '9000000088' },
+        customerName: 'Concurrent Guest',
+        orderId: new mongoose.Types.ObjectId().toString(),
+        channel: 'POS',
+        orderType: 'TAKEAWAY',
+        lines: [],
+        subtotalINR: 500,
+        discountsINR: 0,
+        taxINR: 23.8,
+        grandTotalINR: 500,
+        at: now,
+        skipRedemption: true,
+      })
+    );
+  }
+  for (let j = 0; j < 6; j++) {
+    ops.push(
+      runInTransaction((session) =>
+        claimReward({
+          restaurantId: rid,
+          customerId: cust._id.toString(),
+          rewardId: reward._id.toString(),
+          idempotencyKey: `race-claim-${j}`,
+          session,
+          now,
+        })
+      )
+    );
+  }
+
+  const settled = await Promise.allSettled(ops);
+  const unexpectedRejections = settled.filter((r) => r.status === 'rejected');
+  assert.equal(unexpectedRejections.length, 0, `Unexpected rejections: ${unexpectedRejections.map((r) => r.reason?.message)}`);
+
+  const report = await diagnoseInvariants({ restaurantId: rid });
+  assert.equal(report.mismatches.length, 0, `Invariant drift detected: ${JSON.stringify(report.mismatches)}`);
+});
