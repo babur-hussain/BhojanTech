@@ -5,6 +5,7 @@ import {
     loyaltyEarnCounter,
     loyaltyRedeemCounter,
     markWorkerHeartbeat,
+    startWorkerHeartbeatLoop,
     voucherUseCounter,
     walletSpendCounter,
     walletTopupCaptureCounter,
@@ -227,6 +228,7 @@ const LOYALTY_QUEUE_NAME = 'loyalty-events';
 
 let queueInstance: Queue | null = null;
 let workerInstance: Worker | null = null;
+let stopHeartbeatLoop: (() => void) | null = null;
 
 function getRedisConnectionOptions() {
     const rawUrl = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -352,7 +354,8 @@ export function startLoyaltyEventWorker(): Worker | null {
     }
     if (workerInstance) return workerInstance;
     try {
-        void markWorkerHeartbeat('loyalty-events');
+        stopHeartbeatLoop?.();
+        stopHeartbeatLoop = startWorkerHeartbeatLoop('loyalty-events');
         const workerConcurrency = Math.max(
             1,
             Math.min(100, Number(process.env.LOYALTY_EVENT_WORKER_CONCURRENCY || 20))
@@ -404,6 +407,9 @@ export function startLoyaltyEventWorker(): Worker | null {
             },
             { connection: getRedisConnectionOptions(), concurrency: workerConcurrency }
         );
+        workerInstance.on('ready', () => {
+            void markWorkerHeartbeat('loyalty-events');
+        });
         workerInstance.on('error', () => {
             // Non-fatal
         });
@@ -414,6 +420,8 @@ export function startLoyaltyEventWorker(): Worker | null {
 }
 
 export async function stopLoyaltyEventWorker(): Promise<void> {
+    stopHeartbeatLoop?.();
+    stopHeartbeatLoop = null;
     if (workerInstance) {
         await workerInstance.close().catch(() => {});
         workerInstance = null;

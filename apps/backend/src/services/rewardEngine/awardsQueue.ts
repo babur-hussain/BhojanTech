@@ -1,5 +1,5 @@
 import { Queue, Worker } from 'bullmq';
-import { markWorkerHeartbeat } from '../../utils/metrics';
+import { markWorkerHeartbeat, startWorkerHeartbeatLoop } from '../../utils/metrics';
 import { processMilestonesForOrder } from './milestones';
 import { processStampsForOrder } from './stamps';
 import type { CouponEvalLine } from '../couponEngine/rules';
@@ -27,6 +27,7 @@ export interface PostCommitAwardPayload {
 const AWARDS_QUEUE_NAME = 'loyalty-awards';
 let awardsQueue: Queue<PostCommitAwardPayload> | null = null;
 let awardsWorker: Worker<PostCommitAwardPayload> | null = null;
+let stopAwardsHeartbeatLoop: (() => void) | null = null;
 
 function getRedisConnectionOptions() {
   const rawUrl = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -198,7 +199,8 @@ export function startAwardsWorker(): Worker<PostCommitAwardPayload> | null {
   if (awardsWorker) return awardsWorker;
 
   try {
-    void markWorkerHeartbeat('loyalty-awards');
+    stopAwardsHeartbeatLoop?.();
+    stopAwardsHeartbeatLoop = startWorkerHeartbeatLoop('loyalty-awards');
     awardsWorker = new Worker<PostCommitAwardPayload>(
       AWARDS_QUEUE_NAME,
       async (job) => {
@@ -207,6 +209,9 @@ export function startAwardsWorker(): Worker<PostCommitAwardPayload> | null {
       },
       { connection: getRedisConnectionOptions() }
     );
+    awardsWorker.on('ready', () => {
+      void markWorkerHeartbeat('loyalty-awards');
+    });
     awardsWorker.on('error', () => {});
     return awardsWorker;
   } catch {
@@ -215,6 +220,8 @@ export function startAwardsWorker(): Worker<PostCommitAwardPayload> | null {
 }
 
 export async function stopAwardsWorker(): Promise<void> {
+  stopAwardsHeartbeatLoop?.();
+  stopAwardsHeartbeatLoop = null;
   if (awardsWorker) {
     await awardsWorker.close().catch(() => {});
     awardsWorker = null;

@@ -1,5 +1,5 @@
 import { Queue, Worker } from 'bullmq';
-import { markWorkerHeartbeat, messagingSendsCounter } from '../../utils/metrics';
+import { markWorkerHeartbeat, messagingSendsCounter, startWorkerHeartbeatLoop } from '../../utils/metrics';
 import { processJourneySend, processCampaignSendJob, JourneySendJobData, CampaignSendJobData } from './journeys';
 
 const JOURNEY_SEND_QUEUE = 'journey-send';
@@ -9,6 +9,8 @@ let journeyQueue: Queue<JourneySendJobData> | null = null;
 let campaignQueue: Queue<CampaignSendJobData> | null = null;
 let journeyWorker: Worker<JourneySendJobData> | null = null;
 let campaignWorker: Worker<CampaignSendJobData> | null = null;
+let stopJourneyHeartbeatLoop: (() => void) | null = null;
+let stopCampaignHeartbeatLoop: (() => void) | null = null;
 
 export function isJourneysKillSwitchEnabled(): boolean {
   return process.env.JOURNEYS_ENABLED === 'true';
@@ -149,7 +151,8 @@ export function startMessagingWorkers(): void {
 
   if (!journeyWorker) {
     try {
-      void markWorkerHeartbeat('journey-send');
+      stopJourneyHeartbeatLoop?.();
+      stopJourneyHeartbeatLoop = startWorkerHeartbeatLoop('journey-send');
       journeyWorker = new Worker<JourneySendJobData>(
         JOURNEY_SEND_QUEUE,
         async (job) => {
@@ -173,6 +176,9 @@ export function startMessagingWorkers(): void {
           limiter: { max: rateMax, duration: 1000 },
         }
       );
+      journeyWorker.on('ready', () => {
+        void markWorkerHeartbeat('journey-send');
+      });
       journeyWorker.on('error', () => {});
     } catch {
       // Non-fatal
@@ -181,7 +187,8 @@ export function startMessagingWorkers(): void {
 
   if (!campaignWorker) {
     try {
-      void markWorkerHeartbeat('campaign-send');
+      stopCampaignHeartbeatLoop?.();
+      stopCampaignHeartbeatLoop = startWorkerHeartbeatLoop('campaign-send');
       campaignWorker = new Worker<CampaignSendJobData>(
         CAMPAIGN_SEND_QUEUE,
         async (job) => {
@@ -201,6 +208,9 @@ export function startMessagingWorkers(): void {
           limiter: { max: rateMax, duration: 1000 },
         }
       );
+      campaignWorker.on('ready', () => {
+        void markWorkerHeartbeat('campaign-send');
+      });
       campaignWorker.on('error', () => {});
     } catch {
       // Non-fatal
@@ -209,6 +219,10 @@ export function startMessagingWorkers(): void {
 }
 
 export async function stopMessagingWorkers(): Promise<void> {
+  stopJourneyHeartbeatLoop?.();
+  stopJourneyHeartbeatLoop = null;
+  stopCampaignHeartbeatLoop?.();
+  stopCampaignHeartbeatLoop = null;
   if (journeyWorker) {
     await journeyWorker.close().catch(() => {});
     journeyWorker = null;

@@ -274,6 +274,22 @@ export async function markWorkerHeartbeat(workerName: string, nowMs = Date.now()
   }
 }
 
+/**
+ * Periodically refreshes worker heartbeat in memory and Redis while a worker process is idle.
+ */
+export function startWorkerHeartbeatLoop(workerName: string, intervalMs = 120_000): () => void {
+  void markWorkerHeartbeat(workerName);
+  const timer = setInterval(() => {
+    void markWorkerHeartbeat(workerName);
+  }, intervalMs);
+  if (typeof (timer as any).unref === 'function') {
+    (timer as any).unref();
+  }
+  return () => {
+    clearInterval(timer);
+  };
+}
+
 export async function getCronHeartbeats(): Promise<Record<string, number | null>> {
   const out: Record<string, number | null> = {};
   for (const name of CRON_JOB_NAMES) {

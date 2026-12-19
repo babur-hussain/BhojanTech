@@ -199,18 +199,27 @@ export async function evaluateRestaurantReadiness(
         : undefined,
   });
 
-  // 7. Webhook secrets present
-  const hasRzpSec = Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
-  const hasWaSec = Boolean(process.env.LOOMIFLOW_WEBHOOK_SECRET || process.env.WHATSAPP_WEBHOOK_SECRET);
+  // 7. Webhook secrets present (strict 'fail' when an enabled gateway lacks its secret; 'warn' while both are inactive)
+  const jKillOn = process.env.JOURNEYS_ENABLED === 'true';
+  const rzpEnabled = Boolean(process.env.RAZORPAY_KEY_ID?.trim());
+  const waEnabled = Boolean(lfActive || jKillOn || enabledJourneys.length > 0);
+  const hasRzpSec = Boolean(process.env.RAZORPAY_WEBHOOK_SECRET?.trim());
+  const hasWaSec = Boolean(process.env.LOOMIFLOW_WEBHOOK_SECRET?.trim() || process.env.WHATSAPP_WEBHOOK_SECRET?.trim());
+  const missingEnabledSecret = (rzpEnabled && !hasRzpSec) || (waEnabled && !hasWaSec);
+  const whStatus: ReadinessStatus = missingEnabledSecret
+    ? 'fail'
+    : hasRzpSec && hasWaSec
+      ? 'pass'
+      : 'warn';
   checks.push({
     key: 'webhook_secrets',
     label: 'Webhook Verification Secrets',
-    status: hasRzpSec && hasWaSec ? 'pass' : hasRzpSec || hasWaSec ? 'warn' : 'fail',
-    detail: `RAZORPAY_WEBHOOK_SECRET=${hasRzpSec}, LOOMIFLOW_WEBHOOK_SECRET=${hasWaSec}`,
+    status: whStatus,
+    detail: `RAZORPAY_WEBHOOK_SECRET=${hasRzpSec} (enabled=${rzpEnabled}), LOOMIFLOW_WEBHOOK_SECRET=${hasWaSec} (enabled=${waEnabled})`,
     fixHint:
-      hasRzpSec && hasWaSec
+      whStatus === 'pass'
         ? undefined
-        : 'Configure both RAZORPAY_WEBHOOK_SECRET and LOOMIFLOW_WEBHOOK_SECRET in the environment.',
+        : 'Configure RAZORPAY_WEBHOOK_SECRET / LOOMIFLOW_WEBHOOK_SECRET before enabling online payments or WhatsApp.',
   });
 
   // 8. Wallet & gift card secrets present and distinct
@@ -233,7 +242,6 @@ export async function evaluateRestaurantReadiness(
   });
 
   // 9. JOURNEYS_ENABLED state
-  const jKillOn = process.env.JOURNEYS_ENABLED === 'true';
   checks.push({
     key: 'journeys_enabled_flag',
     label: 'JOURNEYS_ENABLED Server Kill Switch',

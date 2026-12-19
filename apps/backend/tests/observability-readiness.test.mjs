@@ -306,6 +306,31 @@ test('Ops Readiness: GET /api/ops/readiness gates by SETTINGS_MANAGE and evaluat
   assert.equal(tplCheck.status, 'fail');
   const reconCheck = report.checks.find((c) => c.key === 'reconciliation_status');
   assert.equal(reconCheck.status, 'fail');
+
+  // With RAZORPAY_KEY_ID unset and no active LoomiFlow integration, missing webhook secrets warns rather than failing,
+  // unless an active journey/LoomiFlow or RAZORPAY_KEY_ID requires its secret.
+  const prevRzpSec = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const prevWaSec = process.env.WHATSAPP_WEBHOOK_SECRET;
+  try {
+    delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    delete process.env.WHATSAPP_WEBHOOK_SECRET;
+
+    const okFailWh = await fetch(`${baseUrl}/api/ops/readiness`, {
+      headers: { Authorization: `Bearer ${f.ownerToken}` },
+    });
+    const rFailWh = await okFailWh.json();
+    assert.equal(rFailWh.checks.find((c) => c.key === 'webhook_secrets').status, 'fail');
+
+    await Journey.updateOne({ _id: { $exists: true } }, { $set: { isEnabled: false } });
+    const ok2 = await fetch(`${baseUrl}/api/ops/readiness`, {
+      headers: { Authorization: `Bearer ${f.ownerToken}` },
+    });
+    const report2 = await ok2.json();
+    assert.equal(report2.checks.find((c) => c.key === 'webhook_secrets').status, 'warn');
+  } finally {
+    process.env.RAZORPAY_WEBHOOK_SECRET = prevRzpSec;
+    process.env.WHATSAPP_WEBHOOK_SECRET = prevWaSec;
+  }
 });
 
 test('Invariant Diagnostics: detects injected ledger/lot/coupon/invoice discrepancies, exports CSV, and requires OWNER role', async () => {
