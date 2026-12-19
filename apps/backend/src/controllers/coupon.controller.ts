@@ -11,6 +11,7 @@ import { Invoice } from '../models/Invoice';
 import { MenuItem } from '../models/MenuItem';
 import { Order } from '../models/Order';
 import { getOrInitSettings, resolveTier } from '../services/loyaltyService';
+import { sanitizeSpreadsheetCell } from '../utils/security';
 import {
   findEligibleAndAutoApplyCoupons,
   generateUniqueCouponCodes,
@@ -207,7 +208,7 @@ export const listCouponCodesHandler = async (req: AuthRequest, res: Response) =>
 
       const header = 'code,assignedCustomerId,createdAt\n';
       const rows = codes
-        .map((c) => `${c.code},${c.assignedCustomerId || ''},${new Date(c.createdAt).toISOString()}`)
+        .map((c) => `${sanitizeSpreadsheetCell(c.code)},${sanitizeSpreadsheetCell(c.assignedCustomerId || '')},${new Date(c.createdAt).toISOString()}`)
         .join('\n');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="coupon-${id}-codes.csv"`);

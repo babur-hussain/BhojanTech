@@ -10,7 +10,7 @@ import { MessageLog } from '../models/MessageLog';
 import { JourneyEnrollment } from '../models/JourneyEnrollment';
 import { LoyaltyIncident } from '../models/LoyaltyIncident';
 import { getISTDateISO } from '../utils/istDate';
-import { maskPhoneNumber } from '../utils/security';
+import { maskPhoneNumber, sanitizeSpreadsheetCell } from '../utils/security';
 import { AppError } from '../utils/AppError';
 import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import {
@@ -82,7 +82,7 @@ export const getSettings = async (req: AuthRequest, res: Response) => {
       killSwitchEnabled: isJourneysKillSwitchEnabled(),
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -122,7 +122,7 @@ export const getTemplates = async (req: AuthRequest, res: Response) => {
     const templates = await listTemplates(restaurantId);
     res.json({ templates });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -223,7 +223,7 @@ export const getJourneys = async (req: AuthRequest, res: Response) => {
       killSwitchEnabled: isJourneysKillSwitchEnabled(),
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -388,7 +388,7 @@ export const getMessageLogs = async (req: AuthRequest, res: Response) => {
           r.errorCode || '',
           r.estimatedCostINR ?? 0,
         ]
-          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .map((v) => `"${sanitizeSpreadsheetCell(v).replace(/"/g, '""')}"`)
           .join(',')
       );
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -409,7 +409,7 @@ export const getMessageLogs = async (req: AuthRequest, res: Response) => {
     res.json({ logs, total, page: Number(page) || 1, limit });
   } catch (err: any) {
     if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -436,7 +436,7 @@ export const getEnrollments = async (req: AuthRequest, res: Response) => {
 
     res.json({ enrollments, total, page: Number(page) || 1, limit });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -604,7 +604,7 @@ export const getMessagingOverview = async (req: AuthRequest, res: Response) => {
     });
   } catch (err: any) {
     if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -647,7 +647,7 @@ export const getConsentAndSuppressions = async (req: AuthRequest, res: Response)
     });
   } catch (err: any) {
     if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -659,7 +659,7 @@ export const deleteSuppression = async (req: AuthRequest, res: Response) => {
     if (!deleted) return res.status(404).json({ error: 'Suppression record not found' });
     res.json({ removed: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };
 
@@ -674,6 +674,6 @@ export const postPauseToggle = async (req: AuthRequest, res: Response) => {
     );
     res.json({ messagingPaused: updated.messagingPaused });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to process messaging request' });
   }
 };

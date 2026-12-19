@@ -10,6 +10,17 @@ import { Invoice } from '../models/Invoice';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { firebaseAdmin } from '../config/firebase';
 import { runInTransaction } from '../utils/transaction';
+import { Permission } from '@restaurant/types';
+
+const VALID_PERMISSIONS = new Set<string>(Object.values(Permission));
+const PRIVILEGED_ROLES = new Set(['OWNER', 'SUPER_OWNER']);
+
+function canAssignStaffRole(actorRole: string | undefined, targetRole: string | undefined): boolean {
+  if (!targetRole) return true;
+  if (targetRole === 'SUPER_OWNER') return false;
+  if (targetRole === 'OWNER') return actorRole === 'SUPER_OWNER' || actorRole === 'OWNER';
+  return true;
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -32,6 +43,13 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
       email, address, emergencyContact, bankDetails, password
     } = req.body;
 
+    if (!canAssignStaffRole(req.user?.role, role)) {
+      return res.status(403).json({ error: 'Forbidden: Insufficient privileges to assign this role' });
+    }
+    if (salaryAmount !== undefined && (!Number.isFinite(Number(salaryAmount)) || Number(salaryAmount) < 0)) {
+      return res.status(400).json({ error: 'salaryAmount must be a non-negative number' });
+    }
+
     // First check if phone exists in User collection
     const existingUser = await mongoose.model('User').findOne({ phoneNumber: phone });
     if (existingUser) {
@@ -52,8 +70,7 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
         firebaseUid = firebaseUser.uid;
       } catch (firebaseErr: any) {
         console.error('Failed to create Firebase user:', firebaseErr);
-        // If email or phone already exists in Firebase, we should return that error
-        return res.status(400).json({ error: firebaseErr.message || 'Failed to create Firebase credentials' });
+        return res.status(400).json({ error: 'Failed to create login credentials' });
       }
     }
 
@@ -80,18 +97,27 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
     return res.status(201).json(member);
   } catch (err: any) {
     console.error('Failed to create staff:', err);
-    return res.status(500).json({ error: err.message || 'Server error' });
+    return res.status(500).json({ error: 'Failed to create staff member' });
   }
 };
 
 export const updateStaff = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid staff ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const {
       name, phone, role, designation, salaryType, salaryAmount, shift, joiningDate,
       email, address, emergencyContact, bankDetails, isActive, photoUrl, password
     } = req.body;
+    if (!canAssignStaffRole(req.user?.role, role)) {
+      return res.status(403).json({ error: 'Forbidden: Insufficient privileges to assign this role' });
+    }
+    if (salaryAmount !== undefined && (!Number.isFinite(Number(salaryAmount)) || Number(salaryAmount) < 0)) {
+      return res.status(400).json({ error: 'salaryAmount must be a non-negative number' });
+    }
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
     if (phone !== undefined) updateData.phone = phone;
@@ -122,7 +148,10 @@ export const updateStaff = async (req: AuthRequest, res: Response) => {
       if (email !== undefined) userUpdate.email = email;
       if (isActive !== undefined) userUpdate.isActive = isActive;
       
-      const existingUser = await mongoose.model('User').findOne({ phoneNumber: member.phone });
+      const existingUser = await mongoose.model('User').findOne({
+        phoneNumber: member.phone,
+        restaurantId: req.user!.restaurantId,
+      });
       
       if (password && email && existingUser) {
         // Create or Update Firebase Auth User
@@ -154,7 +183,7 @@ export const updateStaff = async (req: AuthRequest, res: Response) => {
 
       if (Object.keys(userUpdate).length > 0) {
         await mongoose.model('User').findOneAndUpdate(
-          { phoneNumber: member.phone },
+          { phoneNumber: member.phone, restaurantId: req.user!.restaurantId },
           { $set: userUpdate }
         );
       }
@@ -169,6 +198,9 @@ export const updateStaff = async (req: AuthRequest, res: Response) => {
 
 export const removeStaff = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid staff ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const member = await StaffMember.findOneAndUpdate(
@@ -179,7 +211,7 @@ export const removeStaff = async (req: AuthRequest, res: Response) => {
     
     if (member && member.phone) {
       await mongoose.model('User').findOneAndUpdate(
-        { phoneNumber: member.phone },
+        { phoneNumber: member.phone, restaurantId: req.user!.restaurantId },
         { isActive: false }
       );
     }
@@ -192,6 +224,9 @@ export const removeStaff = async (req: AuthRequest, res: Response) => {
 
 export const getStaffPermissions = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid staff ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const member = await StaffMember.findOne(query);
@@ -204,9 +239,18 @@ export const getStaffPermissions = async (req: AuthRequest, res: Response) => {
 
 export const updateStaffPermissions = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid staff ID' });
+    }
     const { permissions } = req.body;
-    if (!Array.isArray(permissions)) {
-      return res.status(400).json({ error: 'Permissions must be an array' });
+    if (!Array.isArray(permissions) || permissions.some((p) => typeof p !== 'string' || !VALID_PERMISSIONS.has(p))) {
+      return res.status(400).json({ error: 'Permissions must be an array of valid Permission keys' });
+    }
+    if (!PRIVILEGED_ROLES.has(req.user?.role || '')) {
+      const callerPerms = new Set(req.user?.permissions || []);
+      if (permissions.some((p) => !callerPerms.has(p))) {
+        return res.status(403).json({ error: 'Forbidden: Cannot grant permissions you do not hold' });
+      }
     }
 
     const query = getBaseQuery(req);
@@ -217,7 +261,7 @@ export const updateStaffPermissions = async (req: AuthRequest, res: Response) =>
     // Sync to User model for JWT logic
     if (member.phone) {
       await mongoose.model('User').findOneAndUpdate(
-        { phoneNumber: member.phone },
+        { phoneNumber: member.phone, restaurantId: req.user!.restaurantId },
         { permissions }
       );
     }
@@ -233,6 +277,9 @@ export const updateStaffPermissions = async (req: AuthRequest, res: Response) =>
 
 export const getStaffDetail = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid staff ID' });
+    }
     const staff = await StaffMember.findOne({
       _id: req.params.id,
       restaurantId: req.user!.restaurantId,
@@ -283,7 +330,12 @@ export const getStaffDetail = async (req: AuthRequest, res: Response) => {
 export const transferStaff = async (req: AuthRequest, res: Response) => {
   try {
     const { targetBranchId } = req.body;
-    if (!targetBranchId) return res.status(400).json({ error: 'Target branch is required' });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid staff ID' });
+    }
+    if (!targetBranchId || typeof targetBranchId !== 'string' || !mongoose.Types.ObjectId.isValid(targetBranchId)) {
+      return res.status(400).json({ error: 'Valid target branch is required' });
+    }
 
     const targetBranch = await mongoose.model('Branch').findOne({
       _id: targetBranchId,
@@ -325,6 +377,9 @@ export const transferStaff = async (req: AuthRequest, res: Response) => {
 export const clockIn = async (req: AuthRequest, res: Response) => {
   try {
     const { staffId, shift, lat, lng } = req.body;
+    if (!staffId || typeof staffId !== 'string' || !mongoose.Types.ObjectId.isValid(staffId)) {
+      return res.status(400).json({ error: 'Valid staffId is required' });
+    }
     const staff = await StaffMember.findOne({ _id: staffId, restaurantId: req.user!.restaurantId });
     if (!staff) return res.status(404).json({ error: 'Staff not found' });
 

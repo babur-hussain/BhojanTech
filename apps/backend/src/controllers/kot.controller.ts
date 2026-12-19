@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import { KOT } from '../models/KOT';
 import { Order } from '../models/Order';
 import { MenuItem } from '../models/MenuItem';
@@ -87,10 +88,18 @@ export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
   }
 };
 
+const ALLOWED_KOT_STATUSES = new Set(['PENDING', 'PREPARING', 'READY', 'COMPLETED']);
+
 export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
   try {
     const { kotId, itemId } = req.params;
     const { status } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(kotId) || !mongoose.Types.ObjectId.isValid(itemId)) {
+      return res.status(400).json({ error: 'Invalid KOT or item ID' });
+    }
+    if (typeof status !== 'string' || !ALLOWED_KOT_STATUSES.has(status)) {
+      return res.status(400).json({ error: 'Invalid KOT item status' });
+    }
 
     const kot = await KOT.findOne({ _id: kotId, restaurantId: req.user!.restaurantId });
     if (!kot) return res.status(404).json({ error: 'KOT not found' });
@@ -98,7 +107,7 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
     const item = kot.items.find((i: any) => i._id.toString() === itemId);
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
-    item.status = status;
+    item.status = status as 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
 
     // Check if all items are ready
     const allReady = kot.items.every(i => i.status === 'READY');
@@ -125,6 +134,9 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
 export const notifyWaiter = async (req: AuthRequest, res: Response) => {
   try {
     const { kotId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(kotId)) {
+      return res.status(400).json({ error: 'Invalid KOT ID' });
+    }
     const kot = await KOT.findOne({ _id: kotId, restaurantId: req.user!.restaurantId });
     if (!kot) return res.status(404).json({ error: 'KOT not found' });
     
@@ -160,6 +172,9 @@ export const notifyWaiter = async (req: AuthRequest, res: Response) => {
 export const recallKOT = async (req: AuthRequest, res: Response) => {
   try {
     const { kotId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(kotId)) {
+      return res.status(400).json({ error: 'Invalid KOT ID' });
+    }
     const kot = await KOT.findOne({ _id: kotId, restaurantId: req.user!.restaurantId });
     if (!kot) return res.status(404).json({ error: 'KOT not found' });
 

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { Customer } from '../models/Customer';
 import { Order } from '../models/Order';
 import { getOrInitSettings, resolveTier } from '../services/loyaltyService';
@@ -18,9 +19,12 @@ export const sendCustomerOTP = async (req: Request, res: Response) => {
     try {
         const { phone, restaurantId } = req.body;
         if (!phone || !restaurantId) return res.status(400).json({ error: 'phone and restaurantId required' });
+        if (typeof restaurantId !== 'string' || !mongoose.Types.ObjectId.isValid(restaurantId)) {
+            return res.status(400).json({ error: 'Invalid restaurantId' });
+        }
 
         // Validate phone format (10 digits, Indian mobile)
-        if (!/^[6-9]\d{9}$/.test(phone)) {
+        if (typeof phone !== 'string' || !/^[6-9]\d{9}$/.test(phone)) {
             return res.status(400).json({ error: 'Invalid phone number format' });
         }
 
@@ -51,6 +55,7 @@ export const sendCustomerOTP = async (req: Request, res: Response) => {
 
         customer.otp = hashedOtp;
         customer.otpExpiresAt = expiresAt;
+        customer.otpAttempts = 0;
         await customer.save();
 
         // Try to send via MSG91 if configured
@@ -79,7 +84,12 @@ export const sendCustomerOTP = async (req: Request, res: Response) => {
 export const verifyCustomerOTP = async (req: Request, res: Response) => {
     try {
         const { phone, restaurantId, otp } = req.body;
-        if (!phone || !restaurantId || !otp) return res.status(400).json({ error: 'phone, restaurantId, otp required' });
+        if (!phone || !restaurantId || typeof otp !== 'string' || !otp.trim()) {
+            return res.status(400).json({ error: 'phone, restaurantId, otp required' });
+        }
+        if (typeof restaurantId !== 'string' || !mongoose.Types.ObjectId.isValid(restaurantId)) {
+            return res.status(400).json({ error: 'Invalid restaurantId' });
+        }
 
         const customer = await Customer.findByPhone(restaurantId, phone);
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
@@ -91,17 +101,31 @@ export const verifyCustomerOTP = async (req: Request, res: Response) => {
         if (customer.otpExpiresAt < new Date()) {
             customer.otp = undefined;
             customer.otpExpiresAt = undefined;
+            customer.otpAttempts = 0;
             await customer.save();
             return res.status(401).json({ error: 'OTP expired' });
         }
 
-        // Compare submitted OTP with hashed version
-        const isMatch = await bcrypt.compare(otp, customer.otp);
-        if (!isMatch) return res.status(401).json({ error: 'Invalid OTP' });
+        // Compare submitted OTP with hashed version, locking after 5 failed attempts
+        const isMatch = await bcrypt.compare(otp.trim(), customer.otp);
+        if (!isMatch) {
+            const attempts = (customer.otpAttempts || 0) + 1;
+            if (attempts >= 5) {
+                customer.otp = undefined;
+                customer.otpExpiresAt = undefined;
+                customer.otpAttempts = 0;
+                await customer.save();
+                return res.status(429).json({ error: 'Too many failed OTP attempts. Request a new OTP.' });
+            }
+            customer.otpAttempts = attempts;
+            await customer.save();
+            return res.status(401).json({ error: 'Invalid OTP' });
+        }
 
         // Clear OTP
         customer.otp = undefined;
         customer.otpExpiresAt = undefined;
+        customer.otpAttempts = 0;
         if (req.body?.consent?.preferredLanguage === 'en' || req.body?.consent?.preferredLanguage === 'hi') {
             customer.preferredLanguage = req.body.consent.preferredLanguage;
         }
@@ -168,7 +192,10 @@ export const getMyProfile = async (req: Request, res: Response) => {
         if (!JWT_SECRET) return res.status(500).json({ error: 'Server misconfiguration' });
 
         const decoded: any = jwt.verify(auth, JWT_SECRET);
-        const customer = await Customer.findById(decoded.customerId).select('-otp -otpExpiresAt');
+        if (decoded?.type !== 'customer' || !decoded?.customerId) {
+            return res.status(401).json({ error: 'Invalid customer token' });
+        }
+        const customer = await Customer.findById(decoded.customerId).select('-otp -otpExpiresAt -otpAttempts');
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
         const settings = await getOrInitSettings(customer.restaurantId.toString());
@@ -238,19 +265,31 @@ export const updateMyProfile = async (req: Request, res: Response) => {
         const JWT_SECRET = process.env.JWT_SECRET;
         if (!JWT_SECRET) return res.status(500).json({ error: 'Server misconfiguration' });
 
-        const decoded: any = jwt.verify(auth, JWT_SECRET);
+        let decoded: any;
+        try {
+            decoded = jwt.verify(auth, JWT_SECRET);
+        } catch {
+            return res.status(401).json({ error: 'Invalid token' });
+        }
+        if (decoded?.type !== 'customer' || !decoded?.customerId) {
+            return res.status(401).json({ error: 'Invalid customer token' });
+        }
         const { name, dob } = req.body;
 
-        if (!name || name.trim() === '') {
+        if (typeof name !== 'string' || name.trim() === '') {
             return res.status(400).json({ error: 'Name is required' });
         }
 
-        const customer = await Customer.findById(decoded.customerId);
+        const customer = await Customer.findById(decoded.customerId).select('-otp -otpExpiresAt -otpAttempts');
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
-        customer.name = name;
+        customer.name = name.trim().slice(0, 120);
         if (dob) {
-            customer.dob = new Date(dob);
+            const parsedDob = new Date(dob);
+            if (Number.isNaN(parsedDob.getTime())) {
+                return res.status(400).json({ error: 'Invalid date of birth' });
+            }
+            customer.dob = parsedDob;
             customer.birthdayMonth = getISTDateParts(customer.dob).month; // 1-12
         }
 
@@ -272,10 +311,23 @@ export const getMyOrders = async (req: Request, res: Response) => {
         const JWT_SECRET = process.env.JWT_SECRET;
         if (!JWT_SECRET) return res.status(500).json({ error: 'Server misconfiguration' });
 
-        const decoded: any = jwt.verify(auth, JWT_SECRET);
-        
-        const orders = await Order.find({ customerPhone: decoded.phone, status: { $ne: 'OPEN' } })
+        let decoded: any;
+        try {
+            decoded = jwt.verify(auth, JWT_SECRET);
+        } catch {
+            return res.status(401).json({ error: 'Invalid token' });
+        }
+        if (decoded?.type !== 'customer' || !decoded?.restaurantId || !decoded?.phone) {
+            return res.status(401).json({ error: 'Invalid customer token' });
+        }
+
+        const orders = await Order.find({
+            restaurantId: decoded.restaurantId,
+            customerPhone: decoded.phone,
+            status: { $ne: 'OPEN' },
+        })
             .sort({ createdAt: -1 })
+            .limit(100)
             .populate('items.menuItemId', 'name price imageUrl')
             .lean();
 

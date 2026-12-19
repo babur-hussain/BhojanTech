@@ -19,6 +19,18 @@ export const createRestaurant = async (req: Request, res: Response) => {
     // @ts-ignore
     const user = req.user;
 
+    // Only allow creating a restaurant if the caller is an owner/unassigned account
+    const caller = await User.findById(user.userId).select('restaurantId role').lean();
+    if (!caller) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    if (caller.restaurantId) {
+      return res.status(400).json({ error: 'User already belongs to a restaurant' });
+    }
+    if (caller.role !== 'OWNER' && caller.role !== 'SUPER_OWNER') {
+      return res.status(403).json({ error: 'Only owners can create a restaurant' });
+    }
+
     if (!name) {
       return res.status(400).json({ error: 'Restaurant name is required' });
     }
@@ -87,7 +99,10 @@ export const getRestaurantPrintInfo = async (req: AuthRequest, res: Response) =>
 
     // If a branch is selected, override global restaurant details with branch-specific ones
     if (req.user!.branchId) {
-      const branch = await Branch.findById(req.user!.branchId).lean() as any;
+      const branch = await Branch.findOne({
+        _id: req.user!.branchId,
+        restaurantId: req.user!.restaurantId,
+      }).lean() as any;
       if (branch) {
         restaurant.address = branch.address || restaurant.address;
         restaurant.contactNumber = branch.phone || restaurant.contactNumber;
@@ -116,7 +131,12 @@ export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
     if (contactNumber !== undefined) updates.contactNumber = contactNumber;
     if (gstin !== undefined) updates.gstin = gstin;
     if (fssaiNumber !== undefined) updates.fssaiNumber = fssaiNumber;
-    if (logoUrl !== undefined) updates.logoUrl = logoUrl;
+    if (logoUrl !== undefined) {
+      if (logoUrl && (typeof logoUrl !== 'string' || (!/^https?:\/\/.+/i.test(logoUrl.trim()) && !logoUrl.startsWith('/api/media/')))) {
+        return res.status(400).json({ error: 'logoUrl must be an http(s) URL or /api/media/ path' });
+      }
+      updates.logoUrl = typeof logoUrl === 'string' ? logoUrl.trim() : '';
+    }
     if (upiId !== undefined) updates.upiId = upiId;
     if (printerName !== undefined) updates.printerName = printerName;
     if (businessType !== undefined) updates.businessType = businessType;

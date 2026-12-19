@@ -1,8 +1,12 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import { Table } from '../models/Table';
+import { Branch } from '../models/Branch';
 import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+
+const ALLOWED_TABLE_STATUSES = new Set(['AVAILABLE', 'OCCUPIED', 'RESERVED', 'CLEANING']);
 
 export const getTables = async (req: AuthRequest, res: Response) => {
   try {
@@ -36,7 +40,13 @@ export const createTable = async (req: AuthRequest, res: Response) => {
 
 export const updateTableStatus = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid table ID' });
+    }
     const { status } = req.body;
+    if (typeof status !== 'string' || !ALLOWED_TABLE_STATUSES.has(status)) {
+      return res.status(400).json({ error: 'Invalid table status' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const table = await Table.findOneAndUpdate(
@@ -56,7 +66,19 @@ export const updateTableStatus = async (req: AuthRequest, res: Response) => {
 
 export const updateTable = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid table ID' });
+    }
     const { number, capacity, branchId } = req.body;
+    if (branchId !== undefined) {
+      if (typeof branchId !== 'string' || !mongoose.Types.ObjectId.isValid(branchId)) {
+        return res.status(400).json({ error: 'Invalid branchId' });
+      }
+      const ownedBranch = await Branch.exists({ _id: branchId, restaurantId: req.user!.restaurantId });
+      if (!ownedBranch) {
+        return res.status(403).json({ error: 'Forbidden: Branch does not belong to your restaurant' });
+      }
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     
@@ -77,6 +99,9 @@ export const updateTable = async (req: AuthRequest, res: Response) => {
 
 export const deleteTable = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid table ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     

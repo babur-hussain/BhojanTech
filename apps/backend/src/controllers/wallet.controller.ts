@@ -13,6 +13,7 @@ import { WalletTopup } from '../models/WalletTopup';
 import { WalletTopupPlan } from '../models/WalletTopupPlan';
 import { WalletTransaction } from '../models/WalletTransaction';
 import { AppError } from '../utils/AppError';
+import { sanitizeSpreadsheetCell } from '../utils/security';
 import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import { isKillSwitchActive } from '../utils/killSwitches';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
@@ -965,7 +966,7 @@ export const exportWalletLedgerCsv = async (req: AuthRequest, res: Response) => 
     const customers = await Customer.find({ _id: { $in: custIds }, restaurantId });
     const cMap = new Map(customers.map((c) => [c._id.toString(), c]));
 
-    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (v: any) => `"${sanitizeSpreadsheetCell(v).replace(/"/g, '""')}"`;
     const lines = [
       ['Date (UTC)', 'Type', 'Customer', 'PhoneLast4', 'Paid Delta (INR)', 'Gift Delta (INR)', 'Bonus Delta (INR)', 'Total After (INR)', 'Channel', 'Reason'].join(','),
       ...docs.map((t: any) => {

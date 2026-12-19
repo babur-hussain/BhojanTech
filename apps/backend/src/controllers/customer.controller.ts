@@ -654,7 +654,7 @@ export const getCustomerConsentLedger = async (req: AuthRequest, res: Response) 
             suppressions,
         });
     } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: 'Failed to process customer request' });
     }
 };
 
@@ -718,7 +718,7 @@ export const updateCustomerConsent = async (req: AuthRequest, res: Response) => 
             .lean();
         return res.json({ customer: updated });
     } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: 'Failed to process customer request' });
     }
 };
 
@@ -744,7 +744,7 @@ export const exportCustomerDataHandler = async (req: AuthRequest, res: Response)
                 ...(err.errorCode ? { errorCode: err.errorCode } : {}),
             });
         }
-        return res.status(500).json({ error: err?.message || 'Export failed' });
+        return res.status(500).json({ error: 'Export failed' });
     }
 };
 
@@ -773,6 +773,6 @@ export const anonymizeCustomerHandler = async (req: AuthRequest, res: Response) 
                 ...(err.errorCode ? { errorCode: err.errorCode } : {}),
             });
         }
-        return res.status(500).json({ error: err?.message || 'Anonymisation failed' });
+        return res.status(500).json({ error: 'Anonymisation failed' });
     }
 };
