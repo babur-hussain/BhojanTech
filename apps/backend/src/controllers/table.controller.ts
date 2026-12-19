@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { Table } from '../models/Table';
-import { io } from '../index';
+import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 
@@ -27,7 +27,7 @@ export const createTable = async (req: AuthRequest, res: Response) => {
       capacity,
     });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${branchId}`).emit('table_update', { type: 'TABLE_ADDED', table });
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${branchId}`).emit('table_update', { type: 'TABLE_ADDED', table });
     return res.status(201).json(table);
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
@@ -47,7 +47,7 @@ export const updateTableStatus = async (req: AuthRequest, res: Response) => {
 
     if (!table) return res.status(404).json({ error: 'Not found' });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'STATUS_CHANGED', table });
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'STATUS_CHANGED', table });
     return res.json(table);
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
@@ -68,7 +68,7 @@ export const updateTable = async (req: AuthRequest, res: Response) => {
 
     if (!table) return res.status(404).json({ error: 'Table not found' });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'TABLE_UPDATED', table });
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'TABLE_UPDATED', table });
     return res.json(table);
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
@@ -83,7 +83,7 @@ export const deleteTable = async (req: AuthRequest, res: Response) => {
     const table = await Table.findOneAndDelete(query);
     if (!table) return res.status(404).json({ error: 'Table not found' });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'TABLE_DELETED', tableId: table._id });
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'TABLE_DELETED', tableId: table._id });
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });

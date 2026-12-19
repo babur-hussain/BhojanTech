@@ -4,13 +4,12 @@ dotenv.config();
 
 import { initSentry, Sentry } from './config/sentry';
 initSentry();
-import { assertProductionWalletSecrets } from './utils/security';
-assertProductionWalletSecrets();
+import { assertProductionEnvConfig, verifyProductionInfraAtBoot } from './utils/productionGuards';
+assertProductionEnvConfig();
 
-import express from 'express';
+import express, { Express } from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
-import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import compression from 'compression';
@@ -24,7 +23,7 @@ import { errorHandler } from './middleware/error.middleware';
 import { attachSocketRedisPubSub, RedisRateLimitStore } from './utils/redisCluster';
 import { setIO } from './utils/socket';
 
-const app = express();
+const app: Express = express();
 const server = http.createServer(app);
 const PROD_ORIGINS = [
   'https://bhojantech.com',
@@ -45,7 +44,6 @@ export const io = new Server(server, {
   },
 });
 setIO(io);
-attachSocketRedisPubSub(io);
 
 // ─── CORS — Manual implementation (nuclear approach) ─────────────────────────
 // The cors npm package was unreliable with Helmet. We set headers manually
@@ -146,9 +144,8 @@ app.use(
   })
 );
 
-// Database Connection
+// Database Connection (lazy/main-entry guarded so circular route imports don't boot servers in tests)
 import mongoose from 'mongoose';
-connectDB();
 
 // Request ID middleware — attach a unique ID to every request for log correlation
 app.use((req, _res, next) => {
@@ -353,17 +350,9 @@ app.use('/api/insights', insightsRoutes);
 import meRoutes from './routes/me.routes';
 app.use('/api/me', meRoutes);
 
-// Initialize scheduled tasks
-initCronJobs();
-startLoyaltyEventWorker();
-startAwardsWorker();
-startMessagingWorkers();
-console.log(`[Messaging] Startup kill switch JOURNEYS_ENABLED=${isJourneysKillSwitchEnabled()}`);
 import healthRoutes from './routes/health.routes';
 import opsRoutes from './routes/ops.routes';
 import { getMetricsHandler } from './utils/metrics';
-
-// ... other imports and setup ...
 
 app.use('/api/ops', opsRoutes);
 app.get('/metrics', getMetricsHandler);
@@ -377,38 +366,59 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 8080;
 
-server.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+export { app };
 
-// ─── Graceful Shutdown ─────────────────────────────────────────────────────────
-const gracefulShutdown = async (signal: string) => {
-  console.log(`\n${signal} received. Shutting down gracefully...`);
-  server.close(async () => {
-    console.log('HTTP server closed.');
+if (require.main === module) {
+  (async () => {
     try {
-      await mongoose.connection.close();
-      console.log('MongoDB connection closed.');
-    } catch (err) {
-      console.error('Error closing MongoDB:', err);
-    }
-    try {
-      const { redis: redisClient } = await import('./config/redis');
-      await redisClient.quit();
-      console.log('Redis connection closed.');
-    } catch (err) {
-      console.error('Error closing Redis:', err);
-    }
-    process.exit(0);
-  });
+      attachSocketRedisPubSub(io);
+      await connectDB();
+      await verifyProductionInfraAtBoot();
 
-  // Force exit if graceful shutdown takes too long
-  setTimeout(() => {
-    console.error('Forced shutdown after timeout.');
-    process.exit(1);
-  }, 10000);
-};
+      initCronJobs();
+      startLoyaltyEventWorker();
+      startAwardsWorker();
+      startMessagingWorkers();
+      console.log(`[Messaging] Startup kill switch JOURNEYS_ENABLED=${isJourneysKillSwitchEnabled()}`);
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+      server.listen(PORT, () => {
+        console.log(`Server is running on port ${PORT}`);
+      });
+    } catch (bootErr: any) {
+      console.error(bootErr?.message || bootErr);
+      process.exit(1);
+    }
+  })();
+
+  // ─── Graceful Shutdown ─────────────────────────────────────────────────────────
+  const gracefulShutdown = async (signal: string) => {
+    console.log(`\n${signal} received. Shutting down gracefully...`);
+    server.close(async () => {
+      console.log('HTTP server closed.');
+      try {
+        await mongoose.connection.close();
+        console.log('MongoDB connection closed.');
+      } catch (err) {
+        console.error('Error closing MongoDB:', err);
+      }
+      try {
+        const { redis: redisClient } = await import('./config/redis');
+        await redisClient.quit();
+        console.log('Redis connection closed.');
+      } catch (err) {
+        console.error('Error closing Redis:', err);
+      }
+      process.exit(0);
+    });
+
+    // Force exit if graceful shutdown takes too long
+    setTimeout(() => {
+      console.error('Forced shutdown after timeout.');
+      process.exit(1);
+    }, 10000);
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+}
 

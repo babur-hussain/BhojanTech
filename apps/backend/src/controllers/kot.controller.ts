@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { KOT } from '../models/KOT';
 import { Order } from '../models/Order';
 import { MenuItem } from '../models/MenuItem';
-import { io } from '../index';
+import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
@@ -114,7 +114,7 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
     const room = branchId
       ? `restaurant_${req.user!.restaurantId}_branch_${branchId}`
       : `restaurant_${req.user!.restaurantId}`;
-    io.to(room).emit('kot_update', { type: 'ITEM_STATUS_CHANGED', kot });
+    getIO()?.to(room).emit('kot_update', { type: 'ITEM_STATUS_CHANGED', kot });
 
     return res.json(kot);
   } catch (error) {
@@ -141,12 +141,12 @@ export const notifyWaiter = async (req: AuthRequest, res: Response) => {
       ? `restaurant_${req.user!.restaurantId}_branch_${branchId}`
       : `restaurant_${req.user!.restaurantId}`;
 
-    io.to(room).emit('waiter_notification', {
+    getIO()?.to(room).emit('waiter_notification', {
       type: 'KOT_READY',
       kotId
     });
     
-    io.to(room).emit('kot_update', {
+    getIO()?.to(room).emit('kot_update', {
       type: 'KOT_COMPLETED',
       kot
     });
@@ -176,7 +176,7 @@ export const recallKOT = async (req: AuthRequest, res: Response) => {
       ? `restaurant_${req.user!.restaurantId}_branch_${branchId}`
       : `restaurant_${req.user!.restaurantId}`;
 
-    io.to(room).emit('kot_update', {
+    getIO()?.to(room).emit('kot_update', {
       type: 'KOT_RECALLED',
       kot,
     });

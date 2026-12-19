@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
+  assertNotProductionEnv,
   assertSafeSmokeTarget,
   formatSmokeTable,
   SmokeStepResult,
@@ -45,6 +46,7 @@ export async function runSmokeSuite(env: NodeJS.ProcessEnv = process.env): Promi
   ok: boolean;
   results: SmokeStepResult[];
 }> {
+  assertNotProductionEnv('smoke-loyalty.ts', env.NODE_ENV);
   const baseUrl = (env.SMOKE_BASE_URL || 'http://127.0.0.1:8080').trim();
   assertSafeSmokeTarget(baseUrl, env.SMOKE_ALLOW_TARGET);
 

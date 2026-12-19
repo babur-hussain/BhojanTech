@@ -23,6 +23,7 @@ import {
 import { computeDailySnapshotForRestaurant, rebuildSnapshots } from '../src/services/insights/snapshots';
 import { getISTDateISO, getISTDayRange, shiftISTDateISO } from '../src/utils/istDate';
 import { seedAnalyticsDemoDataset } from './seed-analytics-demo';
+import { assertNotProductionEnv, assertNonProdDatabaseUri, assertSafeMongoTarget } from '../src/utils/opsGuards';
 
 function extractPlanStage(plan: any): string {
   if (!plan) return 'UNKNOWN';
@@ -67,10 +68,13 @@ async function timeIt<T>(label: string, fn: () => Promise<T>): Promise<T> {
 }
 
 async function main() {
+  assertNotProductionEnv('bench-insights.ts');
   let replSet: MongoMemoryReplSet | null = null;
   let restaurantId = process.env.DEMO_RESTAURANT_ID || '';
 
   if (process.env.MONGODB_URI) {
+    assertSafeMongoTarget(process.env.MONGODB_URI);
+    assertNonProdDatabaseUri(process.env.MONGODB_URI, 'bench-insights.ts', /demo|test|bench/i);
     await mongoose.connect(process.env.MONGODB_URI);
   } else {
     console.log('[Bench] No MONGODB_URI set — launching ephemeral MongoMemoryReplSet for synthetic benchmark...');

@@ -14,22 +14,11 @@ import { Restaurant } from '../src/models/Restaurant';
 import { RewardVoucher } from '../src/models/RewardVoucher';
 import { User } from '../src/models/User';
 import { UserRole, DEFAULT_ROLE_PERMISSIONS } from '@restaurant/types';
+import { assertNotProductionEnv, assertNonProdDatabaseUri } from '../src/utils/opsGuards';
 
 function assertSafeDemoDatabaseName(uri: string) {
-  let dbName = '';
-  try {
-    const u = new URL(uri);
-    dbName = u.pathname.replace(/^\//, '').split('?')[0];
-  } catch {
-    const m = /\/([^/?]+)(?:\?|$)/.exec(uri);
-    dbName = m?.[1] || '';
-  }
-  if (!/demo|test/i.test(dbName)) {
-    throw new Error(
-      `Refusing to run seed-analytics-demo.ts: database name "${dbName}" must contain "demo" or "test".`
-    );
-  }
-  return dbName;
+  assertNotProductionEnv('seed-analytics-demo.ts');
+  return assertNonProdDatabaseUri(uri, 'seed-analytics-demo.ts', /demo|test/i);
 }
 
 export async function seedAnalyticsDemoDataset(opts?: {

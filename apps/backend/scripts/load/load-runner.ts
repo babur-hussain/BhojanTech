@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { UserRole } from '@restaurant/types';
 
-import { assertSafeLoadTarget, assertSafeMongoTarget } from './guard';
+import { assertNotProductionEnv, assertNonProdDatabaseUri, assertSafeLoadTarget, assertSafeMongoTarget } from '../../src/utils/opsGuards';
 import { startAllFakeServers } from './fakes/index.mjs';
 import { computeHeapSlopeMBPerHour, computeLatencyStats, LatencyStats, ResourceSample, takeResourceSample } from './metrics';
 
@@ -117,12 +117,14 @@ async function reqJson(
 }
 
 export async function runLoadSuite(cfg = loadConfigFromEnv()): Promise<any> {
+  assertNotProductionEnv('load-runner.ts');
   // Always enforce strict localhost/allow-list checks before touching network/DB
   if (cfg.externalBaseUrl) {
     assertSafeLoadTarget(cfg.externalBaseUrl);
   }
   if (cfg.mongoUri) {
     assertSafeMongoTarget(cfg.mongoUri);
+    assertNonProdDatabaseUri(cfg.mongoUri, 'load-runner.ts', /demo|test|load|staging/i);
   }
 
   // Test/load safe env defaults (no real secrets or external hosts)

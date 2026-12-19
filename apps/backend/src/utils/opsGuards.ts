@@ -166,3 +166,53 @@ export function computeHeapSlopeMBPerHour(
   if (den <= 1e-9) return 0;
   return +(num / den).toFixed(2);
 }
+
+/**
+ * Refuses execution of seeding, benchmarking, load, smoke, or cleanup scripts when NODE_ENV=production.
+ */
+export function assertNotProductionEnv(
+  scriptName: string,
+  nodeEnv = process.env.NODE_ENV
+): void {
+  if (nodeEnv === 'production') {
+    throw new Error(`REFUSED: "${scriptName}" must NEVER run when NODE_ENV=production.`);
+  }
+}
+
+export function extractDatabaseNameFromUri(rawUri: string): string {
+  try {
+    const u = new URL(rawUri);
+    return u.pathname.replace(/^\//, '').split('?')[0];
+  } catch {
+    const m = /\/([^/?]+)(?:\?|$)/.exec(rawUri);
+    return m?.[1] || '';
+  }
+}
+
+/**
+ * Enforces that data-writing dev/demo/bench/cleanup scripts only target an explicitly allowed DB name
+ * (matching demo|test|staging|dev pattern or OPS_ALLOWED_DB_NAMES allow-list).
+ */
+export function assertNonProdDatabaseUri(
+  rawUri: string,
+  scriptName: string,
+  namePattern: RegExp = /(demo|test|staging|dev)/i,
+  allowDbEnvRaw = process.env.OPS_ALLOWED_DB_NAMES || ''
+): string {
+  if (!rawUri || !rawUri.trim()) {
+    throw new Error(`REFUSED: "${scriptName}" requires an explicit target database URI.`);
+  }
+  const dbName = extractDatabaseNameFromUri(rawUri);
+  const allowSet = new Set(
+    String(allowDbEnvRaw)
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (!dbName || (!namePattern.test(dbName) && !allowSet.has(dbName.toLowerCase()))) {
+    throw new Error(
+      `REFUSED: "${scriptName}" database "${dbName || '(empty)'}" must match ${namePattern.source} or be listed in OPS_ALLOWED_DB_NAMES.`
+    );
+  }
+  return dbName;
+}

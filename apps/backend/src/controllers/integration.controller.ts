@@ -3,11 +3,11 @@ import crypto from 'crypto';
 import { Integration } from '../models/Integration';
 import { Order } from '../models/Order';
 import { normalizeZomatoOrder, normalizeSwiggyOrder, normalizeOndcOrder } from '../services/orderNormalizer.service';
-import { io } from '../index';
+import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import mongoose from 'mongoose';
 import { getBaseQuery } from '../utils/queryHelpers';
-import { menuSyncQueue } from '../workers/menuSync.worker';
+import { menuSyncQueue } from '../config/queue';
 import { fetchLoomiFlowTemplates, resetLoomiFlowCircuitBreaker } from '../services/whatsappService';
 import { verifyHmacSignature } from '../utils/security';
 
@@ -57,7 +57,7 @@ export const handleZomatoWebhook = async (req: Request, res: Response): Promise<
 
             // Notify KDS via sockets
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
-            io.to(room).emit('delivery_order_placed', {
+            getIO()?.to(room).emit('delivery_order_placed', {
                 order: newOrder,
                 platform: 'ZOMATO',
                 badgeColor: 'red'
@@ -81,7 +81,7 @@ export const handleZomatoWebhook = async (req: Request, res: Response): Promise<
                 { status: 'CANCELLED' }
             );
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
-            io.to(room).emit('delivery_order_cancelled', { externalOrderId: payload.orderId });
+            getIO()?.to(room).emit('delivery_order_cancelled', { externalOrderId: payload.orderId });
             return res.status(200).json({ status: 'Cancelled' });
         }
 
@@ -139,7 +139,7 @@ export const handleSwiggyWebhook = async (req: Request, res: Response): Promise<
 
             // Notify KDS via sockets
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
-            io.to(room).emit('delivery_order_placed', {
+            getIO()?.to(room).emit('delivery_order_placed', {
                 order: newOrder,
                 platform: 'SWIGGY',
                 badgeColor: 'orange' // Distinct color for swiggy
@@ -162,7 +162,7 @@ export const handleSwiggyWebhook = async (req: Request, res: Response): Promise<
                 { status: 'CANCELLED' }
             );
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
-            io.to(room).emit('delivery_order_cancelled', { externalOrderId: payload.order_id });
+            getIO()?.to(room).emit('delivery_order_cancelled', { externalOrderId: payload.order_id });
             return res.status(200).json({ status: 'Cancelled' });
         }
 
@@ -221,7 +221,7 @@ export const handleOndcWebhook = async (req: Request, res: Response): Promise<an
             }
 
             const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
-            io.to(room).emit('delivery_order_placed', {
+            getIO()?.to(room).emit('delivery_order_placed', {
                 order: newOrder,
                 platform: 'ONDC',
                 badgeColor: 'blue' // ONDC badge
@@ -245,7 +245,7 @@ export const handleOndcWebhook = async (req: Request, res: Response): Promise<an
                     { status: 'CANCELLED' }
                 );
                 const room = `restaurant_${integration.restaurantId}_branch_${integration.branchId}`;
-                io.to(room).emit('delivery_order_cancelled', { externalOrderId: orderId });
+                getIO()?.to(room).emit('delivery_order_cancelled', { externalOrderId: orderId });
             }
             return res.status(200).json({ message: { ack: { status: "ACK" } } });
         }

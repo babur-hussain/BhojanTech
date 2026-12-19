@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { MenuCategory } from '../models/MenuCategory';
 import { MenuItem } from '../models/MenuItem';
-import { io } from '../index';
+import { getIO } from '../utils/socket';
 import { generatePresignedUrl, uploadToS3 } from '../utils/s3';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { scheduleMenuSync } from '../services/menuSync.service';
@@ -143,7 +143,7 @@ export const updateCategory = async (req: AuthRequest, res: Response) => {
     // Clear cache
     await clearMenuCache(req.user!.restaurantId, category.branchId?.toString());
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'CATEGORY_UPDATED',
       category,
     });
@@ -169,7 +169,7 @@ export const deleteCategory = async (req: AuthRequest, res: Response) => {
 
     await clearMenuCache(req.user!.restaurantId, category.branchId?.toString());
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'CATEGORY_DELETED',
       categoryId: id,
     });
@@ -197,7 +197,7 @@ export const updateCategoryAvailability = async (req: AuthRequest, res: Response
     await clearMenuCache(req.user!.restaurantId, category.branchId?.toString());
 
     // Emit live update to waiters
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'CATEGORY_AVAILABILITY',
       categoryId: id,
       isAvailable,
@@ -240,7 +240,7 @@ export const createMenuItem = async (req: AuthRequest, res: Response) => {
       branchId,
     });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'ITEM_ADDED',
       item,
     });
@@ -286,7 +286,7 @@ export const updateMenuItem = async (req: AuthRequest, res: Response) => {
 
     if (!item) return res.status(404).json({ error: 'Not found' });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'ITEM_UPDATED',
       item,
     });
@@ -308,7 +308,7 @@ export const deleteMenuItem = async (req: AuthRequest, res: Response) => {
     const item = await MenuItem.findOneAndDelete(query);
     if (!item) return res.status(404).json({ error: 'Not found' });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'ITEM_DELETED',
       itemId: item._id,
     });
@@ -335,7 +335,7 @@ export const updateItemAvailability = async (req: AuthRequest, res: Response) =>
 
     if (!item) return res.status(404).json({ error: 'Not found' });
 
-    io.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
+    getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${req.user!.branchId}`).emit('menu_update', {
       type: 'ITEM_AVAILABILITY',
       itemId: id,
       isAvailable,
@@ -567,7 +567,7 @@ export const shareMenu = async (req: AuthRequest, res: Response) => {
 
       // Clear cache for target branch
       await clearMenuCache(restaurantId?.toString(), branchId);
-      io.to(`restaurant_${restaurantId}_branch_${branchId}`).emit('menu_update', { timestamp: new Date().toISOString() });
+      getIO()?.to(`restaurant_${restaurantId}_branch_${branchId}`).emit('menu_update', { timestamp: new Date().toISOString() });
     }
 
     res.json({ success: true, message: 'Menu shared successfully' });
