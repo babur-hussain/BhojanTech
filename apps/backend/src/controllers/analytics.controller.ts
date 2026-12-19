@@ -24,20 +24,23 @@ export const clearAnalyticsCache = async (restaurantId?: string | mongoose.Types
   if (!restaurantId) return;
   if (redis.status !== 'ready') return;
   const ridStr = restaurantId.toString();
-  try {
-    const stream = redis.scanStream({ match: `analytics:*:${ridStr}:*`, count: 100 });
-    const keys: string[] = [];
-    for await (const batch of stream) {
-      if (Array.isArray(batch) && batch.length > 0) {
-        keys.push(...batch);
+  // Fire-and-forget non-blocking SCAN + UNLINK so hot write paths (orders, billing) never stall
+  void (async () => {
+    try {
+      const stream = redis.scanStream({ match: `analytics:*:${ridStr}:*`, count: 500 });
+      const keys: string[] = [];
+      for await (const batch of stream) {
+        if (Array.isArray(batch) && batch.length > 0) {
+          keys.push(...batch);
+        }
       }
+      if (keys.length > 0) {
+        await redis.unlink(...keys);
+      }
+    } catch (err) {
+      console.warn('[Analytics] Cache invalidation skipped:', (err as Error)?.message || err);
     }
-    if (keys.length > 0) {
-      await redis.del(...keys);
-    }
-  } catch (err) {
-    console.warn('[Analytics] Cache invalidation skipped:', (err as Error)?.message || err);
-  }
+  })();
 };
 
 const toINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 });
@@ -198,18 +201,25 @@ export const liveDashboard = async (req: AuthRequest, res: Response) => {
 
     const matchBase = toAggregateMatch(query);
 
-    const [todayAgg, ydayAgg, lwAgg, tables, activeOrders, recentOrders] = await Promise.all([
+    const [invoiceFacets, tables, activeOrders, recentOrders] = await Promise.all([
       Invoice.aggregate([
-        { $match: { ...matchBase, createdAt: { $gte: todayStart, $lte: todayEnd } } },
-        { $group: { _id: null, revenue: { $sum: '$grandTotalINR' }, count: { $sum: 1 } } },
-      ]),
-      Invoice.aggregate([
-        { $match: { ...matchBase, createdAt: { $gte: ydayStart, $lte: ydayEnd } } },
-        { $group: { _id: null, revenue: { $sum: '$grandTotalINR' } } },
-      ]),
-      Invoice.aggregate([
-        { $match: { ...matchBase, createdAt: { $gte: lwStart, $lte: lwEnd } } },
-        { $group: { _id: null, revenue: { $sum: '$grandTotalINR' } } },
+        { $match: { ...matchBase, createdAt: { $gte: lwStart, $lte: todayEnd } } },
+        {
+          $facet: {
+            today: [
+              { $match: { createdAt: { $gte: todayStart, $lte: todayEnd } } },
+              { $group: { _id: null, revenue: { $sum: '$grandTotalINR' }, count: { $sum: 1 } } },
+            ],
+            yday: [
+              { $match: { createdAt: { $gte: ydayStart, $lte: ydayEnd } } },
+              { $group: { _id: null, revenue: { $sum: '$grandTotalINR' } } },
+            ],
+            lw: [
+              { $match: { createdAt: { $gte: lwStart, $lte: lwEnd } } },
+              { $group: { _id: null, revenue: { $sum: '$grandTotalINR' } } },
+            ],
+          },
+        },
       ]),
       Table.find(query).select('status').lean(),
       Order.countDocuments({ ...query, status: 'OPEN' }),
@@ -221,10 +231,11 @@ export const liveDashboard = async (req: AuthRequest, res: Response) => {
         .lean(),
     ]);
 
-    const todayRevenue = +(todayAgg[0]?.revenue || 0).toFixed(2);
-    const todayOrders = todayAgg[0]?.count || 0;
-    const ydayRevenue = ydayAgg[0]?.revenue || 0;
-    const lwRevenue = lwAgg[0]?.revenue || 0;
+    const facetRow = invoiceFacets[0] || {};
+    const todayRevenue = +(facetRow.today?.[0]?.revenue || 0).toFixed(2);
+    const todayOrders = facetRow.today?.[0]?.count || 0;
+    const ydayRevenue = facetRow.yday?.[0]?.revenue || 0;
+    const lwRevenue = facetRow.lw?.[0]?.revenue || 0;
 
     const occupiedTables = tables.filter(t => t.status === 'OCCUPIED').length;
     const occupancyRate = tables.length > 0 ? Math.round((occupiedTables / tables.length) * 100) : 0;

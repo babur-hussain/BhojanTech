@@ -48,6 +48,8 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     }
 
     const token = authHeader.split(' ')[1];
+    // Verify JWT synchronously first so invalid/expired tokens fail fast without a Redis round-trip
+    const decoded = verifyToken(token);
 
     // Check if token is blacklisted in Redis
     // Fail-CLOSED in production (503 + Retry-After) unless AUTH_BLACKLIST_FAIL_OPEN=true;
@@ -80,7 +82,6 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
       }
     }
 
-    const decoded = verifyToken(token);
     req.user = decoded;
 
     // Allow frontend branch selector to override branchId via header

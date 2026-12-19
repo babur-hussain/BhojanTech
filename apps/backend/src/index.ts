@@ -26,6 +26,10 @@ import { setIO } from './utils/socket';
 const app: Express = express();
 app.disable('x-powered-by');
 const server = http.createServer(app);
+// Match Nginx upstream keepalive (>= 65s) to prevent 502 connection reset races
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.requestTimeout = 30000;
 const PROD_ORIGINS = [
   'https://bhojantech.com',
   'https://pos.bhojantech.com',
@@ -108,7 +112,7 @@ app.use(express.json({
 }));
 app.use(cookieParser());
 app.use(mongoSanitize());
-app.use(compression({ threshold: 1024 }));
+app.use(compression({ threshold: 1024, level: 4 }));
 
 // Trust the first proxy (e.g. AWS ELB, NGINX) so rate limiters can correctly read X-Forwarded-For
 app.set('trust proxy', 1);
@@ -235,7 +239,7 @@ io.on('connection', (socket) => {
       // Auto-join all branches for owners who want a consolidated view
       if (user.role === 'SUPER_OWNER' || user.role === 'OWNER') {
         import('./models/Branch').then(({ Branch }) => {
-          Branch.find({ restaurantId }).then(branches => {
+          Branch.find({ restaurantId }).select('_id').lean().then(branches => {
             branches.forEach(b => {
               socket.join(`restaurant_${restaurantId}_branch_${b._id}`);
               console.log(`Socket ${socket.id} auto-joined branch room restaurant_${restaurantId}_branch_${b._id}`);

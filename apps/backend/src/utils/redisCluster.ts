@@ -93,6 +93,22 @@ end
 return { current, ttl }
 `;
 
+let rateLimitCmdRegistered = false;
+function ensureRateLimitCommand(): void {
+  if (rateLimitCmdRegistered) return;
+  try {
+    if (typeof (redis as any).defineCommand === 'function') {
+      (redis as any).defineCommand('rateLimitIncr', {
+        numberOfKeys: 1,
+        lua: RATE_LIMIT_LUA,
+      });
+    }
+    rateLimitCmdRegistered = true;
+  } catch {
+    // Fallback to raw redis.eval below
+  }
+}
+
 export class RedisRateLimitStore implements Store {
   private windowMs = 60_000;
   public prefix: string;
@@ -134,12 +150,15 @@ export class RedisRateLimitStore implements Store {
       return this.incrementFallback(redisKey);
     }
     try {
-      const res = (await redis.eval(
-        RATE_LIMIT_LUA,
-        1,
-        redisKey,
-        String(this.windowMs)
-      )) as [number, number];
+      ensureRateLimitCommand();
+      const res = (typeof (redis as any).rateLimitIncr === 'function'
+        ? await (redis as any).rateLimitIncr(redisKey, String(this.windowMs))
+        : await redis.eval(
+            RATE_LIMIT_LUA,
+            1,
+            redisKey,
+            String(this.windowMs)
+          )) as [number, number];
       const totalHits = Number(res?.[0] ?? 1);
       const ttlMs = Math.max(Number(res?.[1] ?? this.windowMs), 0);
       return {

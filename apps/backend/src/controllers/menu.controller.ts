@@ -11,34 +11,40 @@ import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 
 const clearMenuCache = async (restaurantId?: string, branchId?: string | null) => {
   if (!restaurantId) return;
+  if (redis.status !== 'ready') return;
   const bId = branchId || 'all';
-  // Clear branch-specific keys
-  await redis.del(`menu_categories_v3:${restaurantId}:${bId}`);
-  await redis.del(`menu_items_v3:${restaurantId}:${bId}`);
-  await redis.del(`menu_categories_v2:${restaurantId}:${bId}`);
-  await redis.del(`menu_items_v2:${restaurantId}:${bId}`);
-  await redis.del(`menu_categories:${restaurantId}:${bId}`);
-  await redis.del(`menu_items:${restaurantId}:${bId}`);
-  await redis.del(`menu_public:${restaurantId}:${bId}`);
-  // Always also clear the 'all' public key — the customer menu uses this
-  await redis.del(`menu_public:${restaurantId}:all`);
-  await redis.del(`menu_categories_v4:${restaurantId}:all`);
-  await redis.del(`menu_items_v4:${restaurantId}:all`);
-  await redis.del(`menu_categories_v3:${restaurantId}:all`);
-  await redis.del(`menu_items_v3:${restaurantId}:all`);
-  await redis.del(`menu_categories_v2:${restaurantId}:all`);
-  await redis.del(`menu_items_v2:${restaurantId}:all`);
-  await redis.del(`menu_categories:${restaurantId}:all`);
-  await redis.del(`menu_items:${restaurantId}:all`);
-  // If it was a global (no-branch) update, wipe all related keys via non-blocking SCAN
+  const keys = [
+    `menu_categories_v3:${restaurantId}:${bId}`,
+    `menu_items_v3:${restaurantId}:${bId}`,
+    `menu_categories_v2:${restaurantId}:${bId}`,
+    `menu_items_v2:${restaurantId}:${bId}`,
+    `menu_categories:${restaurantId}:${bId}`,
+    `menu_items:${restaurantId}:${bId}`,
+    `menu_public:${restaurantId}:${bId}`,
+    `menu_public:${restaurantId}:all`,
+    `menu_categories_v4:${restaurantId}:all`,
+    `menu_items_v4:${restaurantId}:all`,
+    `menu_categories_v3:${restaurantId}:all`,
+    `menu_items_v3:${restaurantId}:all`,
+    `menu_categories_v2:${restaurantId}:all`,
+    `menu_items_v2:${restaurantId}:all`,
+    `menu_categories:${restaurantId}:all`,
+    `menu_items:${restaurantId}:all`,
+  ];
+  await redis.unlink(...keys).catch(() => {});
+  // If it was a global (no-branch) update, wipe remaining branch keys asynchronously via UNLINK
   if (!branchId) {
-    const pattern = `menu_*:${restaurantId}:*`;
-    const stream = redis.scanStream({ match: pattern, count: 100 });
-    for await (const keys of stream) {
-      if (Array.isArray(keys) && keys.length > 0) {
-        await redis.del(...keys);
-      }
-    }
+    void (async () => {
+      try {
+        const pattern = `menu_*:${restaurantId}:*`;
+        const stream = redis.scanStream({ match: pattern, count: 500 });
+        for await (const batch of stream) {
+          if (Array.isArray(batch) && batch.length > 0) {
+            await redis.unlink(...batch);
+          }
+        }
+      } catch { /* non-fatal */ }
+    })();
   }
 };
 

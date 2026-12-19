@@ -22,6 +22,7 @@ export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
 
     // Filter out orphaned KOTs (missing/cancelled order, or completed direct bills with no kitchen-sent items)
     const orderIds = Array.from(new Set(kots.map((k: any) => k.orderId?.toString()).filter(Boolean)));
+    let staleUpdatePromise: Promise<any> | null = null;
     if (orderIds.length > 0) {
       const parentOrders = await Order.find({
         _id: { $in: orderIds },
@@ -49,7 +50,7 @@ export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
         .map((k: any) => k._id);
       if (staleKotIds.length > 0) {
         const staleSet = new Set(staleKotIds.map((id: any) => id.toString()));
-        await KOT.updateMany(
+        staleUpdatePromise = KOT.updateMany(
           { _id: { $in: staleKotIds } },
           { $set: { status: 'COMPLETED', 'items.$[].status': 'COMPLETED' } }
         );
@@ -58,15 +59,24 @@ export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
     }
 
     // Attach MenuItem.preparationTime for accurate per-item SLA timers on KDS
-    const menuItemIds = kots.flatMap((k: any) =>
-      (k.items || []).map((i: any) => i.menuItemId).filter(Boolean)
+    const menuItemIds = Array.from(
+      new Set(
+        kots.flatMap((k: any) =>
+          (k.items || []).map((i: any) => i.menuItemId?.toString()).filter(Boolean)
+        )
+      )
     );
     let prepMap = new Map<string, number>();
-    if (menuItemIds.length > 0) {
-      const items = await MenuItem.find(
-        { _id: { $in: menuItemIds }, restaurantId: req.user!.restaurantId },
-        'preparationTime'
-      ).lean();
+    const [items] = await Promise.all([
+      menuItemIds.length > 0
+        ? MenuItem.find(
+            { _id: { $in: menuItemIds }, restaurantId: req.user!.restaurantId },
+            'preparationTime'
+          ).lean()
+        : Promise.resolve([]),
+      staleUpdatePromise ?? Promise.resolve(),
+    ]);
+    if (items.length > 0) {
       prepMap = new Map(
         items
           .filter((m: any) => typeof m.preparationTime === 'number' && m.preparationTime > 0)
