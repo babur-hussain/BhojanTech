@@ -34,6 +34,8 @@ import { Invoice } from '../models/Invoice';
 import { RewardVoucher } from '../models/RewardVoucher';
 import { StampCard } from '../models/StampCard';
 import { MilestoneGrant } from '../models/MilestoneGrant';
+import { AppError } from '../utils/AppError';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import {
     loyaltyAdjustBodySchema,
     loyaltyIncidentResolveSchema,
@@ -357,10 +359,19 @@ export const getPointsLiability = async (req: AuthRequest, res: Response) => {
 
 export const listLoyaltyRules = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId as string;
-        const rules = await LoyaltyRule.find({ restaurantId }).sort({ priority: 1, createdAt: -1 }).lean();
+        const scope = await resolveScopedBranchFilter(req);
+        const filter: Record<string, any> = { restaurantId: scope.restaurantId };
+        if (scope.isScoped && scope.branchIds !== null) {
+            filter.$or = [
+                { branchIds: { $exists: false } },
+                { branchIds: { $size: 0 } },
+                ...(scope.branchIds.length > 0 ? [{ branchIds: { $in: scope.branchIds } }] : []),
+            ];
+        }
+        const rules = await LoyaltyRule.find(filter).sort({ priority: 1, createdAt: -1 }).lean();
         return res.json({ rules });
-    } catch {
+    } catch (err: any) {
+        if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
         return res.status(500).json({ error: 'Server error' });
     }
 };
@@ -464,12 +475,19 @@ export const simulateLoyalty = async (req: AuthRequest, res: Response) => {
 
 export const getExpiringLoyaltyPoints = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId as string;
+        const scope = await resolveScopedBranchFilter(req);
+        const refs = await resolveBranchActivityRefs(scope);
         const daysRaw = Number(req.query.days ?? 30);
         const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(365, Math.floor(daysRaw)) : 30;
-        const report = await getExpiringPointsReport(restaurantId, days);
+        const report = await getExpiringPointsReport(
+            scope.restaurantId,
+            days,
+            new Date(),
+            refs ? refs.customerIds : null
+        );
         return res.json(report);
-    } catch {
+    } catch (err: any) {
+        if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
         return res.status(500).json({ error: 'Server error' });
     }
 };
@@ -506,8 +524,10 @@ export const adjustCustomerPoints = async (req: AuthRequest, res: Response) => {
 
 export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId as string;
-        const restObjectId = new mongoose.Types.ObjectId(restaurantId);
+        const scope = await resolveScopedBranchFilter(req);
+        const restaurantId = scope.restaurantId;
+        const restObjectId = scope.rid;
+        const refs = await resolveBranchActivityRefs(scope);
         const rangeStr = String(req.query.range || '30d');
         const match = /^(\d+)d$/i.exec(rangeStr);
         const rangeDays = match ? Math.min(365, Math.max(1, Number(match[1]))) : 30;
@@ -515,10 +535,32 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
 
         const settings = await getOrInitSettings(restaurantId);
 
+        const txMatch: Record<string, any> = { restaurantId: restObjectId, createdAt: { $gte: since } };
+        const custMatch: Record<string, any> = { restaurantId: restObjectId };
+        const incFilter: Record<string, any> = { restaurantId: restObjectId, status: 'OPEN' };
+        const invMatch: Record<string, any> = {
+            restaurantId: restObjectId,
+            createdAt: { $gte: since },
+            'loyaltySnapshot.rulesApplied.0': { $exists: true },
+        };
+
+        if (refs) {
+            txMatch.$or = [
+                { orderId: { $in: refs.orderIds } },
+                { orderId: null, customerId: { $in: refs.customerIds } },
+            ];
+            custMatch._id = { $in: refs.customerIds };
+            incFilter.$or = [
+                { orderId: { $in: refs.orderIds } },
+                { orderId: null, customerId: { $in: refs.customerIds } },
+            ];
+            invMatch.branchId = refs.branchMatch;
+        }
+
         const [txTotals, dailySeriesRaw, memberAgg, expiringReport, openIncidents, topRulesRaw] =
             await Promise.all([
                 LoyaltyTransaction.aggregate([
-                    { $match: { restaurantId: restObjectId, createdAt: { $gte: since } } },
+                    { $match: txMatch },
                     {
                         $group: {
                             _id: '$type',
@@ -532,7 +574,7 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                     },
                 ]),
                 LoyaltyTransaction.aggregate([
-                    { $match: { restaurantId: restObjectId, createdAt: { $gte: since } } },
+                    { $match: txMatch },
                     {
                         $group: {
                             _id: {
@@ -597,7 +639,7 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                     { $sort: { _id: 1 } },
                 ]),
                 Customer.aggregate([
-                    { $match: { restaurantId: restObjectId } },
+                    { $match: custMatch },
                     {
                         $group: {
                             _id: '$tier',
@@ -606,16 +648,10 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                         },
                     },
                 ]),
-                getExpiringPointsReport(restaurantId, 30),
-                LoyaltyIncident.countDocuments({ restaurantId: restObjectId, status: 'OPEN' }),
+                getExpiringPointsReport(restaurantId, 30, new Date(), refs ? refs.customerIds : null),
+                LoyaltyIncident.countDocuments(incFilter),
                 Invoice.aggregate([
-                    {
-                        $match: {
-                            restaurantId: restObjectId,
-                            createdAt: { $gte: since },
-                            'loyaltySnapshot.rulesApplied.0': { $exists: true },
-                        },
-                    },
+                    { $match: invMatch },
                     { $unwind: '$loyaltySnapshot.rulesApplied' },
                     {
                         $group: {
@@ -701,18 +737,26 @@ export const getLoyaltyOverview = async (req: AuthRequest, res: Response) => {
                 expired: d.expired,
             })),
         });
-    } catch {
+    } catch (err: any) {
+        if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
         return res.status(500).json({ error: 'Server error' });
     }
 };
 
 export const listLoyaltyIncidents = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId as string;
+        const scope = await resolveScopedBranchFilter(req);
+        const refs = await resolveBranchActivityRefs(scope);
         const statusParam = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
-        const filter: Record<string, any> = { restaurantId };
+        const filter: Record<string, any> = { restaurantId: scope.restaurantId };
         if (statusParam === 'OPEN' || statusParam === 'RESOLVED') {
             filter.status = statusParam;
+        }
+        if (refs) {
+            filter.$or = [
+                { orderId: { $in: refs.orderIds } },
+                { orderId: null, customerId: { $in: refs.customerIds } },
+            ];
         }
         const incidents = decryptPopulatedCustomerList(
             await LoyaltyIncident.find(filter)
@@ -722,7 +766,8 @@ export const listLoyaltyIncidents = async (req: AuthRequest, res: Response) => {
                 .lean()
         );
         return res.json({ incidents });
-    } catch {
+    } catch (err: any) {
+        if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
         return res.status(500).json({ error: 'Server error' });
     }
 };

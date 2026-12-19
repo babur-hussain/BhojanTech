@@ -1,13 +1,16 @@
 import { Response } from 'express';
 import mongoose from 'mongoose';
+import { Permission } from '@restaurant/types';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Customer, computePhoneHash, decryptCustomerList, decryptCustomerRecord, withEncryptedPhoneSelect } from '../models/Customer';
+import { CustomerMetrics } from '../models/CustomerMetrics';
 import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
 import { Order } from '../models/Order';
 import { Wallet } from '../models/Wallet';
 import { computeWalletBalances, getOrInitWalletSettings, paiseToInr } from '../services/walletService';
 import { resolveSegment } from '../services/loyaltyService';
-import { escapeRegex } from '../utils/security';
+import { escapeRegex, maskPhoneNumber } from '../utils/security';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import { CustomerConsent } from '../models/CustomerConsent';
 import { MessageSuppression } from '../models/MessageSuppression';
 import { recordConsentChangesBatch, suppressPhone } from '../services/messaging';
@@ -67,16 +70,70 @@ export const lookupCustomerByPhone = async (req: AuthRequest, res: Response) => 
 
 export const listCustomers = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId;
-        const { q, segment, tier, limit: rawLimit = 50, cursor, sortBy = 'totalSpend', order = 'desc' } = req.query;
+        const scope = await resolveScopedBranchFilter(req);
+        const refs = await resolveBranchActivityRefs(scope);
+        const restaurantId = scope.restaurantId;
+        const {
+            q,
+            segment,
+            tier,
+            rfmSegment,
+            risk,
+            consent,
+            maskPhones,
+            mode,
+            includeInsights,
+            limit: rawLimit = 50,
+            cursor,
+            sortBy = 'totalSpend',
+            order = 'desc',
+        } = req.query;
         const limit = Math.min(100, Math.max(1, Number(rawLimit) || 50));
 
         const filter: any = { restaurantId };
-        if (cursor) {
-            filter._id = { $lt: cursor };
-        }
         if (segment) filter.segment = segment;
         if (tier) filter.tier = tier;
+
+        const consentKey = typeof consent === 'string' ? consent.trim().toUpperCase() : '';
+        if (consentKey === 'WA_MARKETING_GRANTED') {
+            filter['consentState.WHATSAPP.MARKETING'] = 'GRANTED';
+        } else if (consentKey === 'WA_MARKETING_WITHDRAWN') {
+            filter['consentState.WHATSAPP.MARKETING'] = 'WITHDRAWN';
+        } else if (consentKey === 'WA_LOYALTY_GRANTED') {
+            filter['consentState.WHATSAPP.LOYALTY_UPDATES'] = 'GRANTED';
+        } else if (consentKey === 'SMS_MARKETING_GRANTED') {
+            filter['consentState.SMS.MARKETING'] = 'GRANTED';
+        } else if (consentKey === 'NOT_RECORDED') {
+            filter['consentState.WHATSAPP.MARKETING'] = { $exists: false };
+        }
+
+        let constrainedIds: mongoose.Types.ObjectId[] | null = refs ? refs.customerIds : null;
+
+        const rfmStr = typeof rfmSegment === 'string' ? rfmSegment.trim() : '';
+        const riskStr = typeof risk === 'string' ? risk.trim().toUpperCase() : '';
+        if (rfmStr || (riskStr && ['LOW', 'MEDIUM', 'HIGH', 'LAPSED'].includes(riskStr))) {
+            const metricsQuery: Record<string, any> = { restaurantId: scope.rid };
+            if (rfmStr) metricsQuery['rfm.segment'] = rfmStr;
+            if (riskStr && ['LOW', 'MEDIUM', 'HIGH', 'LAPSED'].includes(riskStr)) {
+                metricsQuery['churn.level'] = riskStr;
+            }
+            if (constrainedIds !== null) {
+                metricsQuery.customerId = { $in: constrainedIds };
+            }
+            const metricRows = await CustomerMetrics.find(metricsQuery).select('customerId').lean();
+            constrainedIds = metricRows.map((m: any) => m.customerId);
+        }
+
+        if (constrainedIds !== null) {
+            if (constrainedIds.length === 0) {
+                return res.json({ customers: [], total: 0, nextCursor: null, hasMore: false });
+            }
+            filter._id = cursor
+                ? { $in: constrainedIds, $lt: new mongoose.Types.ObjectId(String(cursor)) }
+                : { $in: constrainedIds };
+        } else if (cursor) {
+            filter._id = { $lt: cursor };
+        }
 
         const sortOrder = order === 'asc' ? 1 : -1;
         const sortField = ['totalSpend', 'totalVisits', 'lastVisitDate', 'loyaltyPoints'].includes(sortBy as string)
@@ -93,6 +150,7 @@ export const listCustomers = async (req: AuthRequest, res: Response) => {
 
         let customers;
         let total;
+        let hasMore = false;
 
         if (isPhoneSearch) {
             // Use indexed blind hash for exact 10-digit search or last-4 index for >=4 digits
@@ -125,6 +183,7 @@ export const listCustomers = async (req: AuthRequest, res: Response) => {
                     }
                 }
                 total = matchedCustomers.length;
+                hasMore = matchedCustomers.length > limit;
                 customers = matchedCustomers.slice(0, limit);
             }
         } else {
@@ -132,29 +191,64 @@ export const listCustomers = async (req: AuthRequest, res: Response) => {
             const [dbCustomers, dbTotal] = await Promise.all([
                 Customer.find(filter)
                     .sort({ _id: -1 }) // Sort exactly by ID for cursor approach
-                    .limit(limit)
+                    .limit(limit + 1)
                     .select('-otp -otpExpiresAt'),
                 Customer.countDocuments(filter),
             ]);
-            customers = dbCustomers;
+            hasMore = dbCustomers.length > limit;
+            customers = hasMore ? dbCustomers.slice(0, limit) : dbCustomers;
             total = dbTotal;
         }
 
         const phones = customers.map((c: any) => c.phone).filter(Boolean);
-        const orderStats = await Order.aggregate([
-            { $match: { restaurantId: new mongoose.Types.ObjectId(restaurantId as string), customerPhone: { $in: phones }, status: { $in: ['PAID', 'COMPLETED'] } } },
-            { $group: { _id: '$customerPhone', totalSpent: { $sum: '$totalAmountINR' }, visits: { $sum: 1 } } }
+        const custObjectIds = customers.map((c: any) => c._id);
+        const orderStatsMatch: Record<string, any> = {
+            restaurantId: scope.rid,
+            customerPhone: { $in: phones },
+            status: { $in: ['PAID', 'COMPLETED'] },
+        };
+        if (refs) orderStatsMatch.branchId = refs.branchMatch;
+
+        const wantMetrics = includeInsights === '1' || mode === 'directory';
+        const [orderStats, metricsRows] = await Promise.all([
+            Order.aggregate([
+                { $match: orderStatsMatch },
+                { $group: { _id: '$customerPhone', totalSpent: { $sum: '$totalAmountINR' }, visits: { $sum: 1 } } },
+            ]),
+            wantMetrics && custObjectIds.length > 0
+                ? CustomerMetrics.find({ restaurantId: scope.rid, customerId: { $in: custObjectIds } })
+                      .select('customerId rfm churn clv12mINR aovINR')
+                      .lean()
+                : Promise.resolve([]),
         ]);
         const statsMap = new Map(orderStats.map(s => [s._id, s]));
+        const metricsMap = new Map((metricsRows as any[]).map(m => [m.customerId.toString(), m]));
+
+        const canUnmask =
+            req.user?.role === 'SUPER_OWNER' ||
+            req.user?.role === 'OWNER' ||
+            Boolean(req.user?.permissions?.includes(Permission.ANALYTICS_EXPORT));
+        const shouldMaskPhone = (maskPhones === '1' || mode === 'directory') && !canUnmask;
 
         const customersData = customers.map((c: any) => {
             if (c.decryptFieldsSync) c.decryptFieldsSync();
             const obj = c.toJSON ? c.toJSON() : c;
-            
+
             const stats = statsMap.get(obj.phone);
             if (stats) {
                 obj.totalSpend = Math.max(obj.totalSpend || 0, stats.totalSpent);
                 obj.totalVisits = Math.max(obj.totalVisits || 0, stats.visits);
+            }
+
+            const m = metricsMap.get(obj._id.toString());
+            if (m) {
+                obj.rfm = m.rfm;
+                obj.churn = m.churn;
+                obj.clv12mINR = m.clv12mINR;
+            }
+
+            if (shouldMaskPhone && obj.phone) {
+                obj.phone = maskPhoneNumber(obj.phone);
             }
 
             // Remove sensitive fields but return everything else
@@ -165,11 +259,11 @@ export const listCustomers = async (req: AuthRequest, res: Response) => {
             return obj;
         });
 
-        console.log(`[listCustomers] Returning ${customersData.length} customers`);
-        const nextCursor = customers.length > 0 ? customers[customers.length - 1]._id : null;
+        const nextCursor = hasMore && customers.length > 0 ? customers[customers.length - 1]._id : null;
 
-        return res.json({ customers: customersData, total, nextCursor });
-    } catch (err) {
+        return res.json({ customers: customersData, total, nextCursor, hasMore });
+    } catch (err: any) {
+        if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
         return res.status(500).json({ error: 'Server error' });
     }
 };
@@ -213,8 +307,18 @@ export const getCustomerDetail = async (req: AuthRequest, res: Response) => {
             customerId: customer._id.toString(),
         }).catch(() => ({ insights: null, suggestions: [] }));
 
+        const canUnmask =
+            req.user?.role === 'SUPER_OWNER' ||
+            req.user?.role === 'OWNER' ||
+            Boolean(req.user?.permissions?.includes(Permission.ANALYTICS_EXPORT));
+        const shouldMaskPhone = req.query.maskPhones === '1' && !canUnmask;
+        const customerPayload = customer.toJSON ? customer.toJSON() : { ...customer };
+        if (shouldMaskPhone && customerPayload.phone) {
+            customerPayload.phone = maskPhoneNumber(customerPayload.phone);
+        }
+
         return res.json({
-            customer,
+            customer: customerPayload,
             transactions,
             orders,
             insights: insightsPayload.insights,

@@ -13,6 +13,7 @@ import { WalletTopup } from '../models/WalletTopup';
 import { WalletTopupPlan } from '../models/WalletTopupPlan';
 import { WalletTransaction } from '../models/WalletTransaction';
 import { AppError } from '../utils/AppError';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import { isKillSwitchActive } from '../utils/killSwitches';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { getISTDateISO, getISTDayRange } from '../utils/istDate';
@@ -356,7 +357,9 @@ export const verifyBillingWalletOtp = async (req: AuthRequest, res: Response) =>
 
 export const listAdminWalletCustomers = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const search = String(req.query.q || '').trim();
     const statusFilter = String(req.query.status || '').trim();
 
@@ -368,6 +371,7 @@ export const listAdminWalletCustomers = async (req: AuthRequest, res: Response) 
         : null;
       const byQuery = await Customer.find({
         restaurantId,
+        ...(refs ? { _id: { $in: refs.customerIds } } : {}),
         $or: [
           { name: { $regex: safe, $options: 'i' } },
           { phoneLast4: search.slice(-4) },
@@ -377,9 +381,18 @@ export const listAdminWalletCustomers = async (req: AuthRequest, res: Response) 
         .limit(100)
         .lean();
       customerIdsFilter = byQuery.map((c: any) => c._id);
-      if (exactPhoneCust && !customerIdsFilter.some((id) => id.toString() === exactPhoneCust._id.toString())) {
+      if (
+        exactPhoneCust &&
+        (!refs || refs.customerIds.some((id) => id.toString() === exactPhoneCust._id.toString())) &&
+        !customerIdsFilter.some((id) => id.toString() === exactPhoneCust._id.toString())
+      ) {
         customerIdsFilter.push(exactPhoneCust._id);
       }
+      if (customerIdsFilter.length === 0) {
+        return res.json({ wallets: [] });
+      }
+    } else if (refs) {
+      customerIdsFilter = refs.customerIds;
       if (customerIdsFilter.length === 0) {
         return res.json({ wallets: [] });
       }
@@ -566,10 +579,13 @@ export const adminRequestRefund = async (req: AuthRequest, res: Response) => {
 
 export const listAdminApprovals = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const status = String(req.query.status || 'PENDING_APPROVAL');
     const q: Record<string, any> = { restaurantId };
     if (status !== 'ALL') q.status = status;
+    if (refs) q.customerId = { $in: refs.customerIds };
 
     const [refunds, adjustments] = await Promise.all([
       WalletRefundRequest.find(q).sort({ createdAt: -1 }).limit(100).lean(),
@@ -704,13 +720,59 @@ export const markWalletRefundPaid = async (req: AuthRequest, res: Response) => {
 
 export const getWalletOverview = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
-    const restId = new mongoose.Types.ObjectId(restaurantId);
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
+    const restId = scope.rid;
     const rangeStr = String(req.query.range || '30d');
     const match = /^(\d+)d$/i.exec(rangeStr);
     const rangeDays = match ? Math.min(365, Math.max(1, Number(match[1]))) : 30;
     const since = new Date(Date.now() - rangeDays * 86400_000);
     const expiringHorizon = new Date(Date.now() + 7 * 86400_000);
+
+    const topupMatch: Record<string, any> = { restaurantId: restId, status: 'SUCCEEDED', createdAt: { $gte: since } };
+    const txMatch: Record<string, any> = { restaurantId: restId, at: { $gte: since } };
+    const walletMatch: Record<string, any> = { restaurantId: restId };
+    const gcMatch: Record<string, any> = { restaurantId: restId, status: { $in: ['ACTIVE', 'REDEEMED', 'EXPIRED'] } };
+    const gcExpMatch: Record<string, any> = {
+      restaurantId: restId,
+      status: 'ACTIVE',
+      expiresAt: { $gt: new Date(), $lte: expiringHorizon },
+    };
+    const refundMatch: Record<string, any> = {
+      restaurantId: restId,
+      status: { $in: ['APPROVED', 'PAID'] },
+      createdAt: { $gte: since },
+    };
+    const incMatch: Record<string, any> = {
+      restaurantId: restId,
+      status: 'OPEN',
+      kind: { $regex: /^WALLET_/ },
+    };
+
+    if (refs) {
+      const [branchTopupIds, branchGcIds] = await Promise.all([
+        WalletTopup.distinct('_id', { restaurantId: restId, branchId: refs.branchMatch }),
+        GiftCard.distinct('_id', { restaurantId: restId, branchId: refs.branchMatch }),
+      ]);
+      topupMatch.branchId = refs.branchMatch;
+      gcMatch.branchId = refs.branchMatch;
+      gcExpMatch.branchId = refs.branchMatch;
+      walletMatch.customerId = { $in: refs.customerIds };
+      refundMatch.customerId = { $in: refs.customerIds };
+      txMatch.$or = [
+        { orderId: { $in: refs.orderIds } },
+        { topupId: { $in: branchTopupIds } },
+        { giftCardId: { $in: branchGcIds } },
+        { orderId: null, topupId: null, giftCardId: null, customerId: { $in: refs.customerIds } },
+      ];
+      incMatch.$or = [
+        { orderId: { $in: refs.orderIds } },
+        { topupId: { $in: branchTopupIds } },
+        { giftCardId: { $in: branchGcIds } },
+        { customerId: { $in: refs.customerIds } },
+      ];
+    }
 
     const [
       topupByMethodAgg,
@@ -722,11 +784,11 @@ export const getWalletOverview = async (req: AuthRequest, res: Response) => {
       openIncidentsCount,
     ] = await Promise.all([
       WalletTopup.aggregate([
-        { $match: { restaurantId: restId, status: 'SUCCEEDED', createdAt: { $gte: since } } },
+        { $match: topupMatch },
         { $group: { _id: '$method', totalPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
       ]),
       WalletTransaction.aggregate([
-        { $match: { restaurantId: restId, at: { $gte: since } } },
+        { $match: txMatch },
         {
           $group: {
             _id: '$type',
@@ -737,7 +799,7 @@ export const getWalletOverview = async (req: AuthRequest, res: Response) => {
         },
       ]),
       Wallet.aggregate([
-        { $match: { restaurantId: restId } },
+        { $match: walletMatch },
         {
           $group: {
             _id: null,
@@ -750,23 +812,15 @@ export const getWalletOverview = async (req: AuthRequest, res: Response) => {
         },
       ]),
       GiftCard.aggregate([
-        { $match: { restaurantId: restId, status: { $in: ['ACTIVE', 'REDEEMED', 'EXPIRED'] } } },
+        { $match: gcMatch },
         { $group: { _id: '$status', totalPaise: { $sum: '$faceValuePaise' }, count: { $sum: 1 } } },
       ]),
-      GiftCard.countDocuments({
-        restaurantId: restId,
-        status: 'ACTIVE',
-        expiresAt: { $gt: new Date(), $lte: expiringHorizon },
-      }),
+      GiftCard.countDocuments(gcExpMatch),
       WalletRefundRequest.aggregate([
-        { $match: { restaurantId: restId, status: { $in: ['APPROVED', 'PAID'] }, createdAt: { $gte: since } } },
+        { $match: refundMatch },
         { $group: { _id: '$status', totalPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
       ]),
-      LoyaltyIncident.countDocuments({
-        restaurantId: restId,
-        status: 'OPEN',
-        kind: { $regex: /^WALLET_/ },
-      }),
+      LoyaltyIncident.countDocuments(incMatch),
     ]);
 
     const txByType = new Map<string, any>(txAgg.map((t: any) => [t._id, t]));
@@ -826,15 +880,26 @@ export const getWalletOverview = async (req: AuthRequest, res: Response) => {
 
 export const getWalletLedger = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const { customer, type, from, to, cursor } = req.query as Record<string, string>;
     const q: Record<string, any> = { restaurantId };
 
+    if (refs) {
+      q.customerId = { $in: refs.customerIds };
+    }
     if (customer && mongoose.Types.ObjectId.isValid(customer)) {
+      if (refs && !refs.customerIds.some((id) => id.toString() === customer)) {
+        return res.json({ items: [], nextCursor: null });
+      }
       q.customerId = customer;
     } else if (customer && /^[6-9]\d{9}$/.test(customer.trim())) {
       const c = await Customer.findByPhone(restaurantId, customer.trim());
       if (!c) return res.json({ items: [], nextCursor: null });
+      if (refs && !refs.customerIds.some((id) => id.toString() === c._id.toString())) {
+        return res.json({ items: [], nextCursor: null });
+      }
       q.customerId = c._id;
     }
     if (type) q.type = type;
@@ -882,9 +947,12 @@ export const getWalletLedger = async (req: AuthRequest, res: Response) => {
 
 export const exportWalletLedgerCsv = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const { type, from, to } = req.query as Record<string, string>;
     const q: Record<string, any> = { restaurantId };
+    if (refs) q.customerId = { $in: refs.customerIds };
     if (type) q.type = type;
     if (from || to) {
       q.at = {};
@@ -927,7 +995,9 @@ export const exportWalletLedgerCsv = async (req: AuthRequest, res: Response) => 
 
 export const getWalletDailyReport = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const dateStr = (req.query.date as string) || getISTDateISO();
     const { start, end } = getISTDayRange(dateStr);
 
@@ -936,16 +1006,19 @@ export const getWalletDailyReport = async (req: AuthRequest, res: Response) => {
         restaurantId,
         status: 'SUCCEEDED',
         createdAt: { $gte: start, $lte: end },
+        ...(refs ? { branchId: refs.branchMatch } : {}),
       }).lean(),
       WalletTransaction.find({
         restaurantId,
         type: 'SPEND',
         at: { $gte: start, $lte: end },
+        ...(refs ? { orderId: { $in: refs.orderIds } } : {}),
       }).lean(),
       WalletRefundRequest.find({
         restaurantId,
         status: 'PAID',
         paidAt: { $gte: start, $lte: end },
+        ...(refs ? { customerId: { $in: refs.customerIds } } : {}),
       }).lean(),
     ]);
 
@@ -1019,10 +1092,13 @@ export const getWalletDailyReport = async (req: AuthRequest, res: Response) => {
 
 export const listAdminGiftCards = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const status = String(req.query.status || '').trim();
     const q: Record<string, any> = { restaurantId };
     if (status) q.status = status;
+    if (refs) q.branchId = refs.branchMatch;
 
     const cards = await GiftCard.find(q)
       .select('-codeHash') // NEVER expose codeHash or plaintext codes

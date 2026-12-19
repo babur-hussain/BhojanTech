@@ -743,6 +743,7 @@ export async function listAlertsForRestaurant(params: {
   subjectType?: 'STAFF' | 'CUSTOMER' | 'BRANCH';
   cursor?: string;
   limit?: number;
+  allowedSubjectIds?: string[];
 }) {
   const limit = Math.min(100, Math.max(1, params.limit || 25));
   const filter: Record<string, any> = {
@@ -750,6 +751,9 @@ export async function listAlertsForRestaurant(params: {
   };
   if (params.status) filter.status = params.status;
   if (params.subjectType) filter['subject.type'] = params.subjectType;
+  if (params.allowedSubjectIds !== undefined) {
+    filter['subject.id'] = { $in: params.allowedSubjectIds };
+  }
   if (params.cursor && mongoose.Types.ObjectId.isValid(params.cursor)) {
     filter._id = { $lt: new mongoose.Types.ObjectId(params.cursor) };
   }

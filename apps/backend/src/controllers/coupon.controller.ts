@@ -18,16 +18,27 @@ import {
 } from '../services/couponEngine';
 import { evaluateCoupon } from '../services/couponEngine/rules';
 import { computeDiscountPipeline } from '../services/discountPipeline';
+import { AppError } from '../utils/AppError';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import { couponBodySchema, generateCouponCodesSchema } from '../validations/schemas';
 
 // ─── Admin CRUD & Analytics ───────────────────────────────────────────────────
 
 export const listCoupons = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
-    const coupons = await Coupon.find({ restaurantId }).sort({ createdAt: -1 }).lean();
+    const scope = await resolveScopedBranchFilter(req);
+    const filter: Record<string, any> = { restaurantId: scope.restaurantId };
+    if (scope.isScoped && scope.branchIds !== null) {
+      filter.$or = [
+        { branchIds: { $exists: false } },
+        { branchIds: { $size: 0 } },
+        ...(scope.branchIds.length > 0 ? [{ branchIds: { $in: scope.branchIds } }] : []),
+      ];
+    }
+    const coupons = await Coupon.find(filter).sort({ createdAt: -1 }).lean();
     return res.json({ coupons });
-  } catch {
+  } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -335,16 +346,42 @@ export const simulateCouponHandler = async (req: AuthRequest, res: Response) => 
 
 export const getCouponOverview = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
-    const restObjectId = new mongoose.Types.ObjectId(restaurantId);
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
+    const restObjectId = scope.rid;
     const rangeStr = String(req.query.range || '30d');
     const m = /^(\d+)d$/i.exec(rangeStr);
     const rangeDays = m ? Math.min(365, Math.max(1, Number(m[1]))) : 30;
     const since = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
 
+    const redemptionMatch: Record<string, any> = {
+      restaurantId: restObjectId,
+      status: 'APPLIED',
+      createdAt: { $gte: since },
+    };
+    const invoiceMatch: Record<string, any> = {
+      restaurantId: restObjectId,
+      createdAt: { $gte: since },
+    };
+    const couponFilter: Record<string, any> = { restaurantId };
+
+    if (refs) {
+      redemptionMatch.$or = [
+        { orderId: { $in: refs.orderIds } },
+        { invoiceId: { $in: refs.invoiceIds } },
+      ];
+      invoiceMatch.branchId = refs.branchMatch;
+      couponFilter.$or = [
+        { branchIds: { $exists: false } },
+        { branchIds: { $size: 0 } },
+        ...(scope.branchIds && scope.branchIds.length > 0 ? [{ branchIds: { $in: scope.branchIds } }] : []),
+      ];
+    }
+
     const [redemptionAgg, topCouponsRaw, invoiceAgg, allCoupons] = await Promise.all([
       CouponRedemption.aggregate([
-        { $match: { restaurantId: restObjectId, status: 'APPLIED', createdAt: { $gte: since } } },
+        { $match: redemptionMatch },
         {
           $group: {
             _id: null,
@@ -354,7 +391,7 @@ export const getCouponOverview = async (req: AuthRequest, res: Response) => {
         },
       ]),
       CouponRedemption.aggregate([
-        { $match: { restaurantId: restObjectId, status: 'APPLIED', createdAt: { $gte: since } } },
+        { $match: redemptionMatch },
         {
           $group: {
             _id: '$couponId',
@@ -366,7 +403,7 @@ export const getCouponOverview = async (req: AuthRequest, res: Response) => {
         { $limit: 10 },
       ]),
       Invoice.aggregate([
-        { $match: { restaurantId: restObjectId, createdAt: { $gte: since } } },
+        { $match: invoiceMatch },
         {
           $group: {
             _id: { $cond: [{ $ifNull: ['$couponSnapshot.couponId', false] }, 'WITH', 'WITHOUT'] },
@@ -376,7 +413,7 @@ export const getCouponOverview = async (req: AuthRequest, res: Response) => {
           },
         },
       ]),
-      Coupon.find({ restaurantId }).select('name code usageCount totalUsageLimit isActive').lean(),
+      Coupon.find(couponFilter).select('name code usageCount totalUsageLimit isActive').lean(),
     ]);
 
     const couponNameMap = new Map(allCoupons.map((c: any) => [c._id.toString(), c]));
@@ -412,7 +449,8 @@ export const getCouponOverview = async (req: AuthRequest, res: Response) => {
       }),
       nearLimitCoupons,
     });
-  } catch {
+  } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     return res.status(500).json({ error: 'Server error' });
   }
 };

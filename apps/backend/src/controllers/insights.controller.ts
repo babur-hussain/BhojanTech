@@ -6,6 +6,8 @@ import { AuditLog } from '../models/AuditLog';
 import { Customer } from '../models/Customer';
 import { LoyaltySettings } from '../models/LoyaltySettings';
 import { AppError } from '../utils/AppError';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
+import { User } from '../models/User';
 import {
   acknowledgeAiConsent,
   generateTemplateCopyDrafts,
@@ -62,6 +64,7 @@ async function assertInsightsEnabled(restaurantId: string): Promise<void> {
 
 export const overview = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsOverview(scope, req.query);
@@ -73,6 +76,7 @@ export const overview = async (req: AuthRequest, res: Response) => {
 
 export const cohorts = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsCohorts(scope, req.query);
@@ -84,6 +88,7 @@ export const cohorts = async (req: AuthRequest, res: Response) => {
 
 export const segments = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsSegments(scope);
@@ -95,6 +100,7 @@ export const segments = async (req: AuthRequest, res: Response) => {
 
 export const customers = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const includeUnmasked = hasPermission(req, Permission.ANALYTICS_EXPORT);
@@ -107,6 +113,7 @@ export const customers = async (req: AuthRequest, res: Response) => {
 
 export const exportCustomersCsv = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     const result = await exportInsightsCustomersCsv(scope, req.query);
 
@@ -151,6 +158,7 @@ export const customerDetailInsights = async (req: AuthRequest, res: Response) =>
 
 export const tiers = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsTiers(scope, req.query);
@@ -162,6 +170,7 @@ export const tiers = async (req: AuthRequest, res: Response) => {
 
 export const branches = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsBranches(scope, req.query);
@@ -173,6 +182,7 @@ export const branches = async (req: AuthRequest, res: Response) => {
 
 export const offers = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     await assertInsightsEnabled(scope.restaurantId);
     const data = await getInsightsOffers(scope, req.query);
@@ -200,12 +210,41 @@ export const rebuildSnapshotsController = async (req: AuthRequest, res: Response
 
 export const listAlerts = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = String(req.user!.restaurantId);
+    const scope = await resolveScopedBranchFilter(req);
+    const restaurantId = scope.restaurantId;
     const status = typeof req.query.status === 'string' ? (req.query.status as any) : undefined;
     const subjectType = typeof req.query.subjectType === 'string' ? (req.query.subjectType as any) : undefined;
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
-    const data = await listAlertsForRestaurant({ restaurantId, status, subjectType, cursor, limit });
+
+    let allowedSubjectIds: string[] | undefined;
+    if (scope.isScoped && scope.branchIds !== null) {
+      const refs = await resolveBranchActivityRefs(scope);
+      const branchIdStrings = scope.branchIds.map((b) => b.toString());
+      const staffDocs = await User.find({
+        restaurantId,
+        $or: [
+          { branchId: { $in: scope.branchIds } },
+          { accessibleBranches: { $in: scope.branchIds } },
+        ],
+      })
+        .select('_id')
+        .lean();
+      allowedSubjectIds = [
+        ...branchIdStrings,
+        ...staffDocs.map((u: any) => u._id.toString()),
+        ...(refs?.customerIds.map((c) => c.toString()) || []),
+      ];
+    }
+
+    const data = await listAlertsForRestaurant({
+      restaurantId,
+      status,
+      subjectType,
+      cursor,
+      limit,
+      allowedSubjectIds,
+    });
     return res.json(data);
   } catch (err) {
     return handleInsightsError(res, err);
@@ -251,6 +290,7 @@ export const updateAlertStatus = async (req: AuthRequest, res: Response) => {
 
 export const staffActivity = async (req: AuthRequest, res: Response) => {
   try {
+    await resolveScopedBranchFilter(req);
     const scope = resolveInsightsScope(req);
     const data = await getStaffActivity(scope, req.query);
     return res.json(data);

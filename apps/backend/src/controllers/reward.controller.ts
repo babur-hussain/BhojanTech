@@ -25,6 +25,7 @@ import {
   voidVoucher,
 } from '../services/rewardEngine';
 import { AppError } from '../utils/AppError';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
 import { runInTransaction } from '../utils/transaction';
 import {
@@ -375,7 +376,9 @@ export const triggerMilestoneBackfill = async (req: AuthRequest, res: Response) 
 
 export const listAdminVouchers = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const statusParam = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
     const search = typeof req.query.customer === 'string' ? req.query.customer.trim() : '';
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
@@ -388,17 +391,33 @@ export const listAdminVouchers = async (req: AuthRequest, res: Response) => {
     if (cursor && mongoose.Types.ObjectId.isValid(cursor)) {
       filter._id = { $lt: new mongoose.Types.ObjectId(cursor) };
     }
+    const andFilters: Record<string, any>[] = [];
+    if (refs) {
+      andFilters.push({
+        $or: [
+          { usedOrderId: { $in: refs.orderIds } },
+          { reservedOrderId: { $in: refs.orderIds } },
+          { usedOrderId: null, reservedOrderId: null, customerId: { $in: refs.customerIds } },
+        ],
+      });
+    }
     if (search) {
       const rx = new RegExp(escapeRegex(search), 'i');
       const custMatches = await Customer.find({
         restaurantId,
+        ...(refs ? { _id: { $in: refs.customerIds } } : {}),
         $or: [{ name: rx }, { phoneLast4: escapeRegex(search) }],
       })
         .select('_id')
         .limit(50)
         .lean();
       const custIds = custMatches.map((c: any) => c._id);
-      filter.$or = [{ code: rx }, ...(custIds.length > 0 ? [{ customerId: { $in: custIds } }] : [])];
+      andFilters.push({
+        $or: [{ code: rx }, ...(custIds.length > 0 ? [{ customerId: { $in: custIds } }] : [])],
+      });
+    }
+    if (andFilters.length > 0) {
+      filter.$and = andFilters;
     }
 
     const docs = decryptPopulatedCustomerList(
@@ -415,7 +434,8 @@ export const listAdminVouchers = async (req: AuthRequest, res: Response) => {
       nextCursor: hasMore && items.length > 0 ? items[items.length - 1]._id.toString() : null,
       hasMore,
     });
-  } catch {
+  } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -504,12 +524,25 @@ export const adminIssueManualVoucher = async (req: AuthRequest, res: Response) =
 
 export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId as string;
-    const restObjectId = new mongoose.Types.ObjectId(restaurantId);
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
+    const restObjectId = scope.rid;
     const rangeStr = String(req.query.range || '30d');
     const match = /^(\d+)d$/i.exec(rangeStr);
     const rangeDays = match ? Math.min(365, Math.max(1, Number(match[1]))) : 30;
     const since = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
+
+    const voucherBranchOr = refs
+      ? {
+          $or: [
+            { usedOrderId: { $in: refs.orderIds } },
+            { reservedOrderId: { $in: refs.orderIds } },
+            { usedOrderId: null, reservedOrderId: null, customerId: { $in: refs.customerIds } },
+          ],
+        }
+      : {};
+    const custBranchMatch = refs ? { customerId: { $in: refs.customerIds } } : {};
 
     const [
       voucherStatusAgg,
@@ -521,13 +554,14 @@ export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
       topRewardsAgg,
     ] = await Promise.all([
       RewardVoucher.aggregate([
-        { $match: { restaurantId: restObjectId, issuedAt: { $gte: since } } },
+        { $match: { restaurantId: restObjectId, issuedAt: { $gte: since }, ...voucherBranchOr } },
         { $group: { _id: '$status', count: { $sum: 1 } } },
       ]),
       RewardVoucher.find({
         restaurantId: restObjectId,
         status: { $in: ['ISSUED', 'RESERVED'] },
         expiresAt: { $gt: new Date() },
+        ...(refs ? { customerId: { $in: refs.customerIds } } : {}),
       })
         .select('templateSnapshot')
         .lean(),
@@ -537,6 +571,7 @@ export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
             restaurantId: restObjectId,
             type: 'REWARD_CLAIM',
             createdAt: { $gte: since },
+            ...custBranchMatch,
           },
         },
         {
@@ -547,14 +582,15 @@ export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
           },
         },
       ]),
-      StampCard.countDocuments({ restaurantId: restObjectId, startedAt: { $gte: since } }),
+      StampCard.countDocuments({ restaurantId: restObjectId, startedAt: { $gte: since }, ...custBranchMatch }),
       StampCard.countDocuments({
         restaurantId: restObjectId,
         status: 'COMPLETED',
         completedAt: { $gte: since },
+        ...custBranchMatch,
       }),
       MilestoneGrant.aggregate([
-        { $match: { restaurantId: restObjectId, at: { $gte: since } } },
+        { $match: { restaurantId: restObjectId, at: { $gte: since }, ...custBranchMatch } },
         {
           $lookup: {
             from: 'loyaltymilestones',
@@ -578,6 +614,7 @@ export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
             source: 'POINTS',
             rewardId: { $ne: null },
             issuedAt: { $gte: since },
+            ...voucherBranchOr,
           },
         },
         {
@@ -655,7 +692,8 @@ export const getRewardsOverview = async (req: AuthRequest, res: Response) => {
         pointsSpent: r.pointsSpent,
       })),
     });
-  } catch {
+  } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     return res.status(500).json({ error: 'Server error' });
   }
 };

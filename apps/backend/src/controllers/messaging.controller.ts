@@ -11,6 +11,8 @@ import { JourneyEnrollment } from '../models/JourneyEnrollment';
 import { LoyaltyIncident } from '../models/LoyaltyIncident';
 import { getISTDateISO } from '../utils/istDate';
 import { maskPhoneNumber } from '../utils/security';
+import { AppError } from '../utils/AppError';
+import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import {
   BUILT_IN_JOURNEYS,
   exportTemplateForMeta,
@@ -349,10 +351,13 @@ export const postTestSend = async (req: AuthRequest, res: Response) => {
 
 export const getMessageLogs = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId!.toString();
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const { status, channel, journeyKey, source, from, to, format, limit: rawLimit = 50, page = 1 } = req.query;
 
     const filter: Record<string, any> = { restaurantId };
+    if (refs) filter.customerId = { $in: refs.customerIds };
     if (status) filter.status = status;
     if (channel) filter.channel = channel;
     if (journeyKey) filter.journeyKey = journeyKey;
@@ -403,6 +408,7 @@ export const getMessageLogs = async (req: AuthRequest, res: Response) => {
 
     res.json({ logs, total, page: Number(page) || 1, limit });
   } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     res.status(500).json({ error: err.message });
   }
 };
@@ -436,16 +442,28 @@ export const getEnrollments = async (req: AuthRequest, res: Response) => {
 
 export const getMessagingOverview = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId!.toString();
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const rangeDays = req.query.range === '7d' ? 7 : req.query.range === '90d' ? 90 : 30;
     const since = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
-    const ridObj = new mongoose.Types.ObjectId(restaurantId);
+    const ridObj = scope.rid;
+
+    const msgMatch: Record<string, any> = { restaurantId: ridObj, createdAt: { $gte: since } };
+    const enrollMatch: Record<string, any> = { restaurantId: ridObj, createdAt: { $gte: since } };
+    if (refs) {
+      msgMatch.customerId = { $in: refs.customerIds };
+      enrollMatch.$or = [
+        { 'converted.orderId': { $in: refs.orderIds } },
+        { customerId: { $in: refs.customerIds } },
+      ];
+    }
 
     const [settings, logStatusAgg, journeyPerfAgg, openIncidents, suppressionCounts] =
       await Promise.all([
         getOrInitMessagingSettings(restaurantId),
         MessageLog.aggregate([
-          { $match: { restaurantId: ridObj, createdAt: { $gte: since } } },
+          { $match: msgMatch },
           {
             $group: {
               _id: '$status',
@@ -455,7 +473,7 @@ export const getMessagingOverview = async (req: AuthRequest, res: Response) => {
           },
         ]),
         JourneyEnrollment.aggregate([
-          { $match: { restaurantId: ridObj, createdAt: { $gte: since } } },
+          { $match: enrollMatch },
           {
             $group: {
               _id: { journeyKey: '$journeyKey', status: '$status' },
@@ -585,29 +603,39 @@ export const getMessagingOverview = async (req: AuthRequest, res: Response) => {
       perJourney,
     });
   } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     res.status(500).json({ error: err.message });
   }
 };
 
 export const getConsentAndSuppressions = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId!.toString();
+    const scope = await resolveScopedBranchFilter(req);
+    const refs = await resolveBranchActivityRefs(scope);
+    const restaurantId = scope.restaurantId;
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+
+    const consentFilter: Record<string, any> = { restaurantId };
+    const custBase: Record<string, any> = { restaurantId };
+    if (refs) {
+      consentFilter.customerId = { $in: refs.customerIds };
+      custBase._id = { $in: refs.customerIds };
+    }
 
     const [recentConsents, suppressions, marketingGrantedCount, loyaltyGrantedCount] =
       await Promise.all([
-        CustomerConsent.find({ restaurantId })
+        CustomerConsent.find(consentFilter)
           .populate('customerId', 'name tier')
           .sort({ at: -1 })
           .limit(limit)
           .lean(),
         MessageSuppression.find({ restaurantId }).sort({ at: -1 }).limit(limit).lean(),
         Customer.countDocuments({
-          restaurantId,
+          ...custBase,
           'consentState.WHATSAPP.MARKETING': 'GRANTED',
         }),
         Customer.countDocuments({
-          restaurantId,
+          ...custBase,
           'consentState.WHATSAPP.LOYALTY_UPDATES': 'GRANTED',
         }),
       ]);
@@ -618,6 +646,7 @@ export const getConsentAndSuppressions = async (req: AuthRequest, res: Response)
       stats: { marketingGrantedCount, loyaltyGrantedCount, suppressedCount: suppressions.length },
     });
   } catch (err: any) {
+    if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message });
     res.status(500).json({ error: err.message });
   }
 };

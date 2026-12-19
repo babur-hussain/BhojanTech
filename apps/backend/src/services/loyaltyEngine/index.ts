@@ -1257,19 +1257,24 @@ export async function recomputeForInvoice(
 export async function getExpiringPointsReport(
     restaurantId: string,
     days = 30,
-    now: Date = new Date()
+    now: Date = new Date(),
+    customerIds?: mongoose.Types.ObjectId[] | null
 ): Promise<{
     days: number;
     totalExpiringPoints: number;
     customerCount: number;
     customers: { customerId: string; name: string; phone: string; expiringPoints: number; soonestExpiry: Date }[];
 }> {
+    if (customerIds && customerIds.length === 0) {
+        return { days, totalExpiringPoints: 0, customerCount: 0, customers: [] };
+    }
     const horizon = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
     const lots = await LoyaltyLot.find({
         restaurantId,
         status: 'ACTIVE',
         pointsRemaining: { $gt: 0 },
         expiresAt: { $ne: null, $lte: horizon },
+        ...(customerIds ? { customerId: { $in: customerIds } } : {}),
     })
         .select('customerId pointsRemaining expiresAt')
         .lean();

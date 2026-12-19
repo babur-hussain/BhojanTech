@@ -52,7 +52,7 @@ const pointsOtpLimiter = rateLimit({
 router.get('/settings', requirePermission([Permission.SETTINGS_MANAGE, Permission.INVOICE_CREATE, Permission.CUSTOMER_VIEW]), getLoyaltySettings);
 router.put('/settings', requirePermission(Permission.SETTINGS_MANAGE), updateLoyaltySettings);
 router.get('/liability', requirePermission([Permission.REPORTS_VIEW, Permission.CUSTOMER_VIEW]), getPointsLiability);
-router.get('/:customerId/transactions', requirePermission(Permission.CUSTOMER_VIEW), getCustomerTransactions);
+router.get('/:customerId/transactions', requirePermission([Permission.CUSTOMER_VIEW, Permission.LOYALTY_MANAGE, Permission.WALLET_MANAGE, Permission.ANALYTICS_VIEW, Permission.SETTINGS_MANAGE]), getCustomerTransactions);
 router.post('/:customerId/redeem', requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS, Permission.SETTINGS_MANAGE]), redeemCustomerPoints);
 router.post('/otp/request', pointsOtpLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS, Permission.SETTINGS_MANAGE]), requestPointsRedeemOtp);
 router.post('/otp/verify', pointsOtpLimiter, requirePermission([Permission.INVOICE_CREATE, Permission.POS_ACCESS, Permission.SETTINGS_MANAGE]), verifyPointsRedeemOtp);
