@@ -16,8 +16,8 @@ export const handleZomatoWebhook = async (req: Request, res: Response): Promise<
         const signature = req.headers['x-zomato-signature'] as string;
         const branchIdStr = req.params.branchId;
 
-        if (!branchIdStr) {
-            return res.status(400).json({ error: 'Missing branchId parameter' });
+        if (!branchIdStr || !mongoose.Types.ObjectId.isValid(branchIdStr)) {
+            return res.status(400).json({ error: 'Valid branchId parameter is required' });
         }
 
         const integration = await Integration.findOne({
@@ -98,8 +98,8 @@ export const handleSwiggyWebhook = async (req: Request, res: Response): Promise<
         const signature = req.headers['x-swiggy-signature'] as string;
         const branchIdStr = req.params.branchId;
 
-        if (!branchIdStr) {
-            return res.status(400).json({ error: 'Missing branchId parameter' });
+        if (!branchIdStr || !mongoose.Types.ObjectId.isValid(branchIdStr)) {
+            return res.status(400).json({ error: 'Valid branchId parameter is required' });
         }
 
         const integration = await Integration.findOne({
@@ -179,8 +179,8 @@ export const handleOndcWebhook = async (req: Request, res: Response): Promise<an
         const authorization = req.headers['authorization'] as string;
         const branchIdStr = req.params.branchId;
 
-        if (!branchIdStr) {
-            return res.status(400).json({ error: 'Missing branchId parameter' });
+        if (!branchIdStr || !mongoose.Types.ObjectId.isValid(branchIdStr)) {
+            return res.status(400).json({ error: 'Valid branchId parameter is required' });
         }
 
         const integration = await Integration.findOne({

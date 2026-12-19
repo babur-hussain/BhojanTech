@@ -16,7 +16,7 @@ router.get('/*', async (req: Request, res: Response) => {
   try {
     // Extract the S3 key from the URL path after /api/media/
     const key = req.params[0];
-    if (!key || key.includes('..') || key.includes('\\')) {
+    if (!key || key.length > 512 || key.includes('..') || key.includes('\\') || /[\x00-\x1f\x7f]/.test(key)) {
       return res.status(400).json({ error: 'Invalid media key' });
     }
 

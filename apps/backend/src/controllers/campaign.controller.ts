@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Campaign } from '../models/Campaign';
 import { CampaignRecipient } from '../models/CampaignRecipient';
@@ -33,8 +34,9 @@ export const listCampaigns = async (req: AuthRequest, res: Response) => {
       .limit(50)
       .lean();
     res.json({ campaigns });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[listCampaigns] Error:', err);
+    res.status(500).json({ error: 'Failed to load campaigns' });
   }
 };
 
@@ -71,11 +73,16 @@ export const createCampaign = async (req: AuthRequest, res: Response) => {
 
     const settings = await getOrInitMessagingSettings(restaurantId as any);
 
+    const parsedOfferValue = Number(offerValue || 0);
+    if (!Number.isFinite(parsedOfferValue) || parsedOfferValue < 0) {
+      return res.status(400).json({ error: 'offerValue must be a non-negative number' });
+    }
+
     const campaign = await Campaign.create({
       restaurantId,
-      name: String(name).trim(),
+      name: String(name).trim().slice(0, 120),
       offerType: offerType || 'FLAT_DISCOUNT',
-      offerValue: Number(offerValue || 0),
+      offerValue: parsedOfferValue,
       ...(freeItemName ? { freeItemName: String(freeItemName) } : {}),
       expiresAt: expiresAt ? new Date(expiresAt) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       channel: effectiveChannel,
@@ -93,8 +100,9 @@ export const createCampaign = async (req: AuthRequest, res: Response) => {
     });
 
     res.status(201).json({ campaign });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[createCampaign] Error:', err);
+    res.status(500).json({ error: 'Failed to create campaign' });
   }
 };
 
@@ -104,9 +112,9 @@ export const previewCampaignAudience = async (req: AuthRequest, res: Response) =
     const { segment, tier, tag, channel, templateKey, language } = req.query;
 
     const query = buildAudienceQuery(restaurantId, {
-      segment: segment as CustomerSegment | 'ALL',
-      tier: tier as CustomerTier | 'ALL',
-      tag: tag ? String(tag) : undefined,
+      segment: typeof segment === 'string' ? (segment as CustomerSegment | 'ALL') : undefined,
+      tier: typeof tier === 'string' ? (tier as CustomerTier | 'ALL') : undefined,
+      tag: typeof tag === 'string' ? tag : undefined,
     });
 
     const customers = decryptCustomerList(
@@ -159,13 +167,17 @@ export const previewCampaignAudience = async (req: AuthRequest, res: Response) =
       killSwitchEnabled: isJourneysKillSwitchEnabled(),
       messagingEnabled: Boolean(settings.messagingEnabled && !settings.messagingPaused),
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[previewCampaignAudience] Error:', err);
+    res.status(500).json({ error: 'Failed to preview campaign audience' });
   }
 };
 
 export const sendCampaign = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid campaign ID' });
+    }
     const restaurantId = req.user!.restaurantId as any;
     const campaign = await Campaign.findOne({ _id: req.params.id, restaurantId });
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
@@ -313,13 +325,17 @@ export const sendCampaign = async (req: AuthRequest, res: Response) => {
         ineligibleReasons,
       },
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[sendCampaign] Error:', err);
+    res.status(500).json({ error: 'Failed to send campaign' });
   }
 };
 
 export const getCampaignStats = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid campaign ID' });
+    }
     const restaurantId = req.user!.restaurantId;
     const campaign = await Campaign.findOne({ _id: req.params.id, restaurantId });
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
@@ -410,7 +426,8 @@ export const getCampaignStats = async (req: AuthRequest, res: Response) => {
         minConversionsForUplift: 30,
       },
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[getCampaignStats] Error:', err);
+    res.status(500).json({ error: 'Failed to load campaign stats' });
   }
 };

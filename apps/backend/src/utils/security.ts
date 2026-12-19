@@ -31,6 +31,26 @@ export function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Constant-time string comparison using SHA-256 digests so lengths do not leak via timing.
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(String(a)).digest();
+  const hashB = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+/**
+ * Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) on CSV/Excel cells.
+ */
+export function sanitizeSpreadsheetCell(value: unknown): string {
+  const str = value == null ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 function getSigningSecret(): string {
   const secret = process.env.PUBLIC_LINK_SECRET || process.env.JWT_SECRET;
   if (!secret) {

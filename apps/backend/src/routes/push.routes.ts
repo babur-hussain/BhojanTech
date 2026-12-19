@@ -7,7 +7,7 @@ const router: Router = Router();
 router.post('/register-token', requireAuth, async (req: Request, res: Response) => {
     try {
         const { token, platform, branchId } = req.body || {};
-        if (!token || typeof token !== 'string') {
+        if (!token || typeof token !== 'string' || token.length > 512) {
             return res.status(400).json({ error: 'Valid FCM token is required' });
         }
 
@@ -22,21 +22,21 @@ router.post('/register-token', requireAuth, async (req: Request, res: Response) 
         });
 
         return res.json({ success: true, tokenId: doc._id });
-    } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to register FCM token' });
+    } catch {
+        return res.status(500).json({ error: 'Failed to register FCM token' });
     }
 });
 
 router.post('/unregister-token', requireAuth, async (req: Request, res: Response) => {
     try {
         const { token } = req.body || {};
-        if (!token || typeof token !== 'string') {
+        if (!token || typeof token !== 'string' || token.length > 512) {
             return res.status(400).json({ error: 'FCM token is required' });
         }
         await unregisterDeviceToken(token);
         return res.json({ success: true });
-    } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to unregister FCM token' });
+    } catch {
+        return res.status(500).json({ error: 'Failed to unregister FCM token' });
     }
 });
 

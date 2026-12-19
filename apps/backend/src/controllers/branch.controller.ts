@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { AuthRequest } from '../middleware/auth.middleware';
+import { AuthRequest, invalidateBranchAccessCache } from '../middleware/auth.middleware';
 import mongoose from 'mongoose';
 import { Branch } from '../models/Branch';
 import { User } from '../models/User';
@@ -62,6 +62,9 @@ export const createBranch = async (req: AuthRequest, res: Response) => {
 
 export const updateBranch = async (req: AuthRequest, res: Response) => {
     try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ error: 'Invalid branch ID' });
+        }
         const restaurantId = new mongoose.Types.ObjectId(req.user!.restaurantId);
         const branchId = new mongoose.Types.ObjectId(req.params.id);
 
@@ -75,17 +78,29 @@ export const updateBranch = async (req: AuthRequest, res: Response) => {
         if (phone !== undefined) updateData.phone = phone;
         if (gstin !== undefined) updateData.gstin = gstin;
         if (fssaiNumber !== undefined) updateData.fssaiNumber = fssaiNumber;
-        if (invoicePrefix !== undefined) updateData.invoicePrefix = invoicePrefix?.toUpperCase();
-        if (managerId !== undefined) updateData.managerId = managerId || null;
-        if (isActive !== undefined) updateData.isActive = isActive;
+        if (invoicePrefix !== undefined) updateData.invoicePrefix = String(invoicePrefix).trim().toUpperCase().slice(0, 10);
+        if (managerId !== undefined) {
+            if (managerId) {
+                if (!mongoose.Types.ObjectId.isValid(managerId)) {
+                    return res.status(400).json({ error: 'Invalid manager ID' });
+                }
+                const mgr = await User.exists({ _id: managerId, restaurantId });
+                if (!mgr) return res.status(400).json({ error: 'Manager does not belong to your restaurant' });
+                updateData.managerId = managerId;
+            } else {
+                updateData.managerId = null;
+            }
+        }
+        if (isActive !== undefined) updateData.isActive = Boolean(isActive);
 
         const branch = await Branch.findOneAndUpdate(
             { _id: branchId, restaurantId },
             { $set: updateData },
             { new: true }
-        ).populate('managerId', 'name email');
+        ).populate('managerId', 'name email').lean();
 
         if (!branch) return res.status(404).json({ error: 'Branch not found' });
+        invalidateBranchAccessCache(req.params.id);
         return res.json(branch);
     } catch (err: any) {
         console.error('Update Branch Error:', err);
@@ -113,12 +128,25 @@ export const selectBranch = async (req: AuthRequest, res: Response) => {
                 return res.status(403).json({ error: 'Only owners can select consolidated view' });
             }
         } else {
+            if (typeof branchId !== 'string' || !mongoose.Types.ObjectId.isValid(branchId)) {
+                return res.status(400).json({ error: 'Invalid branchId' });
+            }
+            const role = req.user!.role;
+            if (
+                role === 'BRANCH_MANAGER' &&
+                (!Array.isArray(req.user!.accessibleBranches) || !req.user!.accessibleBranches.includes(branchId))
+            ) {
+                return res.status(403).json({ error: 'Forbidden: Branch not in your accessible branches' });
+            }
+            if (role !== 'OWNER' && role !== 'SUPER_OWNER' && role !== 'BRANCH_MANAGER' && req.user!.branchId !== branchId) {
+                return res.status(403).json({ error: 'Forbidden: Cannot switch branch' });
+            }
             // Validate the branch exists and belongs to the user's restaurant
             const restaurantId = req.user!.restaurantId;
             if (!restaurantId) {
                 return res.status(400).json({ error: 'No restaurant associated with your account' });
             }
-            const branch = await Branch.findOne({
+            const branch = await Branch.exists({
                 _id: new mongoose.Types.ObjectId(branchId),
                 restaurantId: new mongoose.Types.ObjectId(restaurantId),
             });

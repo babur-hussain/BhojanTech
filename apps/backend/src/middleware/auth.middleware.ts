@@ -12,6 +12,19 @@ export interface AuthRequest extends Request {
 const BRANCH_CACHE_TTL_MS = 5 * 60 * 1000;
 const branchAccessCache = new Map<string, { allowed: boolean; expiresAt: number }>();
 
+export function invalidateBranchAccessCache(branchId?: string): void {
+  if (!branchId) {
+    branchAccessCache.clear();
+    return;
+  }
+  const suffix = `:${branchId}`;
+  branchAccessCache.forEach((_v, key) => {
+    if (key.endsWith(suffix)) {
+      branchAccessCache.delete(key);
+    }
+  });
+}
+
 async function checkBranchExistsCached(branchQuery: Record<string, any>): Promise<boolean> {
   const cacheKey = `${branchQuery.restaurantId || 'any'}:${branchQuery._id}`;
   const now = Date.now();

@@ -24,6 +24,7 @@ import { attachSocketRedisPubSub, RedisRateLimitStore } from './utils/redisClust
 import { setIO } from './utils/socket';
 
 const app: Express = express();
+app.disable('x-powered-by');
 const server = http.createServer(app);
 const PROD_ORIGINS = [
   'https://bhojantech.com',
@@ -200,8 +201,8 @@ io.on('connection', (socket) => {
       branchId = data.branchId;
     }
 
-    if (!restaurantId) {
-      return socket.emit('error', 'restaurantId is required');
+    if (!restaurantId || !mongoose.Types.ObjectId.isValid(restaurantId)) {
+      return socket.emit('error', 'Valid restaurantId is required');
     }
 
     const user = (socket as any).user;
@@ -211,12 +212,24 @@ io.on('connection', (socket) => {
 
     socket.join(`restaurant_${restaurantId}`);
     if (branchId && branchId !== 'all') {
-      // OWNER and SUPER_OWNER can join any branch
-      if (user.role !== 'SUPER_OWNER' && user.role !== 'OWNER' && user.role !== 'BRANCH_MANAGER' && user.branchId !== branchId) {
-        return; // Only join allowed branches
+      if (!mongoose.Types.ObjectId.isValid(branchId)) {
+        return socket.emit('error', 'Invalid branchId');
       }
-      socket.join(`restaurant_${restaurantId}_branch_${branchId}`);
-      console.log(`Socket ${socket.id} joined room restaurant_${restaurantId}_branch_${branchId}`);
+      if (user.role === 'BRANCH_MANAGER') {
+        if (!Array.isArray(user.accessibleBranches) || !user.accessibleBranches.includes(branchId)) {
+          return socket.emit('error', 'Unauthorized to join this branch');
+        }
+      } else if (user.role !== 'SUPER_OWNER' && user.role !== 'OWNER' && user.branchId !== branchId) {
+        return socket.emit('error', 'Unauthorized to join this branch');
+      }
+      import('./models/Branch').then(({ Branch }) => {
+        const query = user.role === 'SUPER_OWNER' ? { _id: branchId } : { _id: branchId, restaurantId };
+        Branch.exists(query).then((exists) => {
+          if (exists) {
+            socket.join(`restaurant_${restaurantId}_branch_${branchId}`);
+          }
+        }).catch(() => {});
+      });
     } else {
       console.log(`Socket ${socket.id} joined room restaurant_${restaurantId} (SUPER_OWNER or Legacy)`);
       // Auto-join all branches for owners who want a consolidated view

@@ -11,6 +11,7 @@ import { PurchaseLog } from '../models/PurchaseLog';
 import { redis } from '../config/redis';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { formatISTDateIN, getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
+import { sanitizeSpreadsheetCell } from '../utils/security';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -468,9 +469,9 @@ export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
     invoices.forEach(inv => {
       inv.gstBreakup.forEach(g => {
         ws.addRow({
-          inv: inv.invoiceNumber,
+          inv: sanitizeSpreadsheetCell(inv.invoiceNumber),
           date: formatISTDateIN(inv.createdAt as Date),
-          table: inv.tableNumber,
+          table: sanitizeSpreadsheetCell(inv.tableNumber),
           hsn: '9963',
           rate: `${g.slab}%`,
           taxable: +g.taxableAmount.toFixed(2),

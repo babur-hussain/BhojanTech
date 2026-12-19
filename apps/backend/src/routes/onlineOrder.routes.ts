@@ -25,9 +25,9 @@ const lookupLimiter = rateLimit({
 // Public endpoints (customer-facing, no JWT required but rate-limited)
 router.get('/:restaurantId/customer/:phone', lookupLimiter, lookupCustomerForOnlineOrder);
 router.post('/create', orderCreationLimiter, validate(createOnlineOrderSchema), createOnlineOrder);
-router.get('/table-info/:tableId', getTableInfo);
-router.get('/table/:tableId', getLiveTableOrder);
-router.get('/:orderId/status', getOrderStatus);
+router.get('/table-info/:tableId', lookupLimiter, getTableInfo);
+router.get('/table/:tableId', lookupLimiter, getLiveTableOrder);
+router.get('/:orderId/status', lookupLimiter, getOrderStatus);
 
 // Webhook — authenticated via HMAC signature (no JWT)
 router.post('/webhook', verifyPaymentWebhook);

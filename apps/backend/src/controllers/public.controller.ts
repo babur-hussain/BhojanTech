@@ -40,8 +40,9 @@ export const downloadInvoicePDF = async (req: Request, res: Response) => {
 
         const pdfBuffer = await generateInvoicePDF(invoice, restaurant, branch);
 
+        const safeInvoiceNum = String(invoice.invoiceNumber || id).replace(/[^a-zA-Z0-9_-]/g, '');
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `inline; filename="Invoice-${invoice.invoiceNumber}.pdf"`);
+        res.setHeader('Content-Disposition', `inline; filename="Invoice-${safeInvoiceNum}.pdf"`);
         res.setHeader('Content-Length', pdfBuffer.length);
         
         return res.send(pdfBuffer);

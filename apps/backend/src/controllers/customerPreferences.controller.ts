@@ -43,7 +43,7 @@ export const getCustomerPreferences = async (req: CustomerAuthRequest, res: Resp
       history,
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: 'Failed to process preferences' });
   }
 };
 
@@ -132,6 +132,6 @@ export const updateCustomerPreferences = async (req: CustomerAuthRequest, res: R
       consentState: (latest as any)?.consentState || {},
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: 'Failed to process preferences' });
   }
 };

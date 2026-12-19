@@ -11,21 +11,28 @@ import mongoose from 'mongoose';
 export const submitFeedback = async (req: Request, res: Response) => {
     try {
         const { orderId } = req.params;
-        const { rating, comment, phone } = req.body;
+        if (!mongoose.Types.ObjectId.isValid(orderId)) {
+            return res.status(400).json({ error: 'Invalid order ID' });
+        }
+        const { rating, comment, phone } = req.body || {};
+        const numericRating = Number(rating);
+        if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+            return res.status(400).json({ error: 'Rating must be an integer between 1 and 5' });
+        }
 
         const feedback = await Feedback.findOne({ orderId });
         if (!feedback) return res.status(404).json({ error: 'Feedback request not found' });
         if (feedback.status === 'SUBMITTED') return res.status(400).json({ error: 'Already submitted' });
 
-        feedback.rating = Number(rating);
-        feedback.comment = comment;
+        feedback.rating = numericRating;
+        feedback.comment = typeof comment === 'string' ? comment.trim().slice(0, 1000) : '';
         feedback.submittedAt = new Date();
         feedback.status = 'SUBMITTED';
-        feedback.isLowRating = Number(rating) <= 2;
+        feedback.isLowRating = numericRating <= 2;
 
         // Attach customer
-        if (phone) {
-            const customer = await Customer.findByPhone(feedback.restaurantId, phone);
+        if (typeof phone === 'string' && phone.trim()) {
+            const customer = await Customer.findByPhone(feedback.restaurantId, phone.trim().slice(0, 20));
             if (customer) feedback.customerId = customer._id as any;
         }
 
@@ -65,8 +72,16 @@ export const getFeedbackAlerts = async (req: AuthRequest, res: Response) => {
 export const resolveFeedback = async (req: AuthRequest, res: Response) => {
     try {
         const { id } = req.params;
-        const { resolutionNote, bonusPoints } = req.body;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'Invalid feedback ID' });
+        }
+        const { resolutionNote, bonusPoints } = req.body || {};
         const restaurantId = req.user!.restaurantId;
+
+        const parsedBonus = bonusPoints !== undefined && bonusPoints !== null ? Number(bonusPoints) : 0;
+        if (!Number.isFinite(parsedBonus) || parsedBonus < 0 || parsedBonus > 5000) {
+            return res.status(400).json({ error: 'bonusPoints must be between 0 and 5000' });
+        }
 
         const feedback = await Feedback.findOne({ _id: id, restaurantId });
         if (!feedback) return res.status(404).json({ error: 'Feedback not found' });
@@ -74,20 +89,21 @@ export const resolveFeedback = async (req: AuthRequest, res: Response) => {
         feedback.status = 'RESOLVED';
         feedback.resolvedBy = req.user!.userId as any;
         feedback.resolvedAt = new Date();
-        feedback.resolutionNote = resolutionNote;
+        feedback.resolutionNote = typeof resolutionNote === 'string' ? resolutionNote.trim().slice(0, 1000) : '';
 
         // Give apology bonus points atomically & idempotently
-        if (bonusPoints && bonusPoints > 0 && feedback.customerId) {
+        const safeBonus = Math.floor(parsedBonus);
+        if (safeBonus > 0 && feedback.customerId) {
             const creditRes = await creditLoyaltyPoints({
                 customerId: feedback.customerId,
                 restaurantId: restaurantId as string,
-                points: Number(bonusPoints),
+                points: safeBonus,
                 type: 'APOLOGY_BONUS',
                 description: `Apology bonus for low rating (${feedback.rating}★)`,
                 idempotencyKey: `apology:${feedback._id.toString()}`,
             });
             if (!creditRes.alreadyApplied) {
-                feedback.bonusPointsGiven = Number(bonusPoints);
+                feedback.bonusPointsGiven = safeBonus;
             }
         }
 
