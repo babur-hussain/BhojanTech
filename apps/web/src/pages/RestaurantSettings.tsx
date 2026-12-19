@@ -143,7 +143,7 @@ export default function RestaurantSettings() {
             rewardsEnabled: Boolean(lData.rewardsEnabled),
             stampsEnabled: Boolean(lData.stampsEnabled),
             milestonesEnabled: Boolean(lData.milestonesEnabled),
-            insightsEnabled: lData.insightsEnabled !== false,
+            insightsEnabled: Boolean(lData.insightsEnabled),
           });
         }
       } catch {

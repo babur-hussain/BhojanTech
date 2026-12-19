@@ -44,7 +44,7 @@ export async function getCustomerInsightsAndSuggestions(params: {
     LoyaltySettings.findOne({ restaurantId: rid }).lean(),
   ]);
   if (!customer) return { insights: null, suggestions: [] };
-  if (settings?.insightsEnabled === false) return { insights: null, suggestions: [] };
+  if (!settings?.insightsEnabled) return { insights: null, suggestions: [] };
 
   let metrics: any = await CustomerMetrics.findOne({ restaurantId: rid, customerId: cid }).lean();
   if (!metrics && (customer.totalVisits || 0) > 0) {
@@ -304,7 +304,7 @@ export async function buildCustomerNudgesForSummary(params: {
       .select('_id name stampsRequired')
       .lean(),
   ]);
-  if (settings?.insightsEnabled === false) return [];
+  if (!settings?.insightsEnabled) return [];
 
   const sortedRewards = [...rewards].filter((r: any) => r.costPoints > 0).sort((a: any, b: any) => a.costPoints - b.costPoints);
   const nextRewardDoc = sortedRewards.find((r: any) => r.costPoints > params.availablePoints) || null;

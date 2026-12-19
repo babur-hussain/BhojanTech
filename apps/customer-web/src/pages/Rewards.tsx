@@ -57,7 +57,7 @@ export const Rewards = () => {
       setNextCursor(histRes.data.nextCursor || null);
       setHasMore(Boolean(histRes.data.hasMore));
       setCatalogue(rwRes.data.rewards || []);
-      setRewardsEnabled(rwRes.data.rewardsEnabled !== false);
+      setRewardsEnabled(Boolean(rwRes.data.rewardsEnabled));
       setVouchers(vRes.data.vouchers || []);
       setStampData(stRes.data);
     } catch {

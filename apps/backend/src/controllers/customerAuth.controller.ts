@@ -172,7 +172,7 @@ export const getMyProfile = async (req: Request, res: Response) => {
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
         const settings = await getOrInitSettings(customer.restaurantId.toString());
-        const isLoyaltyEnabled = settings.isEnabled !== false;
+        const isLoyaltyEnabled = Boolean(settings.isEnabled);
         const tierMode = settings.tierMode || 'LIFETIME';
         const redemptionValuePerPoint = +(1 / settings.pointsPerRupeeRedemption).toFixed(4);
         const sortedTiers = [...(settings.tiers || [])].sort((a, b) => a.minSpend - b.minSpend);

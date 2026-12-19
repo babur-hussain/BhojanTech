@@ -31,7 +31,7 @@ export function normalizeProgramName(raw?: unknown): string {
 
 export interface ILoyaltySettings extends Document {
     restaurantId: mongoose.Types.ObjectId;
-    isEnabled: boolean;              // default true
+    isEnabled: boolean;              // default false
     programName?: string;            // default 'Loyalty Club', max 40 chars
     // Earning
     pointsPerRupee: number;          // default 0.1 (1 pt per ₹10)
@@ -48,11 +48,11 @@ export interface ILoyaltySettings extends Document {
     tierQualifiesOn: TierQualifiesOn; // default 'GRAND_TOTAL'
     maxManualAdjustmentPoints: number; // default 5000
     reuseCodeAfterCancel?: boolean;  // default false for UNIQUE coupon codes
-    couponsEnabled?: boolean;        // default true
-    rewardsEnabled?: boolean;        // default true
-    stampsEnabled?: boolean;         // default true
-    milestonesEnabled?: boolean;     // default true
-    insightsEnabled?: boolean;       // default true
+    couponsEnabled?: boolean;        // default false
+    rewardsEnabled?: boolean;        // default false
+    stampsEnabled?: boolean;         // default false
+    milestonesEnabled?: boolean;     // default false
+    insightsEnabled?: boolean;       // default false
     refundPointsOnVoucherExpiry?: boolean; // default false
     voucherExtensionDaysOnOrderCancel?: number; // default 7 (0-30)
     maxActiveVouchersPerCustomer?: number; // default 10 (1-50)
@@ -101,7 +101,7 @@ export interface ILoyaltySettings extends Document {
 const LoyaltySettingsSchema: Schema = new Schema(
     {
         restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, unique: true, index: true },
-        isEnabled: { type: Boolean, default: true },
+        isEnabled: { type: Boolean, default: false },
         programName: { type: String, trim: true, maxlength: 40, default: DEFAULT_PROGRAM_NAME },
         pointsPerRupee: { type: Number, default: 0.1 },
         earnOn: {
@@ -120,11 +120,11 @@ const LoyaltySettingsSchema: Schema = new Schema(
         tierQualifiesOn: { type: String, enum: ['GRAND_TOTAL', 'EARN_BASE'], default: 'GRAND_TOTAL' },
         maxManualAdjustmentPoints: { type: Number, default: 5000, min: 1 },
         reuseCodeAfterCancel: { type: Boolean, default: false },
-        couponsEnabled: { type: Boolean, default: true },
-        rewardsEnabled: { type: Boolean, default: true },
-        stampsEnabled: { type: Boolean, default: true },
-        milestonesEnabled: { type: Boolean, default: true },
-        insightsEnabled: { type: Boolean, default: true },
+        couponsEnabled: { type: Boolean, default: false },
+        rewardsEnabled: { type: Boolean, default: false },
+        stampsEnabled: { type: Boolean, default: false },
+        milestonesEnabled: { type: Boolean, default: false },
+        insightsEnabled: { type: Boolean, default: false },
         refundPointsOnVoucherExpiry: { type: Boolean, default: false },
         voucherExtensionDaysOnOrderCancel: { type: Number, default: 7, min: 0, max: 30 },
         maxActiveVouchersPerCustomer: { type: Number, default: 10, min: 1, max: 50 },

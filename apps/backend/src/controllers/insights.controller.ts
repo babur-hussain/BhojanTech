@@ -57,7 +57,7 @@ function hasPermission(req: AuthRequest, perm: Permission): boolean {
 
 async function assertInsightsEnabled(restaurantId: string): Promise<void> {
   const settings = await LoyaltySettings.findOne({ restaurantId }).select('insightsEnabled').lean();
-  if (settings?.insightsEnabled === false) {
+  if (!settings?.insightsEnabled) {
     throw new AppError('Insights module is currently disabled', 400, 'INSIGHTS_DISABLED');
   }
 }

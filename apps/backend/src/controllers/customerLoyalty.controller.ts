@@ -133,7 +133,7 @@ export const getCustomerLoyaltySummary = async (
         }).catch(() => []);
 
         return res.json({
-            isLoyaltyEnabled: settings.isEnabled !== false,
+            isLoyaltyEnabled: Boolean(settings.isEnabled),
             balance: customer.loyaltyPoints,
             heldPoints,
             availablePoints,

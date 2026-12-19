@@ -160,7 +160,7 @@ export function validateRedemptionRequest(params: {
 }): { discountINR: number } | { error: string; maxAllowedPoints?: number } {
     const { pointsToRedeem, customerBalance, billAfterOtherDiscountsINR, settings } = params;
 
-    if (settings.isEnabled === false) {
+    if (!settings.isEnabled) {
         return { error: 'Loyalty program is currently disabled', maxAllowedPoints: 0 };
     }
     if (!Number.isFinite(pointsToRedeem) || pointsToRedeem <= 0) {
@@ -288,7 +288,7 @@ export async function evaluate(input: LoyaltyEvaluateInput): Promise<LoyaltyEval
         isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH'),
     ]);
 
-    const enabled = settings.isEnabled !== false;
+    const enabled = Boolean(settings.isEnabled);
     const redemptionAllowed = enabled && !redeemKilled;
     const tierMode = settings.tierMode || 'LIFETIME';
     const windowMonths = settings.tierWindowMonths || 12;
@@ -467,7 +467,7 @@ export async function applyReferralBonuses(params: {
     }
 
     const settings = params.settings || (await getOrInitSettings(restaurantId, session));
-    if (settings.isEnabled === false) {
+    if (!settings.isEnabled) {
         return { applied: false, referrerPointsAwarded: 0, refereePointsAwarded: 0 };
     }
 
@@ -716,7 +716,7 @@ export async function commit(
     let newBalance = customer.loyaltyPoints;
 
     const tierDiscountINR =
-        settings.isEnabled !== false && input.applyTierDiscount && tierConfig && tierConfig.discountPercent > 0
+        Boolean(settings.isEnabled) && input.applyTierDiscount && tierConfig && tierConfig.discountPercent > 0
             ? +(input.subtotalINR * (tierConfig.discountPercent / 100)).toFixed(2)
             : 0;
 
@@ -724,7 +724,7 @@ export async function commit(
         if (await isKillSwitchActive('LOYALTY_REDEMPTION_KILL_SWITCH')) {
             throw new AppError('Loyalty points redemption is temporarily paused', 503, 'LOYALTY_REDEMPTION_KILL_SWITCH');
         }
-        if (settings.isEnabled === false) {
+        if (!settings.isEnabled) {
             throw new AppError('Loyalty program is currently disabled', 400, 'LOYALTY_DISABLED');
         }
         const capCheck = await assertDailyPointsRedeemCap({
@@ -892,7 +892,7 @@ export async function commit(
     let pointsEarned = 0;
     const revSuffix = typeof input.revision === 'number' && input.revision > 0 ? `:rev${input.revision}` : '';
 
-    if (earnResult.totalPoints > 0 && settings.isEnabled !== false) {
+    if (earnResult.totalPoints > 0 && settings.isEnabled) {
         const expiresAt = computeExpiryDate(settings.expiryMonths, at);
         const creditRes = await createLotAndCredit({
             customerId: customer._id,
@@ -1183,7 +1183,7 @@ export async function recomputeForInvoice(
 
     let pointsEarned = 0;
     let newBalance = customer.loyaltyPoints;
-    if (earnResult.totalPoints > 0 && settings.isEnabled !== false) {
+    if (earnResult.totalPoints > 0 && settings.isEnabled) {
         const creditRes = await createLotAndCredit({
             customerId: customer._id,
             restaurantId,

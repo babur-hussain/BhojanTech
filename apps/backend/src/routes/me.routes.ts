@@ -38,7 +38,7 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
         ? Array.from(new Set(req.user!.permissions))
         : [...rolePerms];
 
-    const loyaltyEnabled = loyaltySettings.isEnabled !== false;
+    const loyaltyEnabled = Boolean(loyaltySettings.isEnabled);
     const messagingEnabled = Boolean(
       isJourneysKillSwitchEnabled() &&
         msgSettings?.messagingEnabled &&
@@ -55,14 +55,14 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
       permissions: effectivePermissions,
       flags: {
         loyaltyEnabled,
-        couponsEnabled: loyaltyEnabled && loyaltySettings.couponsEnabled !== false && !couponKilled,
-        rewardsEnabled: loyaltyEnabled && loyaltySettings.rewardsEnabled !== false,
-        stampsEnabled: loyaltyEnabled && loyaltySettings.stampsEnabled !== false,
-        milestonesEnabled: loyaltyEnabled && loyaltySettings.milestonesEnabled !== false,
+        couponsEnabled: loyaltyEnabled && Boolean(loyaltySettings.couponsEnabled) && !couponKilled,
+        rewardsEnabled: loyaltyEnabled && Boolean(loyaltySettings.rewardsEnabled),
+        stampsEnabled: loyaltyEnabled && Boolean(loyaltySettings.stampsEnabled),
+        milestonesEnabled: loyaltyEnabled && Boolean(loyaltySettings.milestonesEnabled),
         walletEnabled: Boolean(walletSettings.walletEnabled) && !walletKilled,
         giftCardsEnabled: Boolean(walletSettings.giftCardsEnabled) && !giftCardKilled,
         messagingEnabled,
-        insightsEnabled: loyaltySettings.insightsEnabled !== false,
+        insightsEnabled: Boolean(loyaltySettings.insightsEnabled),
         aiInsightsEnabled: Boolean(loyaltySettings.aiInsightsEnabled),
         consentCaptureEnabled: true,
       },

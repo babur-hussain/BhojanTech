@@ -500,12 +500,12 @@ export default function LoyaltyClubPage() {
         updates.push(
           api.put('/loyalty/settings', {
             programName: cleanedName,
-            isEnabled: loyaltySettings.isEnabled !== false,
+            isEnabled: Boolean(loyaltySettings.isEnabled),
             couponsEnabled: Boolean(loyaltySettings.couponsEnabled),
             rewardsEnabled: Boolean(loyaltySettings.rewardsEnabled),
             stampsEnabled: Boolean(loyaltySettings.stampsEnabled),
             milestonesEnabled: Boolean(loyaltySettings.milestonesEnabled),
-            insightsEnabled: loyaltySettings.insightsEnabled !== false,
+            insightsEnabled: Boolean(loyaltySettings.insightsEnabled),
           })
         );
       }
@@ -532,7 +532,7 @@ export default function LoyaltyClubPage() {
 
   const moduleFlags: LoyaltyClubModuleFlags = useMemo(
     () => ({
-      loyalty: loyaltySettings?.isEnabled !== false,
+      loyalty: Boolean(loyaltySettings?.isEnabled),
       coupons: Boolean(loyaltySettings?.couponsEnabled),
       rewards: Boolean(loyaltySettings?.rewardsEnabled),
       stamps: Boolean(loyaltySettings?.stampsEnabled),
@@ -543,7 +543,7 @@ export default function LoyaltyClubPage() {
         messagingSettings?.messagingEnabled && !messagingSettings?.messagingPaused && journeysKillSwitch
       ),
       journeysKillSwitch,
-      insights: loyaltySettings?.insightsEnabled !== false,
+      insights: Boolean(loyaltySettings?.insightsEnabled),
       ai: aiAvailable,
     }),
     [loyaltySettings, walletSettings, messagingSettings, journeysKillSwitch, aiAvailable]
@@ -1018,11 +1018,7 @@ export default function LoyaltyClubPage() {
                           >
                             <input
                               type="checkbox"
-                              checked={
-                                flag.key === 'isEnabled' || flag.key === 'insightsEnabled'
-                                  ? loyaltySettings[flag.key] !== false
-                                  : Boolean(loyaltySettings[flag.key])
-                              }
+                              checked={Boolean(loyaltySettings[flag.key])}
                               onChange={(e) =>
                                 setLoyaltySettings({
                                   ...loyaltySettings,

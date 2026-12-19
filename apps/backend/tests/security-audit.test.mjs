@@ -169,7 +169,15 @@ async function seedFixture() {
     isActive: true,
   });
 
-  await LoyaltySettings.create({ restaurantId: restA._id, isEnabled: true });
+  await LoyaltySettings.create({
+    restaurantId: restA._id,
+    isEnabled: true,
+    couponsEnabled: true,
+    rewardsEnabled: true,
+    stampsEnabled: true,
+    milestonesEnabled: true,
+    insightsEnabled: true,
+  });
   await WalletSettings.create({
     restaurantId: restA._id,
     walletEnabled: true,

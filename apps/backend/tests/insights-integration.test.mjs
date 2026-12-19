@@ -280,7 +280,7 @@ test('Snapshots & CustomerMetrics: rebuild equals single-day compute, incrementa
     ownerId: new mongoose.Types.ObjectId(),
   });
   const branchA = await makeBranch(rest._id, 'Koramangala', 'KOR');
-  await LoyaltySettings.create({ restaurantId: rest._id, isEnabled: true, pointsPerRupeeRedemption: 1 });
+  await LoyaltySettings.create({ restaurantId: rest._id, isEnabled: true, insightsEnabled: true, pointsPerRupeeRedemption: 1 });
 
   const c1Phone = '9876500001';
   const c1 = await makeCustomer({
@@ -403,7 +403,8 @@ test('Insights API matches hand-computed metrics, enforces RBAC/branch/tenant is
   const branchA = await makeBranch(rest1._id, 'Branch A', 'BRA');
   const branchB = await makeBranch(rest1._id, 'Branch B', 'BRB');
 
-  await LoyaltySettings.create({ restaurantId: rest1._id, isEnabled: true, pointsPerRupeeRedemption: 1 });
+  await LoyaltySettings.create({ restaurantId: rest1._id, isEnabled: true, insightsEnabled: true, pointsPerRupeeRedemption: 1 });
+  await LoyaltySettings.create({ restaurantId: rest2._id, isEnabled: true, insightsEnabled: true, pointsPerRupeeRedemption: 1 });
 
   const ownerUser = await makeUser({
     restaurantId: rest1._id,
@@ -609,6 +610,8 @@ test('BY_SEGMENT journey reward attach assigns segment-specific voucher idempote
   await LoyaltySettings.create({
     restaurantId: rest._id,
     isEnabled: true,
+    rewardsEnabled: true,
+    insightsEnabled: true,
     pointsPerRupeeRedemption: 1,
     tiers: [
       { name: 'BRONZE', minSpend: 0, discountPercent: 0 },

@@ -370,7 +370,7 @@ export async function requestPosPointsRedeemOtp(params: {
     throw new AppError('Loyalty points redemption is temporarily paused', 503, 'LOYALTY_REDEMPTION_KILL_SWITCH');
   }
   const settings = await getOrInitSettings(params.restaurantId);
-  if (settings.isEnabled === false) {
+  if (!settings.isEnabled) {
     throw new AppError('Loyalty program is currently disabled', 400, 'LOYALTY_DISABLED');
   }
   const pts = Math.trunc(Number(params.points));

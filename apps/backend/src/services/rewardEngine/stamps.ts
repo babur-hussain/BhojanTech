@@ -113,7 +113,7 @@ export async function processStampsForOrder(
   }
 
   const settings = await getOrInitSettings(restaurantId);
-  if (settings.stampsEnabled === false || settings.isEnabled === false) {
+  if (!settings.stampsEnabled || !settings.isEnabled) {
     return { programsAwarded: 0, totalStampsAdded: 0, cardsCompleted: 0 };
   }
 
@@ -439,7 +439,7 @@ export async function getStampsPreviewForOrder(params: {
 }) {
   const { restaurantId, customerId, now = new Date() } = params;
   const settings = await getOrInitSettings(restaurantId);
-  if (settings.stampsEnabled === false || settings.isEnabled === false) {
+  if (!settings.stampsEnabled || !settings.isEnabled) {
     return [];
   }
 

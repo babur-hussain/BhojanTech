@@ -522,7 +522,7 @@ export const validatePosCoupon = async (req: AuthRequest, res: Response) => {
 
     const settings = await getOrInitSettings(restaurantId);
     const cust = customerPhone ? await Customer.findByPhone(restaurantId, customerPhone) : null;
-    const tierCfg = cust && settings.isEnabled !== false ? resolveTier(cust.totalSpend, settings.tiers) : undefined;
+    const tierCfg = cust && settings.isEnabled ? resolveTier(cust.totalSpend, settings.tiers) : undefined;
     const availableBalance = cust ? Math.max(0, (cust.loyaltyPoints || 0) - (cust.heldPoints || 0)) : 0;
 
     const pipeline = computeDiscountPipeline({

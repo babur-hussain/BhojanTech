@@ -119,7 +119,7 @@ export async function processMilestonesForOrder(params: {
   } = params;
 
   const settings = await getOrInitSettings(restaurantId);
-  if (settings.isEnabled === false || settings.milestonesEnabled === false) return { grantedCount: 0 };
+  if (!settings.isEnabled || !settings.milestonesEnabled) return { grantedCount: 0 };
 
   const cutoff = orderCreatedAt || at;
   // Milestones only apply to events after milestone creation
@@ -188,7 +188,7 @@ export async function processBirthdayMilestonesCron(now: Date = new Date()): Pro
   let grantedCount = 0;
   for (const [restaurantId, restMilestones] of Array.from(byRest.entries())) {
     const settings = await getOrInitSettings(restaurantId);
-    if (settings.isEnabled === false) continue;
+    if (!settings.isEnabled) continue;
 
     const cursor = Customer.find({
       restaurantId,

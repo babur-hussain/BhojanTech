@@ -294,6 +294,11 @@ test('Task 2 End-to-End Staging Smoke Script executes cleanly against local Expr
   await LoyaltySettings.create({
     restaurantId: rest._id,
     isEnabled: true,
+    couponsEnabled: true,
+    rewardsEnabled: true,
+    stampsEnabled: true,
+    milestonesEnabled: true,
+    insightsEnabled: true,
     pointsPerRupee: 0.1,
     pointsPerRupeeRedemption: 1,
     minimumRedemptionPoints: 10,
@@ -442,6 +447,11 @@ test('Concurrency Regression: parallel commitLoyalty + transactional claimReward
   await LoyaltySettings.create({
     restaurantId: rest._id,
     isEnabled: true,
+    couponsEnabled: true,
+    rewardsEnabled: true,
+    stampsEnabled: true,
+    milestonesEnabled: true,
+    insightsEnabled: true,
     pointsPerRupee: 0.1,
     pointsPerRupeeRedemption: 1,
     minimumRedemptionPoints: 10,

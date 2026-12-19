@@ -151,7 +151,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
 
       const normalizedLoyalty = lData
         ? {
-            isEnabled: lData.isEnabled !== false,
+            isEnabled: Boolean(lData.isEnabled),
             programName: lData.programName ?? 'Loyalty Club',
             tierMode: lData.tierMode || 'LIFETIME',
             tierWindowMonths: Number(lData.tierWindowMonths ?? 12),
@@ -187,7 +187,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
             ),
             maxActiveVouchersPerCustomer: Number(lData.maxActiveVouchersPerCustomer ?? 10),
             maxManualVouchersPerDay: Number(lData.maxManualVouchersPerDay ?? 50),
-            insightsEnabled: lData.insightsEnabled !== false,
+            insightsEnabled: Boolean(lData.insightsEnabled),
             offerBudgetPerCustomerQuarterINR: Number(
               lData.offerBudgetPerCustomerQuarterINR ?? 500
             ),

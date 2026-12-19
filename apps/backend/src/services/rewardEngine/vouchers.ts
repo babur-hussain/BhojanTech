@@ -207,7 +207,7 @@ export async function claimReward(params: {
   }
 
   const settings = await getOrInitSettings(restaurantId, session);
-  if (settings.rewardsEnabled === false || settings.isEnabled === false) {
+  if (!settings.rewardsEnabled || !settings.isEnabled) {
     throw new AppError('Rewards catalogue is currently disabled', 400, 'REWARDS_DISABLED');
   }
 
@@ -561,7 +561,7 @@ export async function resolveAndEvaluateVoucher(params: {
   const { restaurantId, orderContext, customerPhone, now = new Date() } = params;
   const cleanCode = typeof params.code === 'string' ? params.code.trim().toUpperCase() : '';
   const settings = await getOrInitSettings(restaurantId);
-  if (settings.isEnabled === false || settings.rewardsEnabled === false) {
+  if (!settings.isEnabled || !settings.rewardsEnabled) {
     return {
       voucher: null,
       resolvedCode: cleanCode,
@@ -659,7 +659,7 @@ export async function reserveOrCommitVoucher(params: {
     );
   if (!isCompletingReservation) {
     const rSettings = await getOrInitSettings(String(restaurantId), session);
-    if (rSettings.isEnabled === false || rSettings.rewardsEnabled === false) {
+    if (!rSettings.isEnabled || !rSettings.rewardsEnabled) {
       throw new AppError('Rewards module is currently disabled', 400, 'REWARDS_DISABLED');
     }
   }

@@ -49,7 +49,7 @@ function calculatePointsToEarn(
         visitDate?: Date;
     } = {}
 ): { basePoints: number; bonusPoints: number; multiplier: number; totalPoints: number } {
-    if (settings.isEnabled === false) {
+    if (!settings.isEnabled) {
         return { basePoints: 0, bonusPoints: 0, multiplier: 1, totalPoints: 0 };
     }
     const at = options.visitDate || new Date();
@@ -86,7 +86,7 @@ export function applyTierDiscount(
     tier: ITierConfig | undefined,
     settings?: Pick<ILoyaltySettings, 'isEnabled'>
 ): number {
-    if (settings && settings.isEnabled === false) return 0;
+    if (settings && !settings.isEnabled) return 0;
     if (!tier || tier.discountPercent === 0) return 0;
     return +(subtotalINR * (tier.discountPercent / 100)).toFixed(2);
 }
@@ -133,7 +133,7 @@ export async function earnPoints(
     isBirthdayMonth: boolean,
     session?: ClientSession | null
 ): Promise<{ pointsEarned: number; newBalance: number; alreadyApplied?: boolean }> {
-    if (settings.isEnabled === false) {
+    if (!settings.isEnabled) {
         return { pointsEarned: 0, newBalance: customer.loyaltyPoints };
     }
     const { totalPoints } = calculatePointsToEarn(amountINR, settings, {

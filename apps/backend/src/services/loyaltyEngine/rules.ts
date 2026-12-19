@@ -225,7 +225,7 @@ export function evaluateEarnRulesPure(params: {
         isBirthdayMonth,
     } = params;
 
-    if (settings.isEnabled === false) {
+    if (!settings.isEnabled) {
         return { basePoints: 0, bonusPoints: 0, totalPoints: 0, breakdown: [] };
     }
 

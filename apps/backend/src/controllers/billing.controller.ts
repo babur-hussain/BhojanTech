@@ -625,7 +625,7 @@ async function computeServerBillPreview(params: {
             .sort({ expiresAt: 1 })
             .lean()
         : Promise.resolve([]),
-      previewCustDoc && previewSettings.isEnabled !== false && previewSettings.rewardsEnabled !== false
+      previewCustDoc && Boolean(previewSettings.isEnabled) && Boolean(previewSettings.rewardsEnabled)
         ? LoyaltyReward.find({ restaurantId, isActive: true }).sort({ sortOrder: 1, costPoints: 1 }).lean()
         : Promise.resolve([]),
       previewCustDoc
@@ -690,7 +690,7 @@ async function computeServerBillPreview(params: {
       )
     : [];
 
-  const isLoyaltyEnabled = previewSettings.isEnabled !== false;
+  const isLoyaltyEnabled = Boolean(previewSettings.isEnabled);
   const maxRedeemablePts =
     typeof evalRes.maxRedeemablePoints === 'number'
       ? Math.min(evalRes.maxRedeemablePoints, previewPipeline.maxRedeemablePoints)
@@ -1031,7 +1031,7 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
     if (!customer) return res.status(404).json({ found: false });
 
     // Resolve tier config for discount preview (disabled when isEnabled is false)
-    const isLoyaltyEnabled = settings.isEnabled !== false;
+    const isLoyaltyEnabled = Boolean(settings.isEnabled);
     const tierConfig = isLoyaltyEnabled ? resolveTier(customer.totalSpend, settings.tiers) : undefined;
     const lastOrder = await Order.findOne({
       restaurantId,
@@ -1136,8 +1136,8 @@ export const billingCustomerLookup = async (req: AuthRequest, res: Response) => 
         notes: customer.notes,
       },
       isLoyaltyEnabled,
-      rewardsEnabled: settings.rewardsEnabled !== false,
-      stampsEnabled: settings.stampsEnabled !== false,
+      rewardsEnabled: Boolean(settings.rewardsEnabled),
+      stampsEnabled: Boolean(settings.stampsEnabled),
       tierMode: evalRes.tierMode || settings.tierMode || 'LIFETIME',
       tierValidUntil: evalRes.tierValidUntil || customer.tierValidUntil || null,
       ...(evalRes.spendNeededToRetain !== undefined ? { spendNeededToRetain: evalRes.spendNeededToRetain } : {}),
@@ -1372,7 +1372,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
 
     // ─ Loyalty settings, customer & coupon pipeline ─────────────────────────
     const loyaltySettings = await getOrInitSettings(restaurantId as string);
-    const isLoyaltyEnabled = loyaltySettings.isEnabled !== false;
+    const isLoyaltyEnabled = Boolean(loyaltySettings.isEnabled);
     let loyaltyCustomer: any = null;
     let tierPct = 0;
 
@@ -1843,7 +1843,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
           tier: snap.tier,
           pointsEarned: snap.pointsEarned,
           pointsRedeemed: snap.pointsRedeemed,
-          newBalance: loyaltySettings.isEnabled !== false ? snap.newBalance : (redeemedNewBalance ?? snap.newBalance),
+          newBalance: loyaltySettings.isEnabled ? snap.newBalance : (redeemedNewBalance ?? snap.newBalance),
           tierDiscountINR,
           loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
         };
@@ -2122,7 +2122,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
 
       // 3. Validate Loyalty, Coupon & Discounts BEFORE creating Order/Invoice
       const loyaltySettings = await getOrInitSettings(restaurantId as string);
-      const isLoyaltyEnabled = loyaltySettings.isEnabled !== false;
+      const isLoyaltyEnabled = Boolean(loyaltySettings.isEnabled);
       let loyaltyCustomer: any = null;
       let tierPct = 0;
 
@@ -2602,7 +2602,7 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
             tier: snap.tier,
             pointsEarned: snap.pointsEarned,
             pointsRedeemed: snap.pointsRedeemed,
-            newBalance: loyaltySettings.isEnabled !== false ? snap.newBalance : (redeemedNewBalance ?? snap.newBalance),
+            newBalance: loyaltySettings.isEnabled ? snap.newBalance : (redeemedNewBalance ?? snap.newBalance),
             tierDiscountINR,
             loyaltyRedemptionDiscountINR: loyaltyRedemptionDiscount,
           };

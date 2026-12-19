@@ -71,7 +71,7 @@ export async function createOrReplaceHold(params: {
         return { error: 'Loyalty points redemption is temporarily paused.' };
     }
     const settings = await LoyaltySettings.findOne({ restaurantId }).select('isEnabled').session(session).lean();
-    if (settings?.isEnabled === false) {
+    if (!settings?.isEnabled) {
         return { error: 'Loyalty program is currently disabled.' };
     }
 

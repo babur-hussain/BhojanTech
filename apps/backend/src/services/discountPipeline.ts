@@ -86,7 +86,7 @@ export interface DiscountPipelineOutput {
 export function computeDiscountPipeline(input: DiscountPipelineInput): DiscountPipelineOutput {
   const subtotalINR = Math.max(0, +Number(input.subtotalINR || 0).toFixed(2));
   const settings = input.loyaltySettings;
-  const loyaltyEnabled = settings ? settings.isEnabled !== false : false;
+  const loyaltyEnabled = settings ? Boolean(settings.isEnabled) : false;
 
   const tierPct = Math.max(0, Math.min(100, Number(input.tierDiscountPercent || 0)));
   const canTier = loyaltyEnabled && Boolean(input.applyTierDiscount) && tierPct > 0;

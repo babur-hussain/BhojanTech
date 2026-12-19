@@ -854,7 +854,7 @@ export const listCustomerRewards = async (req: CustomerAuthRequest, res: Respons
     ]);
 
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
-    const rewardsEnabled = settings.rewardsEnabled !== false && settings.isEnabled !== false;
+    const rewardsEnabled = Boolean(settings.rewardsEnabled) && Boolean(settings.isEnabled);
 
     const items = await Promise.all(
       rewards.map(async (rw: any) => {
@@ -975,7 +975,7 @@ export const listCustomerStamps = async (req: CustomerAuthRequest, res: Response
     }
 
     return res.json({
-      stampsEnabled: settings.stampsEnabled !== false && settings.isEnabled !== false,
+      stampsEnabled: Boolean(settings.stampsEnabled) && Boolean(settings.isEnabled),
       programs: programs.map((p: any) => ({
         ...p,
         summary: buildStampSummaryText(p),

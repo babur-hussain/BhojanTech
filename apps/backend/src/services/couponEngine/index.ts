@@ -122,7 +122,7 @@ export async function resolveAndEvaluateCoupon(params: {
     LoyaltySettings.findOne({ restaurantId }).select('isEnabled couponsEnabled').lean(),
     isKillSwitchActive('COUPON_KILL_SWITCH'),
   ]);
-  if (killed || settings?.isEnabled === false || settings?.couponsEnabled === false) {
+  if (killed || !settings?.isEnabled || !settings?.couponsEnabled) {
     return {
       coupon: null,
       codeDoc: null,
@@ -274,7 +274,7 @@ export async function findEligibleAndAutoApplyCoupons(params: {
     LoyaltySettings.findOne({ restaurantId }).select('isEnabled couponsEnabled').lean(),
     isKillSwitchActive('COUPON_KILL_SWITCH'),
   ]);
-  if (killed || settings?.isEnabled === false || settings?.couponsEnabled === false) {
+  if (killed || !settings?.isEnabled || !settings?.couponsEnabled) {
     return { autoApply: null, suggestions: [] };
   }
 
@@ -388,7 +388,7 @@ export async function reserveOrCommitCoupon(params: {
       .select('isEnabled couponsEnabled')
       .session(session)
       .lean();
-    if (cSettings?.isEnabled === false || cSettings?.couponsEnabled === false) {
+    if (!cSettings?.isEnabled || !cSettings?.couponsEnabled) {
       throw new AppError('Coupons module is currently disabled', 400, 'COUPONS_DISABLED');
     }
   }

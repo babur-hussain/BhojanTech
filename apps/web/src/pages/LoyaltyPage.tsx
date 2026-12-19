@@ -485,8 +485,8 @@ export default function LoyaltyPage({
         maxRedemptionPercent: Number(settings.maxRedemptionPercent),
         expiryMonths: Number(settings.expiryMonths),
         maxManualAdjustmentPoints: Number(settings.maxManualAdjustmentPoints),
-        rewardsEnabled: settings.rewardsEnabled !== false,
-        stampsEnabled: settings.stampsEnabled !== false,
+        rewardsEnabled: Boolean(settings.rewardsEnabled),
+        stampsEnabled: Boolean(settings.stampsEnabled),
         refundPointsOnVoucherExpiry: Boolean(settings.refundPointsOnVoucherExpiry),
         voucherExtensionDaysOnOrderCancel: Number(settings.voucherExtensionDaysOnOrderCancel ?? 7),
         maxActiveVouchersPerCustomer: Number(settings.maxActiveVouchersPerCustomer ?? 10),
@@ -1148,7 +1148,7 @@ export default function LoyaltyPage({
             <label className="flex items-center gap-2 text-sm font-bold">
               <input
                 type="checkbox"
-                checked={settings.isEnabled !== false}
+                checked={Boolean(settings.isEnabled)}
                 onChange={(e) => setSettings({ ...settings, isEnabled: e.target.checked })}
               />
               Loyalty Program Enabled
@@ -1330,7 +1330,7 @@ export default function LoyaltyPage({
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
-                checked={settings.rewardsEnabled !== false}
+                checked={Boolean(settings.rewardsEnabled)}
                 onChange={(e) => setSettings({ ...settings, rewardsEnabled: e.target.checked })}
               />
               Rewards Catalogue Enabled
@@ -1338,7 +1338,7 @@ export default function LoyaltyPage({
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
-                checked={settings.stampsEnabled !== false}
+                checked={Boolean(settings.stampsEnabled)}
                 onChange={(e) => setSettings({ ...settings, stampsEnabled: e.target.checked })}
               />
               Stamp Cards Enabled

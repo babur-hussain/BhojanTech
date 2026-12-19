@@ -255,7 +255,7 @@ export const redeemCustomerPoints = async (req: AuthRequest, res: Response) => {
         const restaurantId = req.user!.restaurantId as string;
 
         const settings = await getOrInitSettings(restaurantId);
-        if (settings.isEnabled === false) {
+        if (!settings.isEnabled) {
             return res.status(400).json({ error: 'Loyalty program is currently disabled' });
         }
 
