@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import FastImage from 'react-native-fast-image';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../constants/theme';
 import { getMediaUrl } from '../constants/api';
 import { MenuItem } from '../types';
@@ -27,7 +28,11 @@ function MenuItemCard({ item, onPress, cartCount = 0 }: MenuItemCardProps) {
             activeOpacity={0.75}
         >
             {resolvedImage ? (
-                <Image source={{ uri: resolvedImage }} style={styles.image} resizeMode="cover" />
+                <FastImage
+                    source={{ uri: resolvedImage, priority: FastImage.priority.normal, cache: FastImage.cacheControl.immutable }}
+                    style={styles.image}
+                    resizeMode={FastImage.resizeMode.cover}
+                />
             ) : (
                 <View style={styles.imagePlaceholder}>
                     <Text style={styles.placeholderEmoji}>🍛</Text>

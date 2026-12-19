@@ -480,6 +480,10 @@ export default function DirectPOSScreen() {
                 <FlatList
                     data={filteredMenu}
                     keyExtractor={(item) => item.id}
+                    removeClippedSubviews
+                    initialNumToRender={12}
+                    maxToRenderPerBatch={10}
+                    windowSize={7}
                     contentContainerStyle={[styles.list, cartCount > 0 && { paddingBottom: 110 }]}
                     refreshControl={
                         <RefreshControl
@@ -567,6 +571,10 @@ export default function DirectPOSScreen() {
                 <FlatList
                     data={filteredRetail}
                     keyExtractor={(item) => item._id}
+                    removeClippedSubviews
+                    initialNumToRender={12}
+                    maxToRenderPerBatch={10}
+                    windowSize={7}
                     contentContainerStyle={[styles.list, cartCount > 0 && { paddingBottom: 110 }]}
                     refreshControl={
                         <RefreshControl

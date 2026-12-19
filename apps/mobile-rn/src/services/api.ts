@@ -76,18 +76,25 @@ export class ApiError extends Error {
  */
 export function normalizeDocIds<T>(value: T): T {
     if (Array.isArray(value)) {
-        return value.map((item) => normalizeDocIds(item)) as unknown as T;
+        for (let i = 0; i < value.length; i++) {
+            normalizeDocIds(value[i]);
+        }
+        return value;
     }
     if (value && typeof value === 'object') {
         const obj = value as Record<string, any>;
-        const out: Record<string, any> = {};
-        for (const key of Object.keys(obj)) {
-            out[key] = normalizeDocIds(obj[key]);
+        const keys = Object.keys(obj);
+        for (let i = 0; i < keys.length; i++) {
+            normalizeDocIds(obj[keys[i]]);
         }
-        if (out._id !== undefined && out.id === undefined) {
-            out.id = String(out._id);
+        if (obj._id !== undefined && obj.id === undefined) {
+            if (Object.isExtensible(obj)) {
+                obj.id = String(obj._id);
+            } else {
+                return { ...obj, id: String(obj._id) } as unknown as T;
+            }
         }
-        return out as T;
+        return obj as T;
     }
     return value;
 }

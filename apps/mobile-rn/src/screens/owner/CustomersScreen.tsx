@@ -362,6 +362,10 @@ export default function CustomersScreen() {
             <FlatList
                 data={customers}
                 keyExtractor={(item) => item._id}
+                removeClippedSubviews
+                initialNumToRender={12}
+                maxToRenderPerBatch={10}
+                windowSize={7}
                 contentContainerStyle={styles.list}
                 refreshControl={
                     <RefreshControl

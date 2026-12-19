@@ -251,6 +251,10 @@ export default function MenuManageScreen() {
             <FlatList
                 data={filteredItems}
                 keyExtractor={(item) => item.id}
+                removeClippedSubviews
+                initialNumToRender={12}
+                maxToRenderPerBatch={10}
+                windowSize={7}
                 contentContainerStyle={{ paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xxxl }}
                 refreshing={isLoading}
                 onRefresh={fetchMenu}

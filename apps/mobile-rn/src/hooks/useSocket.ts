@@ -15,6 +15,7 @@ export function useSocket() {
     const incrementUnread = useNotificationsStore((s) => s.increment);
 
     useEffect(() => {
+        let menuDebounceTimer: ReturnType<typeof setTimeout> | null = null;
         const unsubs = [
             onSocketEvent(SocketEvents.ORDER_UPDATE, (data: any) => {
                 if (data?.order) {
@@ -49,10 +50,16 @@ export function useSocket() {
                 ReactNativeHapticFeedback.trigger('notificationSuccess');
             }),
             onSocketEvent(SocketEvents.MENU_UPDATE, () => {
-                useMenuStore.getState().fetchMenu();
+                if (menuDebounceTimer) clearTimeout(menuDebounceTimer);
+                menuDebounceTimer = setTimeout(() => {
+                    useMenuStore.getState().fetchMenu();
+                }, 300);
             }),
         ];
 
-        return () => unsubs.forEach((unsub) => unsub());
+        return () => {
+            if (menuDebounceTimer) clearTimeout(menuDebounceTimer);
+            unsubs.forEach((unsub) => unsub());
+        };
     }, []);
 }

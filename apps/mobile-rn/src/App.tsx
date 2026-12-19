@@ -39,16 +39,8 @@ export default function App() {
         // Setup push notification handlers
         const unsubForeground = setupForegroundHandler();
 
-        // Request notification permission and get FCM token
-        requestNotificationPermission().then((enabled) => {
-            if (enabled) {
-                getFCMToken().then((token) => {
-                    if (token && useAuthStore.getState().isAuthenticated) {
-                        registerDeviceTokenWithBackend(token);
-                    }
-                });
-            }
-        });
+        // Request notification permission on launch; token registration runs in the auth effect once signed in
+        requestNotificationPermission().catch(() => {});
 
         // Setup Offline Connectivity Listener
         const unsubNetInfo = setupConnectivityListener((connected) => {

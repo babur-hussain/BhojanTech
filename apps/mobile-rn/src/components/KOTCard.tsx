@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { AppState, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
 import { KOT, KOTItem } from '../types';
 import { timeAgo } from '../utils/formatters';
@@ -23,10 +23,12 @@ function KOTCard({ kot, onItemPress, onNotifyReady }: KOTCardProps) {
 
     useEffect(() => {
         const checkTime = () => {
+            if (AppState.currentState !== 'active') return;
             const diff = Date.now() - new Date(kot.createdAt).getTime();
             setIsLate(diff > 15 * 60 * 1000);
         };
-        checkTime();
+        const diff = Date.now() - new Date(kot.createdAt).getTime();
+        setIsLate(diff > 15 * 60 * 1000);
         const interval = setInterval(checkTime, 60000);
         return () => clearInterval(interval);
     }, [kot.createdAt]);
