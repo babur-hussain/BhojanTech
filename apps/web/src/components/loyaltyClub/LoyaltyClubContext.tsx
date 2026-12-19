@@ -10,7 +10,9 @@ export type LoyaltyClubSection =
   | 'messaging'
   | 'campaigns'
   | 'members'
-  | 'insights';
+  | 'insights'
+  | 'setup'
+  | 'ops';
 
 export interface LoyaltyClubModuleFlags {
   loyalty: boolean;

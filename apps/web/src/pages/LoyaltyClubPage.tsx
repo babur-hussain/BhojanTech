@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Award,
@@ -14,6 +15,7 @@ import {
   MessageSquare,
   RefreshCw,
   Save,
+  Settings,
   ShieldCheck,
   Sparkles,
   Ticket,
@@ -30,6 +32,9 @@ import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 import PageLoader from '../components/PageLoader';
 import CustomerDetailPanel from '../components/CustomerDetailPanel';
 import MembersDirectory from '../components/loyaltyClub/MembersDirectory';
+import { HubQuickActionsBar } from '../components/loyaltyClub/HubQuickActionsBar';
+import { UnifiedSetupTab } from '../components/loyaltyClub/UnifiedSetupTab';
+import { OpsReadinessTab } from '../components/loyaltyClub/OpsReadinessTab';
 import {
   LoyaltyClubProvider,
   type LoyaltyClubContextValue,
@@ -54,7 +59,9 @@ type CanonicalSection =
   | 'wallet'
   | 'messaging'
   | 'members'
-  | 'insights';
+  | 'insights'
+  | 'setup'
+  | 'ops';
 
 const VALID_SECTIONS: LoyaltyClubSection[] = [
   'hub',
@@ -66,6 +73,8 @@ const VALID_SECTIONS: LoyaltyClubSection[] = [
   'campaigns',
   'members',
   'insights',
+  'setup',
+  'ops',
 ];
 
 function formatInrCompact(value: number | undefined | null): string {
@@ -90,6 +99,21 @@ export default function LoyaltyClubPage() {
   const canManageLoyalty = hasAnyPerm([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]);
   const canManageCoupons = hasAnyPerm([Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE]);
   const canManageWallet = hasAnyPerm([Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE]);
+  const canWalletTopup = hasAnyPerm([
+    Permission.WALLET_TOPUP,
+    Permission.WALLET_MANAGE,
+    Permission.SETTINGS_MANAGE,
+  ]);
+  const canWalletApprove = hasAnyPerm([
+    Permission.WALLET_APPROVE,
+    Permission.WALLET_MANAGE,
+    Permission.SETTINGS_MANAGE,
+  ]);
+  const canIssueGiftCard = hasAnyPerm([
+    Permission.WALLET_TOPUP,
+    Permission.WALLET_MANAGE,
+    Permission.SETTINGS_MANAGE,
+  ]);
   const canManageMessaging = hasAnyPerm([Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE]);
   const canViewCampaigns = hasAnyPerm([
     Permission.MARKETING_MANAGE,
@@ -105,6 +129,14 @@ export default function LoyaltyClubPage() {
   ]);
   const canViewInsights = hasAnyPerm([Permission.ANALYTICS_VIEW]);
   const canManageSettings = hasAnyPerm([Permission.SETTINGS_MANAGE]);
+  const canViewSetup =
+    canManageSettings ||
+    canManageLoyalty ||
+    canManageWallet ||
+    canManageMessaging ||
+    canViewMembers;
+  const canViewOps = isOwner || canManageSettings || canManageLoyalty;
+  const [isSetupDirty, setIsSetupDirty] = useState(false);
 
   // Branches & restaurant identity
   const [restaurantName, setRestaurantName] = useState<string>('Restaurant');
@@ -264,8 +296,19 @@ export default function LoyaltyClubPage() {
 
   const navigateToSection = useCallback(
     (section: LoyaltyClubSection, opts?: NavigateSectionOptions) => {
-      const next = new URLSearchParams(searchParams);
       const targetSection = section === 'campaigns' ? 'messaging' : section;
+      if (activeSection === 'setup' && targetSection !== 'setup' && isSetupDirty) {
+        if (
+          !window.confirm(
+            'You have unsaved changes in Club Setup. Discard unsaved changes and switch tabs?'
+          )
+        ) {
+          return;
+        }
+        setIsSetupDirty(false);
+      }
+
+      const next = new URLSearchParams(searchParams);
       const targetSubtab =
         opts?.subtab ?? (section === 'campaigns' ? 'campaigns' : undefined);
 
@@ -303,7 +346,7 @@ export default function LoyaltyClubPage() {
 
       setSearchParams(next);
     },
-    [searchParams, activeSection, setSearchParams]
+    [searchParams, activeSection, isSetupDirty, setSearchParams]
   );
 
   const setSubtab = useCallback(
@@ -366,6 +409,7 @@ export default function LoyaltyClubPage() {
     Permission.CUSTOMER_VIEW,
     Permission.INVOICE_CREATE,
   ]);
+  const canReadWalletSettings = canManageWallet || canWalletTopup || canIssueGiftCard;
 
   const loadHub = useCallback(async () => {
     setLoading(true);
@@ -381,7 +425,7 @@ export default function LoyaltyClubPage() {
         aiRes,
       ] = await Promise.all([
         canReadLoyaltySettings ? api.get('/loyalty/settings').catch(() => null) : Promise.resolve(null),
-        canManageWallet ? api.get('/wallet/settings').catch(() => null) : Promise.resolve(null),
+        canReadWalletSettings ? api.get('/wallet/settings').catch(() => null) : Promise.resolve(null),
         canManageMessaging ? api.get('/messaging/settings').catch(() => null) : Promise.resolve(null),
         canManageLoyalty
           ? api.get(`/loyalty/overview?range=30d${branchQs}`).catch(() => null)
@@ -426,6 +470,7 @@ export default function LoyaltyClubPage() {
     }
   }, [
     canReadLoyaltySettings,
+    canReadWalletSettings,
     canManageLoyalty,
     canManageWallet,
     canManageMessaging,
@@ -507,10 +552,10 @@ export default function LoyaltyClubPage() {
   const navTabs = useMemo(
     () =>
       [
-        { id: 'hub' as CanonicalSection, label: 'Club Hub & Setup', icon: LayoutGrid, allowed: true },
+        { id: 'hub' as CanonicalSection, label: 'Hub', icon: LayoutGrid, allowed: true },
         {
           id: 'loyalty' as CanonicalSection,
-          label: 'Points, Tiers & Rules',
+          label: 'Points & Tiers',
           icon: Award,
           allowed: canManageLoyalty,
         },
@@ -522,7 +567,7 @@ export default function LoyaltyClubPage() {
         },
         {
           id: 'coupons' as CanonicalSection,
-          label: 'Coupons & Promos',
+          label: 'Coupons',
           icon: Ticket,
           allowed: canManageCoupons,
         },
@@ -546,9 +591,21 @@ export default function LoyaltyClubPage() {
         },
         {
           id: 'insights' as CanonicalSection,
-          label: 'Insights & Alerts',
+          label: 'Insights',
           icon: BarChart2,
           allowed: canViewInsights,
+        },
+        {
+          id: 'setup' as CanonicalSection,
+          label: 'Setup & Toggles',
+          icon: Settings,
+          allowed: canViewSetup,
+        },
+        {
+          id: 'ops' as CanonicalSection,
+          label: 'Ops & Readiness',
+          icon: Activity,
+          allowed: canViewOps,
         },
       ].filter((t) => t.allowed),
     [
@@ -559,6 +616,8 @@ export default function LoyaltyClubPage() {
       canViewCampaigns,
       canViewMembers,
       canViewInsights,
+      canViewSetup,
+      canViewOps,
     ]
   );
 
@@ -711,7 +770,7 @@ export default function LoyaltyClubPage() {
                   {openIncidentsCount > 0 && canManageLoyalty && (
                     <button
                       type="button"
-                      onClick={() => navigateToSection('loyalty', { subtab: 'overview' })}
+                      onClick={() => navigateToSection('ops')}
                       className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 hover:bg-amber-200"
                     >
                       <AlertTriangle size={11} /> {openIncidentsCount} Open Incident
@@ -776,8 +835,8 @@ export default function LoyaltyClubPage() {
             </div>
           </div>
 
-          {/* Section Tabs */}
-          <div className="flex gap-1.5 bg-gray-100 p-1 rounded-xl overflow-x-auto">
+          {/* Section Tabs (clean horizontal scroll on tablet/narrow screens) */}
+          <div className="flex flex-nowrap gap-1.5 bg-gray-100 p-1 rounded-xl overflow-x-auto">
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeSection === tab.id;
@@ -786,7 +845,7 @@ export default function LoyaltyClubPage() {
                   key={tab.id}
                   type="button"
                   onClick={() => navigateToSection(tab.id)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition ${
                     active
                       ? 'bg-white text-maroon shadow-sm'
                       : 'text-gray-600 hover:text-gray-900 hover:bg-white/50'
@@ -803,6 +862,15 @@ export default function LoyaltyClubPage() {
         {/* Hub Content */}
         {activeSection === 'hub' && (
           <div className="space-y-6">
+            {/* Permission-gated Hub Quick Actions Bar */}
+            <HubQuickActionsBar
+              canWalletTopup={canWalletTopup}
+              canIssueGiftCard={canIssueGiftCard}
+              canAdjustPoints={canManageLoyalty}
+              canGiftVoucher={canManageLoyalty}
+              canApproveWallet={canWalletApprove}
+              onActionSuccess={loadHub}
+            />
             {/* KPI Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-sm">
@@ -868,13 +936,13 @@ export default function LoyaltyClubPage() {
                     {canManageSettings ? 'Loading readiness...' : 'Settings access required'}
                   </p>
                 )}
-                {canManageLoyalty && (
+                {canViewOps && (
                   <button
                     type="button"
-                    onClick={() => navigateToSection('loyalty', { subtab: 'readiness' })}
+                    onClick={() => navigateToSection('ops')}
                     className="text-[11px] font-bold text-maroon hover:underline mt-1.5 inline-flex items-center gap-1"
                   >
-                    Open Readiness Checklist <ArrowRight size={11} />
+                    Open Ops &amp; Readiness <ArrowRight size={11} />
                   </button>
                 )}
               </div>
@@ -897,13 +965,23 @@ export default function LoyaltyClubPage() {
                       feature stage when ready.
                     </p>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={savingFlags}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-maroon text-white text-xs font-bold hover:bg-maroon/90 disabled:opacity-50"
-                  >
-                    <Save size={14} /> {savingFlags ? 'Saving...' : 'Save Configuration'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigateToSection('setup')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50"
+                    >
+                      <Settings size={13} /> All Settings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveMasterModules}
+                      disabled={savingFlags}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-maroon text-white text-xs font-bold hover:bg-maroon/90 disabled:opacity-50"
+                    >
+                      <Save size={14} /> {savingFlags ? 'Saving...' : 'Save Configuration'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -1031,7 +1109,50 @@ export default function LoyaltyClubPage() {
         )}
 
         {activeSection !== 'hub' && (
-          <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 md:p-6">
+          <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 md:p-6 space-y-4">
+            {/* Module-Off Banner with one-click Enable in Setup */}
+            {(() => {
+              const disabledReason =
+                activeSection === 'loyalty' && !moduleFlags.loyalty
+                  ? 'Loyalty Points & Tiers module is currently turned off.'
+                  : activeSection === 'rewards' &&
+                      !moduleFlags.rewards &&
+                      !moduleFlags.stamps &&
+                      !moduleFlags.milestones
+                    ? 'Rewards Catalogue, Stamp Cards, and Milestones are currently turned off.'
+                    : activeSection === 'coupons' && !moduleFlags.coupons
+                      ? 'Coupons & Promos module is currently turned off.'
+                      : activeSection === 'wallet' &&
+                          !moduleFlags.wallet &&
+                          !moduleFlags.giftcards
+                        ? 'Store Wallet and Gift Cards are currently turned off.'
+                        : activeSection === 'messaging' &&
+                            messagingSettings &&
+                            !messagingSettings.messagingEnabled
+                          ? 'WhatsApp / SMS Messaging is currently turned off.'
+                          : activeSection === 'insights' && !moduleFlags.insights
+                            ? 'Insights & NBO module is currently turned off.'
+                            : null;
+              if (!disabledReason) return null;
+              return (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                  <span className="inline-flex items-center gap-2 font-semibold">
+                    <AlertTriangle size={15} className="text-amber-600 shrink-0" />
+                    {disabledReason}
+                  </span>
+                  {canManageSettings && (
+                    <button
+                      type="button"
+                      onClick={() => navigateToSection('setup')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-maroon text-white font-bold hover:bg-maroon/90 shrink-0"
+                    >
+                      Enable in Setup <ArrowRight size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+
             <Suspense fallback={<PageLoader />}>
               {activeSection === 'loyalty' && canManageLoyalty && (
                 <LoyaltyPage embedded branchId={selectedBranchId} />
@@ -1057,6 +1178,10 @@ export default function LoyaltyClubPage() {
               {activeSection === 'insights' && canViewInsights && (
                 <Insights embedded branchId={selectedBranchId} />
               )}
+              {activeSection === 'setup' && canViewSetup && (
+                <UnifiedSetupTab onDirtyChange={setIsSetupDirty} />
+              )}
+              {activeSection === 'ops' && canViewOps && <OpsReadinessTab />}
             </Suspense>
           </div>
         )}
