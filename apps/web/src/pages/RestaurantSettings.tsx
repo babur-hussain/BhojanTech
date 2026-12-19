@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { api, getMediaUrl } from '../utils/api';
 import { UpiQrCode } from '../components/UpiQrCode';
-import { Save, Store, CreditCard, FileText, MapPin, Loader2, CheckCircle, AlertCircle, QrCode, Printer, Wifi, WifiOff, RefreshCw, Settings, BookOpen, Plus, X, Award, Upload, Trash2, Clock } from 'lucide-react';
+import { Save, Store, CreditCard, FileText, MapPin, Loader2, CheckCircle, AlertCircle, QrCode, Printer, Wifi, WifiOff, RefreshCw, Settings, BookOpen, Plus, X, Award, Upload, Trash2, Clock, ArrowRight } from 'lucide-react';
 import { useQZTray } from '../hooks/useQZTray';
 import { printTestReceipt } from '../utils/thermalPrint';
 
@@ -42,41 +43,35 @@ const INITIAL: RestaurantForm = {
   gstLineLevelDiscountAllocation: false,
 };
 
-interface LoyaltyForm {
+interface LoyaltySummary {
+  programName: string;
   isEnabled: boolean;
   pointsPerRupee: number;
   pointsPerRupeeRedemption: number;
-  minimumRedemptionPoints: number;
-  maxRedemptionPercent: number;
-  firstVisitBonusPoints: number;
-  referralBonusPoints: number;
-  refereeBonusPoints: number;
-  birthdayMultiplier: number;
-  expiryMonths: number;
   tierMode: 'LIFETIME' | 'ROLLING';
-  tierWindowMonths: number;
-  tierGraceDays: number;
+  couponsEnabled: boolean;
+  rewardsEnabled: boolean;
+  stampsEnabled: boolean;
+  milestonesEnabled: boolean;
+  insightsEnabled: boolean;
 }
 
-const INITIAL_LOYALTY: LoyaltyForm = {
+const INITIAL_LOYALTY_SUMMARY: LoyaltySummary = {
+  programName: 'Loyalty Club',
   isEnabled: true,
   pointsPerRupee: 0.1,
   pointsPerRupeeRedemption: 10,
-  minimumRedemptionPoints: 500,
-  maxRedemptionPercent: 100,
-  firstVisitBonusPoints: 500,
-  referralBonusPoints: 200,
-  refereeBonusPoints: 0,
-  birthdayMultiplier: 3,
-  expiryMonths: 12,
   tierMode: 'LIFETIME',
-  tierWindowMonths: 12,
-  tierGraceDays: 30
+  couponsEnabled: false,
+  rewardsEnabled: false,
+  stampsEnabled: false,
+  milestonesEnabled: false,
+  insightsEnabled: true,
 };
 
 export default function RestaurantSettings() {
   const [form, setForm] = useState<RestaurantForm>(INITIAL);
-  const [loyaltyForm, setLoyaltyForm] = useState<LoyaltyForm>(INITIAL_LOYALTY);
+  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary>(INITIAL_LOYALTY_SUMMARY);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -138,20 +133,17 @@ export default function RestaurantSettings() {
 
         const lData = resLoyalty.data?.settings;
         if (lData) {
-          setLoyaltyForm({
+          setLoyaltySummary({
+            programName: lData.programName || 'Loyalty Club',
             isEnabled: lData.isEnabled ?? true,
             pointsPerRupee: lData.pointsPerRupee ?? 0.1,
             pointsPerRupeeRedemption: lData.pointsPerRupeeRedemption ?? 10,
-            minimumRedemptionPoints: lData.minimumRedemptionPoints ?? 500,
-            maxRedemptionPercent: lData.maxRedemptionPercent ?? 100,
-            firstVisitBonusPoints: lData.firstVisitBonusPoints ?? 500,
-            referralBonusPoints: lData.referralBonusPoints ?? 200,
-            refereeBonusPoints: lData.refereeBonusPoints ?? 0,
-            birthdayMultiplier: lData.birthdayMultiplier ?? 3,
-            expiryMonths: lData.expiryMonths ?? 12,
             tierMode: lData.tierMode ?? 'LIFETIME',
-            tierWindowMonths: lData.tierWindowMonths ?? 12,
-            tierGraceDays: lData.tierGraceDays ?? 30
+            couponsEnabled: Boolean(lData.couponsEnabled),
+            rewardsEnabled: Boolean(lData.rewardsEnabled),
+            stampsEnabled: Boolean(lData.stampsEnabled),
+            milestonesEnabled: Boolean(lData.milestonesEnabled),
+            insightsEnabled: lData.insightsEnabled !== false,
           });
         }
       } catch {
@@ -196,10 +188,7 @@ export default function RestaurantSettings() {
 
     try {
       setSaving(true);
-      await Promise.all([
-        api.patch('/restaurant/info', form),
-        api.put('/loyalty/settings', loyaltyForm)
-      ]);
+      await api.patch('/restaurant/info', form);
       try {
         if (form.printerName.trim()) {
           localStorage.setItem('qz_receipt_printer', form.printerName.trim());
@@ -779,184 +768,61 @@ export default function RestaurantSettings() {
             </div>
           </div>
 
-          {/* Loyalty & CRM Tab */}
+          {/* Loyalty & CRM Tab (Slim Summary Card — Single Source of Truth in /loyalty-club?section=setup) */}
           <div className={activeTab === 'loyalty' ? 'block' : 'hidden'}>
-            <div className="space-y-6">
-              {/* Program Toggle */}
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
                 <div>
-                  <h2 className="font-bold text-gray-800 text-base">Enable Loyalty Program</h2>
-                  <p className="text-xs text-gray-500 mt-0.5">When disabled, customers do not earn points, redeem points, or receive tier discounts.</p>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={loyaltyForm.isEnabled}
-                    onChange={e => setLoyaltyForm(f => ({ ...f, isEnabled: e.target.checked }))}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:bg-maroon after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-                </label>
-              </div>
-
-              {/* Rolling Tiers & Link to Loyalty Engine */}
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b bg-gray-50 flex items-center justify-between gap-4">
-                  <div>
-                    <h2 className="font-bold text-gray-800 text-lg">Tier Calculation Mode</h2>
-                    <p className="text-xs text-gray-500">Choose lifetime spend or rolling window with grace period.</p>
-                  </div>
-                  <a
-                    href="/loyalty"
-                    className="px-3.5 py-2 bg-maroon text-white rounded-xl text-xs font-bold hover:bg-maroon/90 shrink-0"
-                  >
-                    Open Loyalty Engine →
-                  </a>
-                </div>
-                <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tier Mode</label>
-                    <select
-                      value={loyaltyForm.tierMode}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, tierMode: e.target.value as 'LIFETIME' | 'ROLLING' }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-bold text-gray-900 text-lg">
+                      {loyaltySummary.programName}
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        loyaltySummary.isEnabled
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-gray-100 text-gray-600'
+                      }`}
                     >
-                      <option value="LIFETIME">LIFETIME</option>
-                      <option value="ROLLING">ROLLING</option>
-                    </select>
+                      {loyaltySummary.isEnabled ? 'Active' : 'Paused'}
+                    </span>
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Window (Months)</label>
-                    <input
-                      type="number" min="1" max="60" value={loyaltyForm.tierWindowMonths}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, tierWindowMonths: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Grace Period (Days)</label>
-                    <input
-                      type="number" min="0" max="180" value={loyaltyForm.tierGraceDays}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, tierGraceDays: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    All Loyalty, Tiers, Rewards, Coupons, Wallet, Gift Cards, Messaging &amp; Insights settings are now managed in one unified command center.
+                  </p>
                 </div>
+                <Link
+                  to="/loyalty-club?section=setup"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-maroon text-white rounded-xl text-xs font-bold hover:bg-maroon/90 shrink-0"
+                >
+                  Open Loyalty Club Setup <ArrowRight size={14} />
+                </Link>
               </div>
 
-              {/* Earning Rules */}
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b bg-gray-50">
-                  <h2 className="font-bold text-gray-800 text-lg">Points Earning Rules</h2>
-                  <p className="text-xs text-gray-500">Configure how customers earn loyalty points on their bills.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
+                  <p className="text-gray-500 font-semibold">Earn &amp; Redeem Rate</p>
+                  <p className="text-sm font-black text-gray-900 mt-1">
+                    {loyaltySummary.pointsPerRupee} pts/₹1 · {loyaltySummary.pointsPerRupeeRedemption} pts = ₹1
+                  </p>
                 </div>
-                <div className="p-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Earning Rate (Points per ₹1 Spent)</label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="number" step="0.01" value={loyaltyForm.pointsPerRupee}
-                        onChange={e => setLoyaltyForm(f => ({ ...f, pointsPerRupee: +e.target.value }))}
-                        className="w-48 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon transition"
-                      />
-                      <span className="text-sm font-medium text-gray-600">
-                        = 1 point for every ₹{1 / (loyaltyForm.pointsPerRupee || 1)} spent
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-400 mt-2">Example: 0.1 means customer gets 10 points on a ₹100 bill.</p>
-                  </div>
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
+                  <p className="text-gray-500 font-semibold">Tier Progression Mode</p>
+                  <p className="text-sm font-black text-gray-900 mt-1">{loyaltySummary.tierMode}</p>
                 </div>
-              </div>
-
-              {/* Redemption Rules */}
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b bg-gray-50">
-                  <h2 className="font-bold text-gray-800 text-lg">Points Redemption & Value</h2>
-                  <p className="text-xs text-gray-500">Configure how much points are worth and when they can be used.</p>
-                </div>
-                <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Redemption Value (Points = ₹1)</label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="number" step="1" value={loyaltyForm.pointsPerRupeeRedemption}
-                        onChange={e => setLoyaltyForm(f => ({ ...f, pointsPerRupeeRedemption: +e.target.value }))}
-                        className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                      />
-                    </div>
-                    <p className="text-xs text-gray-400 mt-2">Example: 10 means 10 points gives ₹1 discount.</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Minimum Points to Redeem</label>
-                    <input
-                      type="number" step="1" value={loyaltyForm.minimumRedemptionPoints}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, minimumRedemptionPoints: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                    <p className="text-xs text-gray-400 mt-2">Customers must have at least this many points to use them.</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Points Expiry (Months)</label>
-                    <input
-                      type="number" step="1" min="0" value={loyaltyForm.expiryMonths}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, expiryMonths: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                    <p className="text-xs text-gray-400 mt-2">Set to 0 to never expire points.</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Max Redemption (% of Bill)</label>
-                    <input
-                      type="number" step="1" min="0" max="100" value={loyaltyForm.maxRedemptionPercent}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, maxRedemptionPercent: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                    <p className="text-xs text-gray-400 mt-2">Maximum % of the bill (after other discounts) payable with points.</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bonus Rules */}
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b bg-gray-50">
-                  <h2 className="font-bold text-gray-800 text-lg">Bonus Features</h2>
-                  <p className="text-xs text-gray-500">Reward customers for special events.</p>
-                </div>
-                <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">First Visit Bonus Points</label>
-                    <input
-                      type="number" step="1" min="0" value={loyaltyForm.firstVisitBonusPoints}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, firstVisitBonusPoints: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Referrer Bonus Points</label>
-                    <input
-                      type="number" step="1" min="0" value={loyaltyForm.referralBonusPoints}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, referralBonusPoints: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Referee Bonus Points</label>
-                    <input
-                      type="number" step="1" min="0" value={loyaltyForm.refereeBonusPoints}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, refereeBonusPoints: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                    <p className="text-xs text-gray-400 mt-2">Awarded to new customer signing up with a code.</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Birthday Multiplier</label>
-                    <input
-                      type="number" step="0.1" value={loyaltyForm.birthdayMultiplier}
-                      onChange={e => setLoyaltyForm(f => ({ ...f, birthdayMultiplier: +e.target.value }))}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon transition"
-                    />
-                    <p className="text-xs text-gray-400 mt-2">Example: 2.0 = Double points.</p>
-                  </div>
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
+                  <p className="text-gray-500 font-semibold">Active Sub-Modules</p>
+                  <p className="text-sm font-black text-gray-900 mt-1">
+                    {[
+                      loyaltySummary.couponsEnabled && 'Coupons',
+                      loyaltySummary.rewardsEnabled && 'Rewards',
+                      loyaltySummary.stampsEnabled && 'Stamps',
+                      loyaltySummary.milestonesEnabled && 'Milestones',
+                      loyaltySummary.insightsEnabled && 'Insights',
+                    ]
+                      .filter(Boolean)
+                      .join(', ') || 'Core Points Only'}
+                  </p>
                 </div>
               </div>
             </div>
