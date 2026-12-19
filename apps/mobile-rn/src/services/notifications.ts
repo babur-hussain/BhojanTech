@@ -22,6 +22,7 @@ import {
     AuthorizationStatus,
 } from '@react-native-firebase/messaging';
 import { api } from './api';
+import { Endpoints } from '../constants/api';
 
 // ─── Android Notification Channels ──────────────────────────────────────────
 export const NotificationChannels = {
@@ -69,7 +70,7 @@ export async function registerDeviceTokenWithBackend(
     branchId?: string
 ): Promise<void> {
     try {
-        await api('/push/register-token', {
+        await api(Endpoints.PUSH_REGISTER, {
             method: 'POST',
             body: {
                 token,
@@ -84,7 +85,7 @@ export async function registerDeviceTokenWithBackend(
 
 export async function unregisterDeviceTokenFromBackend(token: string): Promise<void> {
     try {
-        await api('/push/unregister-token', {
+        await api(Endpoints.PUSH_UNREGISTER, {
             method: 'POST',
             body: { token },
         });

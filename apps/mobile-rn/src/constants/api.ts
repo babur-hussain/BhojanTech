@@ -22,6 +22,8 @@ export const Endpoints = {
     AUTH_REFRESH: '/api/auth/refresh',
     AUTH_PREFERENCES: '/api/auth/preferences',
     AUTH_INVITE_STAFF: '/api/auth/invite-staff',
+    PUSH_REGISTER: '/api/push/register-token',
+    PUSH_UNREGISTER: '/api/push/unregister-token',
 
     // Restaurant & Branches
     RESTAURANT_CREATE: '/api/restaurant',

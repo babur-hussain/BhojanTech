@@ -29,6 +29,8 @@ import { bootstrapAuthSession } from './hooks/useAuth';
 
 export default function App() {
     const restaurantId = useAuthStore((s) => s.user?.restaurantId);
+    const userRole = useAuthStore((s) => s.user?.role);
+    const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
     useEffect(() => {
         // Restore persisted auth session and listen to Firebase Auth state
@@ -40,7 +42,11 @@ export default function App() {
         // Request notification permission and get FCM token
         requestNotificationPermission().then((enabled) => {
             if (enabled) {
-                getFCMToken();
+                getFCMToken().then((token) => {
+                    if (token && useAuthStore.getState().isAuthenticated) {
+                        registerDeviceTokenWithBackend(token);
+                    }
+                });
             }
         });
 
@@ -61,8 +67,10 @@ export default function App() {
 
     // Subscribe to restaurant-specific FCM topic & register token with backend when authenticated
     useEffect(() => {
-        if (!restaurantId) return;
-        subscribeToRestaurant(restaurantId);
+        if (!isAuthenticated) return;
+        if (restaurantId) {
+            subscribeToRestaurant(restaurantId, userRole);
+        }
         getFCMToken().then((token) => {
             if (token) {
                 registerDeviceTokenWithBackend(token);
@@ -72,7 +80,7 @@ export default function App() {
         return () => {
             unsubRefresh();
         };
-    }, [restaurantId]);
+    }, [isAuthenticated, restaurantId, userRole]);
 
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
