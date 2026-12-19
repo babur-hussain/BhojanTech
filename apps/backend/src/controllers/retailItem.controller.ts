@@ -88,7 +88,11 @@ export const listRetailItems = async (req: AuthRequest, res: Response) => {
 // ─── Lookup by barcode ───────────────────────────────────────────────────────
 export const lookupByBarcode = async (req: AuthRequest, res: Response) => {
   try {
-    const { barcode } = req.params;
+    const rawBarcode = req.params.barcode;
+    const barcode = typeof rawBarcode === 'string' ? rawBarcode.trim() : '';
+    if (!barcode || barcode.length > 128) {
+      return res.status(400).json({ error: 'Valid barcode is required' });
+    }
     const base = getBaseQuery(req);
     const item = await RetailItem.findOne({ ...base, barcode, isActive: true }).lean();
     if (!item) return res.status(404).json({ found: false });
@@ -110,15 +114,40 @@ export const createRetailItem = async (req: AuthRequest, res: Response) => {
       unit, stock, lowStockAlert, sku, barcode, hsnCode,
     } = req.body;
 
-    if (!name || priceINR == null) {
+    if (!name || typeof name !== 'string' || !name.trim() || priceINR == null) {
       return res.status(400).json({ error: 'name and priceINR are required' });
+    }
+
+    const parsedPrice = Number(priceINR);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      return res.status(400).json({ error: 'priceINR must be a non-negative number' });
+    }
+
+    const parsedStock = stock !== undefined ? Number(stock) : 0;
+    if (!Number.isFinite(parsedStock) || parsedStock < 0) {
+      return res.status(400).json({ error: 'stock must be a non-negative number' });
+    }
+
+    const parsedLowStock = lowStockAlert !== undefined ? Number(lowStockAlert) : 5;
+    if (!Number.isFinite(parsedLowStock) || parsedLowStock < 0) {
+      return res.status(400).json({ error: 'lowStockAlert must be a non-negative number' });
+    }
+
+    if (costPriceINR !== undefined && costPriceINR !== null && (!Number.isFinite(Number(costPriceINR)) || Number(costPriceINR) < 0)) {
+      return res.status(400).json({ error: 'costPriceINR must be a non-negative number' });
+    }
+    if (mrp !== undefined && mrp !== null && (!Number.isFinite(Number(mrp)) || Number(mrp) < 0)) {
+      return res.status(400).json({ error: 'mrp must be a non-negative number' });
+    }
+    if (barcode !== undefined && typeof barcode === 'string' && barcode.trim().length > 128) {
+      return res.status(400).json({ error: 'barcode must be 128 characters or fewer' });
     }
 
     const branchId = getCreateBranchId(req);
     const base = { restaurantId: req.user!.restaurantId, branchId: branchId || undefined };
 
     // ── BARCODE DUPLICATE CHECK ──────────────────────────────────────────────
-    if (barcode && barcode.trim()) {
+    if (barcode && typeof barcode === 'string' && barcode.trim()) {
       const existing = await RetailItem.findOne({
         restaurantId: base.restaurantId,
         ...(branchId ? { branchId } : {}),
@@ -138,24 +167,23 @@ export const createRetailItem = async (req: AuthRequest, res: Response) => {
 
     const item = await RetailItem.create({
       ...base,
-      name,
+      name: name.trim(),
       description: description || undefined,
       brand: brand || undefined,
       category: category || 'General',
-      priceINR,
-      costPriceINR: costPriceINR || undefined,
-      mrp: mrp || undefined,
+      priceINR: parsedPrice,
+      costPriceINR: costPriceINR != null ? Number(costPriceINR) : undefined,
+      mrp: mrp != null ? Number(mrp) : undefined,
       taxInclusive: taxInclusive !== undefined ? taxInclusive : true,
       gstSlab: gstSlab ?? 18,
       unit: unit || 'pcs',
-      stock: stock !== undefined ? Number(stock) : 0,
-      lowStockAlert: lowStockAlert !== undefined ? Number(lowStockAlert) : 5,
+      stock: parsedStock,
+      lowStockAlert: parsedLowStock,
       sku: sku || undefined,
-      barcode: barcode?.trim() || undefined,
+      barcode: typeof barcode === 'string' ? barcode.trim() || undefined : undefined,
       hsnCode: hsnCode || undefined,
     });
 
-    const parsedStock = stock !== undefined ? Number(stock) : 0;
     // Log initial stock if stock > 0
     if (parsedStock > 0) {
       await writeStockLog({
@@ -190,6 +218,9 @@ export const createRetailItem = async (req: AuthRequest, res: Response) => {
 export const updateRetailItem = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid retail item ID' });
+    }
     const { stock: newStockRaw } = req.body;
 
     // First fetch current item so we can detect stock changes
@@ -201,17 +232,37 @@ export const updateRetailItem = async (req: AuthRequest, res: Response) => {
       'costPriceINR', 'mrpINR', 'gstSlab', 'hsnCode', 'lowStockAlert',
       'description', 'imageUrl', 'isActive',
     ];
+    const numericNonNegFields = new Set(['priceINR', 'costPriceINR', 'mrpINR', 'gstSlab', 'lowStockAlert']);
     const updatePayload: any = {};
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
-        updatePayload[field] = req.body[field];
+        if (numericNonNegFields.has(field) && req.body[field] !== null) {
+          const val = Number(req.body[field]);
+          if (!Number.isFinite(val) || val < 0 || (field === 'gstSlab' && val > 100)) {
+            return res.status(400).json({ error: `Invalid numeric value for ${field}` });
+          }
+          updatePayload[field] = val;
+        } else if (field === 'imageUrl' && typeof req.body[field] === 'string' && req.body[field].trim()) {
+          const trimmedUrl = req.body[field].trim();
+          if (!/^(https?:\/\/|\/uploads\/)/i.test(trimmedUrl)) {
+            return res.status(400).json({ error: 'Invalid imageUrl scheme' });
+          }
+          updatePayload[field] = trimmedUrl;
+        } else {
+          updatePayload[field] = req.body[field];
+        }
       }
     }
 
     // Allow stock override via edit form — log as CORRECTION
-    if (newStockRaw != null && newStockRaw !== '' && Number(newStockRaw) !== itemBefore.stock) {
-      const newStock = Math.max(0, Number(newStockRaw));
-      updatePayload.stock = newStock;
+    if (newStockRaw != null && newStockRaw !== '') {
+      const parsedNewStock = Number(newStockRaw);
+      if (!Number.isFinite(parsedNewStock) || parsedNewStock < 0) {
+        return res.status(400).json({ error: 'stock must be a non-negative number' });
+      }
+      if (parsedNewStock !== itemBefore.stock) {
+        updatePayload.stock = parsedNewStock;
+      }
     }
 
     const item = await RetailItem.findOneAndUpdate(
@@ -245,10 +296,15 @@ export const updateRetailItem = async (req: AuthRequest, res: Response) => {
 export const deleteRetailItem = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    await RetailItem.findOneAndUpdate(
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid retail item ID' });
+    }
+    const updated = await RetailItem.findOneAndUpdate(
       { _id: id, restaurantId: req.user!.restaurantId },
-      { isActive: false }
+      { isActive: false },
+      { new: true }
     );
+    if (!updated) return res.status(404).json({ error: 'Item not found' });
     return res.json({ success: true });
   } catch (err) {
     return res.status(500).json({ error: 'Server error' });
@@ -257,12 +313,19 @@ export const deleteRetailItem = async (req: AuthRequest, res: Response) => {
 
 // ─── Adjust stock (GRN / manual) — FULL AUDIT LOG ───────────────────────────
 // action: 'GRN' (scanner/receive), 'MANUAL_ADD', 'MANUAL_REMOVE', 'WASTAGE', 'CORRECTION'
+const ALLOWED_STOCK_ACTIONS = new Set(['GRN', 'MANUAL_ADD', 'MANUAL_REMOVE', 'SALE', 'WASTAGE', 'CORRECTION', 'INITIAL']);
 export const adjustStock = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid retail item ID' });
+    }
     const { delta, action = 'MANUAL_ADD', note } = req.body;
-    if (delta == null || !Number.isFinite(Number(delta))) {
-      return res.status(400).json({ error: 'Valid numeric delta is required' });
+    if (!ALLOWED_STOCK_ACTIONS.has(String(action))) {
+      return res.status(400).json({ error: 'Invalid stock adjustment action' });
+    }
+    if (delta == null || !Number.isFinite(Number(delta)) || Number(delta) === 0) {
+      return res.status(400).json({ error: 'Valid non-zero numeric delta is required' });
     }
     const deltaNum = Number(delta);
 
@@ -318,15 +381,22 @@ export const adjustStock = async (req: AuthRequest, res: Response) => {
 // Called when scanner finds existing item: receives qty and logs as GRN
 export const receiveStockByBarcode = async (req: AuthRequest, res: Response) => {
   try {
-    const { barcode } = req.params;
+    const rawBarcode = req.params.barcode;
+    const barcode = typeof rawBarcode === 'string' ? rawBarcode.trim() : '';
+    if (!barcode || barcode.length > 128) {
+      return res.status(400).json({ error: 'Valid barcode is required' });
+    }
     const { quantity, note, costPriceINR } = req.body;
 
-    if (!quantity || Number(quantity) <= 0) {
+    const qty = Number(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
       return res.status(400).json({ error: 'quantity must be a positive number' });
+    }
+    if (costPriceINR != null && (!Number.isFinite(Number(costPriceINR)) || Number(costPriceINR) < 0)) {
+      return res.status(400).json({ error: 'costPriceINR must be a non-negative number' });
     }
 
     const base = getBaseQuery(req);
-    const qty = Number(quantity);
 
     const { item, stockBefore } = await runInTransaction(async (session) => {
       const updateOps: any = { $inc: { stock: qty } };
@@ -335,7 +405,7 @@ export const receiveStockByBarcode = async (req: AuthRequest, res: Response) => 
       }
 
       const beforeDoc = await RetailItem.findOneAndUpdate(
-        { ...base, barcode: barcode.trim(), isActive: true },
+        { ...base, barcode, isActive: true },
         updateOps,
         { new: false, ...(session ? { session } : {}) }
       );
@@ -368,8 +438,11 @@ export const receiveStockByBarcode = async (req: AuthRequest, res: Response) => 
 export const getStockLog = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 50;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid retail item ID' });
+    }
+    const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 50)));
 
     const [logs, total] = await Promise.all([
       StockLog.find({ retailItemId: id, restaurantId: req.user!.restaurantId })

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import QRCode from 'qrcode';
 import { Table } from '../models/Table';
 
@@ -6,10 +7,18 @@ import { Table } from '../models/Table';
 export const generateTableQrCodeSVG = async (req: Request, res: Response) => {
     try {
         const { tableId } = req.params;
-        const table = await Table.findById(tableId);
+        if (!mongoose.Types.ObjectId.isValid(tableId)) {
+            return res.status(400).json({ error: 'Invalid table ID' });
+        }
+        const table = await Table.findById(tableId).lean();
 
         if (!table) {
             return res.status(404).json({ error: 'Table not found' });
+        }
+
+        const user = (req as any).user;
+        if (user && user.role !== 'SUPER_OWNER' && String(user.restaurantId) !== String(table.restaurantId)) {
+            return res.status(403).json({ error: 'Forbidden: Cannot access QR code for another restaurant' });
         }
 
         const baseUrl = process.env.CUSTOMER_APP_URL || 'https://customer.lfvs.in';
@@ -25,7 +34,9 @@ export const generateTableQrCodeSVG = async (req: Request, res: Response) => {
             margin: 1,
         });
 
-        res.setHeader('Content-Type', 'image/svg+xml');
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
         res.status(200).send(svgString);
     } catch (error) {
         console.error('QR Generate Error:', error);
@@ -40,22 +51,27 @@ export const downloadAllTableQRsPDF = async (req: Request, res: Response) => {
         // We already have pdfkit in dependencies from earlier.
         const PDFDocument = require('pdfkit');
         const { restaurantId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
+            return res.status(400).json({ error: 'Invalid restaurant ID' });
+        }
         const user = (req as any).user;
 
-        if (!user || (user.role !== 'SUPER_OWNER' && user.restaurantId !== restaurantId)) {
+        if (!user || (user.role !== 'SUPER_OWNER' && String(user.restaurantId) !== String(restaurantId))) {
             return res.status(403).json({ error: 'Forbidden: Cannot access QR codes for another restaurant' });
         }
 
-        const tables = await Table.find({ restaurantId }).sort({ number: 1 });
+        const tables = await Table.find({ restaurantId }).sort({ number: 1 }).lean();
 
         if (tables.length === 0) {
             return res.status(404).json({ error: 'No tables found for this restaurant' });
         }
 
         const doc = new PDFDocument({ margin: 30, size: 'A4' });
+        const safeRestaurantId = String(restaurantId).replace(/[^a-zA-Z0-9_-]/g, '');
 
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="Table-QRs-${restaurantId}.pdf"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', `attachment; filename="Table-QRs-${safeRestaurantId}.pdf"`);
 
         doc.pipe(res);
 

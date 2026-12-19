@@ -25,17 +25,17 @@ export const getCustomerAnalytics = async (req: AuthRequest, res: Response) => {
         ]);
 
         // --- Retention: first-time visitors in 30-60 days ago window who returned within 30 days ---
-        const cohortCustomers = decryptCustomerList(
-            await Customer.find({
+        const [cohortSize, retained] = await Promise.all([
+            Customer.countDocuments({
                 restaurantId,
                 firstVisitDate: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo },
-            }).select(withEncryptedPhoneSelect('_id phone firstVisitDate lastVisitDate'))
-        );
-
-        const cohortSize = cohortCustomers.length;
-        const retained = cohortCustomers.filter(
-            (c) => c.lastVisitDate > new Date(c.firstVisitDate.getTime() + 24 * 60 * 60 * 1000)
-        ).length;
+            }),
+            Customer.countDocuments({
+                restaurantId,
+                firstVisitDate: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo },
+                $expr: { $gt: ['$lastVisitDate', { $add: ['$firstVisitDate', 24 * 60 * 60 * 1000] }] },
+            }),
+        ]);
         const retentionRate = cohortSize > 0 ? +((retained / cohortSize) * 100).toFixed(1) : 0;
 
         // --- Churn: customers who haven't visited in 60+ days ---

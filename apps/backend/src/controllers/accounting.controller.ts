@@ -30,7 +30,7 @@ function toAggMatch(query: any): Record<string, any> {
 
 export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
     try {
-        const query = getBaseQuery(req);
+        const query = toAggMatch(getBaseQuery(req));
 
         const now = new Date();
         const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -99,8 +99,12 @@ export const getGSTR1 = async (req: AuthRequest, res: Response) => {
         const { month, year } = req.query; // e.g. month=4, year=2026
         const query: any = getBaseQuery(req);
 
-        const m = parseInt(month as string, 10);
-        const y = parseInt(year as string, 10);
+        const now = new Date();
+        const m = month !== undefined ? parseInt(String(month), 10) : now.getMonth() + 1;
+        const y = year !== undefined ? parseInt(String(year), 10) : now.getFullYear();
+        if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
+            return res.status(400).json({ error: 'Valid month (1-12) and year (2000-2100) are required.' });
+        }
         const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
         const matchStage = { ...toAggMatch(query), createdAt: { $gte: start, $lte: end } };
 
@@ -199,19 +203,20 @@ export const getGSTR1 = async (req: AuthRequest, res: Response) => {
 
 export const getGSTR3B = async (req: AuthRequest, res: Response) => {
     try {
-        const { branchId, month, year } = req.query;
-        const query: any = getBaseQuery(req);
-        const expenseQuery: any = { ...query, isGstEligible: true };
+        const { month, year } = req.query;
+        const baseMatch = toAggMatch(getBaseQuery(req));
 
-        const m = parseInt(month as string) - 1;
-        const y = parseInt(year as string);
-        const dateRange = {
-            $gte: new Date(y, m, 1),
-            $lte: endOfMonthDate(y, m)
-        };
+        const now = new Date();
+        const m = month !== undefined ? parseInt(String(month), 10) : now.getMonth() + 1;
+        const y = year !== undefined ? parseInt(String(year), 10) : now.getFullYear();
+        if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
+            return res.status(400).json({ error: 'Valid month (1-12) and year (2000-2100) are required.' });
+        }
+        const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
+        const dateRange = { $gte: start, $lte: end };
 
-        query.createdAt = dateRange;
-        expenseQuery.date = dateRange;
+        const query: any = { ...baseMatch, createdAt: dateRange };
+        const expenseQuery: any = { ...baseMatch, isGstEligible: true, date: dateRange };
 
         // 1. Output Tax from Invoices
         const invoicesAgg = await Invoice.aggregate([
@@ -264,13 +269,16 @@ export const getGSTR3B = async (req: AuthRequest, res: Response) => {
 
 export const getProfitAndLoss = async (req: AuthRequest, res: Response) => {
     try {
-        const { branchId, month, year } = req.query;
+        const { month, year } = req.query;
 
         const query: any = getBaseQuery(req);
-        let expenseQuery: any = { ...query };
 
-        const m = parseInt(month as string, 10);
-        const y = parseInt(year as string, 10);
+        const now = new Date();
+        const m = month !== undefined ? parseInt(String(month), 10) : now.getMonth() + 1;
+        const y = year !== undefined ? parseInt(String(year), 10) : now.getFullYear();
+        if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
+            return res.status(400).json({ error: 'Valid month (1-12) and year (2000-2100) are required.' });
+        }
         const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
         const dateRange = { $gte: start, $lte: end };
         const baseMatch = toAggMatch(query);
@@ -367,10 +375,12 @@ export const getInvoiceRegister = async (req: AuthRequest, res: Response) => {
         const query: any = getBaseQuery(req);
 
         if (startDate && endDate) {
-            query.createdAt = {
-                $gte: new Date(startDate as string),
-                $lte: new Date(endDate as string)
-            };
+            const sDate = new Date(startDate as string);
+            const eDate = new Date(endDate as string);
+            if (isNaN(sDate.getTime()) || isNaN(eDate.getTime())) {
+                return res.status(400).json({ error: 'Invalid startDate or endDate.' });
+            }
+            query.createdAt = { $gte: sDate, $lte: eDate };
         } else {
             // Default to current month
             const now = new Date();
@@ -386,7 +396,7 @@ export const getInvoiceRegister = async (req: AuthRequest, res: Response) => {
         const skip = (pageNum - 1) * limitNum;
 
         const [invoices, total] = await Promise.all([
-            Invoice.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+            Invoice.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum).lean(),
             Invoice.countDocuments(query),
         ]);
 

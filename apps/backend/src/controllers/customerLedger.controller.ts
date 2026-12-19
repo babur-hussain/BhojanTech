@@ -33,11 +33,21 @@ export const createLedgerEntry = async (params: {
   createdBy?: string;
   createdByName?: string;
 }) => {
+  const safeAmount = Number(params.amountINR);
+  if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+    throw new Error('Amount must be a positive number');
+  }
+  if (!mongoose.Types.ObjectId.isValid(params.customerId)) {
+    throw new Error('Customer not found for this restaurant');
+  }
   const customerExists = await Customer.exists({ _id: params.customerId, restaurantId: params.restaurantId });
   if (!customerExists) {
     throw new Error('Customer not found for this restaurant');
   }
   if (params.referenceType === 'Invoice' && params.referenceId) {
+    if (!mongoose.Types.ObjectId.isValid(params.referenceId)) {
+      throw new Error('Invoice not found for this restaurant');
+    }
     const invoiceExists = await Invoice.exists({ _id: params.referenceId, restaurantId: params.restaurantId });
     if (!invoiceExists) {
       throw new Error('Invoice not found for this restaurant');
@@ -47,7 +57,7 @@ export const createLedgerEntry = async (params: {
   const balance = await getCurrentBalance(params.customerId, params.restaurantId);
   // DEBIT = customer owes more (positive balance = customer owes)
   // CREDIT = customer paid / refund (reduces balance)
-  const delta = params.direction === 'DEBIT' ? params.amountINR : -params.amountINR;
+  const delta = params.direction === 'DEBIT' ? safeAmount : -safeAmount;
   const newBalance = +(balance + delta).toFixed(2);
 
   const entry = new CustomerLedger({
@@ -56,7 +66,7 @@ export const createLedgerEntry = async (params: {
     customerId: params.customerId,
     type: params.type,
     direction: params.direction,
-    amountINR: params.amountINR,
+    amountINR: safeAmount,
     balanceBefore: balance,
     balanceAfter: newBalance,
     referenceType: params.referenceType,
@@ -77,29 +87,45 @@ export const createLedgerEntry = async (params: {
 export const getCustomerLedger = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({ error: 'Invalid customer ID' });
+    }
     const restaurantId = req.user!.restaurantId;
-    const { dateFrom, dateTo, type, branch, limit = 50, page = 1 } = req.query;
+    const { dateFrom, dateTo, type, branch } = req.query;
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 50)));
+    const safePage = Math.max(1, Math.floor(Number(req.query.page) || 1));
 
     const filter: any = { customerId, restaurantId };
-    if (type) filter.type = type;
-    if (branch && branch !== 'all') filter.branchId = branch;
+    if (typeof type === 'string' && type.trim()) filter.type = type.trim();
+    if (branch && branch !== 'all') {
+      if (typeof branch !== 'string' || !mongoose.Types.ObjectId.isValid(branch)) {
+        return res.status(400).json({ error: 'Invalid branch ID' });
+      }
+      filter.branchId = branch;
+    }
     if (dateFrom || dateTo) {
       filter.createdAt = {};
-      if (dateFrom) filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
-      if (dateTo) filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      if (dateFrom) {
+        if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
+        filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      }
+      if (dateTo) {
+        if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
+        filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      }
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
+    const skip = (safePage - 1) * safeLimit;
     const [entries, total] = await Promise.all([
       CustomerLedger.find(filter)
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(Number(limit))
+        .limit(safeLimit)
         .lean(),
       CustomerLedger.countDocuments(filter),
     ]);
 
-    res.json({ entries, total, page: Number(page), totalPages: Math.ceil(total / Number(limit)) });
+    res.json({ entries, total, page: safePage, totalPages: Math.ceil(total / safeLimit) });
   } catch (error) {
     console.error('getCustomerLedger error:', error);
     res.status(500).json({ error: 'Server error' });
@@ -111,6 +137,9 @@ export const getCustomerLedger = async (req: AuthRequest, res: Response) => {
 export const getCustomerAccountSummary = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({ error: 'Invalid customer ID' });
+    }
     const restaurantId = req.user!.restaurantId;
 
     const customer = decryptCustomerRecord(
@@ -200,20 +229,24 @@ export const recordPayment = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId, amountINR, paymentMode, invoiceId, notes } = req.body;
     const restaurantId = req.user!.restaurantId;
+    const safeAmount = Number(amountINR);
 
-    if (!customerId || !amountINR || amountINR <= 0) {
-      return res.status(400).json({ error: 'Customer ID and positive amount required' });
+    if (!customerId || !mongoose.Types.ObjectId.isValid(String(customerId)) || !Number.isFinite(safeAmount) || safeAmount <= 0) {
+      return res.status(400).json({ error: 'Valid customer ID and positive amount required' });
+    }
+    if (invoiceId && !mongoose.Types.ObjectId.isValid(String(invoiceId))) {
+      return res.status(400).json({ error: 'Invalid invoice ID' });
     }
 
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),
-      customerId,
+      customerId: String(customerId),
       type: 'PAYMENT',
       direction: 'CREDIT',
-      amountINR,
+      amountINR: safeAmount,
       referenceType: invoiceId ? 'Invoice' : undefined,
-      referenceId: invoiceId,
+      referenceId: invoiceId ? String(invoiceId) : undefined,
       paymentMode,
       notes: notes || `Manual payment recorded`,
       createdBy: req.user!.userId?.toString(),
@@ -221,7 +254,10 @@ export const recordPayment = async (req: AuthRequest, res: Response) => {
     });
 
     res.json({ success: true, entry });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message?.includes('not found for this restaurant')) {
+      return res.status(404).json({ error: error.message });
+    }
     console.error('recordPayment error:', error);
     res.status(500).json({ error: 'Server error' });
   }
@@ -233,27 +269,34 @@ export const recordCreditNote = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId, amountINR, reason, invoiceId } = req.body;
     const restaurantId = req.user!.restaurantId;
+    const safeAmount = Number(amountINR);
 
-    if (!customerId || !amountINR || amountINR <= 0) {
-      return res.status(400).json({ error: 'Customer ID and positive amount required' });
+    if (!customerId || !mongoose.Types.ObjectId.isValid(String(customerId)) || !Number.isFinite(safeAmount) || safeAmount <= 0) {
+      return res.status(400).json({ error: 'Valid customer ID and positive amount required' });
+    }
+    if (invoiceId && !mongoose.Types.ObjectId.isValid(String(invoiceId))) {
+      return res.status(400).json({ error: 'Invalid invoice ID' });
     }
 
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),
-      customerId,
+      customerId: String(customerId),
       type: 'CREDIT_NOTE',
       direction: 'CREDIT',
-      amountINR,
+      amountINR: safeAmount,
       referenceType: invoiceId ? 'Invoice' : undefined,
-      referenceId: invoiceId,
+      referenceId: invoiceId ? String(invoiceId) : undefined,
       notes: reason || 'Credit note issued',
       createdBy: req.user!.userId?.toString(),
       createdByName: req.user!.name || 'Staff',
     });
 
     res.json({ success: true, entry });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message?.includes('not found for this restaurant')) {
+      return res.status(404).json({ error: error.message });
+    }
     console.error('recordCreditNote error:', error);
     res.status(500).json({ error: 'Server error' });
   }
@@ -265,18 +308,19 @@ export const recordAdvanceDeposit = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId, amountINR, paymentMode, notes } = req.body;
     const restaurantId = req.user!.restaurantId;
+    const safeAmount = Number(amountINR);
 
-    if (!customerId || !amountINR || amountINR <= 0) {
-      return res.status(400).json({ error: 'Customer ID and positive amount required' });
+    if (!customerId || !mongoose.Types.ObjectId.isValid(String(customerId)) || !Number.isFinite(safeAmount) || safeAmount <= 0) {
+      return res.status(400).json({ error: 'Valid customer ID and positive amount required' });
     }
 
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),
-      customerId,
+      customerId: String(customerId),
       type: 'ADVANCE_DEPOSIT',
       direction: 'CREDIT',
-      amountINR,
+      amountINR: safeAmount,
       paymentMode,
       notes: notes || 'Advance deposit received',
       createdBy: req.user!.userId?.toString(),
@@ -284,7 +328,10 @@ export const recordAdvanceDeposit = async (req: AuthRequest, res: Response) => {
     });
 
     res.json({ success: true, entry });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message?.includes('not found for this restaurant')) {
+      return res.status(404).json({ error: error.message });
+    }
     console.error('recordAdvanceDeposit error:', error);
     res.status(500).json({ error: 'Server error' });
   }
@@ -296,18 +343,28 @@ export const applyAdvanceToInvoice = async (req: AuthRequest, res: Response) => 
   try {
     const { customerId, invoiceId, amountINR } = req.body;
     const restaurantId = req.user!.restaurantId;
+    const safeAmount = Number(amountINR);
 
-    if (!customerId || !invoiceId || !amountINR || amountINR <= 0) {
-      return res.status(400).json({ error: 'Customer ID, Invoice ID, and positive amount required' });
+    if (
+      !customerId || !mongoose.Types.ObjectId.isValid(String(customerId)) ||
+      !invoiceId || !mongoose.Types.ObjectId.isValid(String(invoiceId)) ||
+      !Number.isFinite(safeAmount) || safeAmount <= 0
+    ) {
+      return res.status(400).json({ error: 'Valid customer ID, invoice ID, and positive amount required' });
+    }
+
+    const customerExists = await Customer.exists({ _id: customerId, restaurantId });
+    if (!customerExists) {
+      return res.status(404).json({ error: 'Customer not found for this restaurant' });
     }
 
     // Check credit balance
-    const balance = await getCurrentBalance(customerId, restaurantId as string);
+    const balance = await getCurrentBalance(String(customerId), restaurantId as string);
     if (balance >= 0) {
       return res.status(400).json({ error: 'No credit balance available to apply' });
     }
     const availableCredit = Math.abs(balance);
-    if (amountINR > availableCredit) {
+    if (safeAmount > availableCredit) {
       return res.status(400).json({ error: `Only ₹${availableCredit.toFixed(2)} credit available` });
     }
 
@@ -318,12 +375,12 @@ export const applyAdvanceToInvoice = async (req: AuthRequest, res: Response) => 
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),
-      customerId,
+      customerId: String(customerId),
       type: 'ADVANCE_USED',
       direction: 'DEBIT',
-      amountINR,
+      amountINR: safeAmount,
       referenceType: 'Invoice',
-      referenceId: invoiceId,
+      referenceId: String(invoiceId),
       invoiceNumber: invoice?.invoiceNumber,
       paymentMode: 'ADVANCE',
       notes: `Advance applied to invoice ${invoice?.invoiceNumber || invoiceId}`,
@@ -344,25 +401,33 @@ export const recordAdjustment = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId, amountINR, direction, notes } = req.body;
     const restaurantId = req.user!.restaurantId;
+    const safeAmount = Number(amountINR);
 
-    if (!customerId || !amountINR || amountINR <= 0 || !direction) {
-      return res.status(400).json({ error: 'Customer ID, amount, direction, and notes required' });
+    if (
+      !customerId || !mongoose.Types.ObjectId.isValid(String(customerId)) ||
+      !Number.isFinite(safeAmount) || safeAmount <= 0 ||
+      (direction !== 'DEBIT' && direction !== 'CREDIT')
+    ) {
+      return res.status(400).json({ error: 'Valid customer ID, positive amount, and direction (DEBIT/CREDIT) required' });
     }
 
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),
-      customerId,
+      customerId: String(customerId),
       type: 'ADJUSTMENT',
       direction,
-      amountINR,
+      amountINR: safeAmount,
       notes: notes || 'Manual adjustment',
       createdBy: req.user!.userId?.toString(),
       createdByName: req.user!.name || 'Staff',
     });
 
     res.json({ success: true, entry });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message?.includes('not found for this restaurant')) {
+      return res.status(404).json({ error: error.message });
+    }
     console.error('recordAdjustment error:', error);
     res.status(500).json({ error: 'Server error' });
   }
@@ -374,9 +439,14 @@ export const recordOpeningBalance = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId, amountINR, direction } = req.body;
     const restaurantId = req.user!.restaurantId;
+    const safeAmount = Number(amountINR);
 
-    if (!customerId || !amountINR || amountINR <= 0 || !direction) {
-      return res.status(400).json({ error: 'Customer ID, amount, and direction required' });
+    if (
+      !customerId || !mongoose.Types.ObjectId.isValid(String(customerId)) ||
+      !Number.isFinite(safeAmount) || safeAmount <= 0 ||
+      (direction !== 'DEBIT' && direction !== 'CREDIT')
+    ) {
+      return res.status(400).json({ error: 'Valid customer ID, positive amount, and direction (DEBIT/CREDIT) required' });
     }
 
     // Check if opening balance already exists
@@ -388,17 +458,20 @@ export const recordOpeningBalance = async (req: AuthRequest, res: Response) => {
     const entry = await createLedgerEntry({
       restaurantId: restaurantId as string,
       branchId: req.user!.branchId?.toString(),
-      customerId,
+      customerId: String(customerId),
       type: 'OPENING_BALANCE',
       direction,
-      amountINR,
+      amountINR: safeAmount,
       notes: `Opening balance set — ${direction === 'DEBIT' ? 'Customer owes' : 'Restaurant owes'}`,
       createdBy: req.user!.userId?.toString(),
       createdByName: req.user!.name || 'Staff',
     });
 
     res.json({ success: true, entry });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message?.includes('not found for this restaurant')) {
+      return res.status(404).json({ error: error.message });
+    }
     console.error('recordOpeningBalance error:', error);
     res.status(500).json({ error: 'Server error' });
   }
@@ -412,7 +485,12 @@ export const getOutstandingReport = async (req: AuthRequest, res: Response) => {
     const { branch } = req.query;
 
     const matchStage: any = { restaurantId: new mongoose.Types.ObjectId(restaurantId as string) };
-    if (branch && branch !== 'all') matchStage.branchId = new mongoose.Types.ObjectId(branch as string);
+    if (branch && branch !== 'all') {
+      if (typeof branch !== 'string' || !mongoose.Types.ObjectId.isValid(branch)) {
+        return res.status(400).json({ error: 'Invalid branch ID' });
+      }
+      matchStage.branchId = new mongoose.Types.ObjectId(branch);
+    }
 
     // Get last balance for each customer
     const balances = await CustomerLedger.aggregate([
@@ -435,7 +513,7 @@ export const getOutstandingReport = async (req: AuthRequest, res: Response) => {
     // Enrich with customer details
     const customerIds = balances.map(b => b._id);
     const customers = decryptCustomerList(
-      await Customer.find({ _id: { $in: customerIds } }).select(withEncryptedPhoneSelect('name phone tier segment'))
+      await Customer.find({ _id: { $in: customerIds }, restaurantId }).select(withEncryptedPhoneSelect('name phone tier segment'))
     );
     const customerMap = new Map(customers.map(c => [c._id.toString(), c]));
 
@@ -479,8 +557,14 @@ export const getCollectionReport = async (req: AuthRequest, res: Response) => {
 
     if (dateFrom || dateTo) {
       matchStage.createdAt = {};
-      if (dateFrom) matchStage.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
-      if (dateTo) matchStage.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      if (dateFrom) {
+        if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
+        matchStage.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      }
+      if (dateTo) {
+        if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
+        matchStage.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      }
     }
 
     const collections = await CustomerLedger.aggregate([
@@ -504,7 +588,7 @@ export const getCollectionReport = async (req: AuthRequest, res: Response) => {
 
     const customerIds = collections.map(c => c._id);
     const customers = decryptCustomerList(
-      await Customer.find({ _id: { $in: customerIds } }).select(withEncryptedPhoneSelect('name phone'))
+      await Customer.find({ _id: { $in: customerIds }, restaurantId }).select(withEncryptedPhoneSelect('name phone'))
     );
     const customerMap = new Map(customers.map(c => [c._id.toString(), c]));
 
@@ -596,17 +680,29 @@ export const getReceivablesSummary = async (req: AuthRequest, res: Response) => 
 export const generateStatement = async (req: AuthRequest, res: Response) => {
   try {
     const { customerId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({ error: 'Invalid customer ID' });
+    }
     const restaurantId = req.user!.restaurantId;
     const { dateFrom, dateTo } = req.query;
 
-    const customer = await Customer.findOne({ _id: customerId, restaurantId });
+    const customer = decryptCustomerRecord(
+      await Customer.findOne({ _id: customerId, restaurantId })
+        .select(withEncryptedPhoneSelect('name phone email tier segment'))
+    );
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
     const filter: any = { customerId, restaurantId };
     if (dateFrom || dateTo) {
       filter.createdAt = {};
-      if (dateFrom) filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
-      if (dateTo) filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      if (dateFrom) {
+        if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
+        filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      }
+      if (dateTo) {
+        if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
+        filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      }
     }
 
     const entries = await CustomerLedger.find(filter).sort({ createdAt: 1 }).lean();

@@ -42,24 +42,29 @@ export const getActiveOrders = async (req: AuthRequest, res: Response) => {
 
 export const getAllOrders = async (req: AuthRequest, res: Response) => {
   try {
-    const restaurantId = req.user!.restaurantId;
-    const { branchId, status, type, dateFrom, dateTo, search, page = '1', limit = '50' } = req.query as any;
+    const { status, type, dateFrom, dateTo, search, page = '1', limit = '50' } = req.query as any;
 
     const query: any = getBaseQuery(req);
 
-    if (status && status !== 'all') query.status = status;
+    if (typeof status === 'string' && status.trim() && status !== 'all') query.status = status.trim();
     if (type === 'online') query.isOnlineOrder = true;
     if (type === 'dine-in') query.isOnlineOrder = { $ne: true };
     if (type === 'takeaway') query.tableNumber = 'TAKEAWAY';
 
     if (dateFrom || dateTo) {
       query.createdAt = {};
-      if (dateFrom) query.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
-      if (dateTo) query.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      if (dateFrom) {
+        if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
+        query.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+      }
+      if (dateTo) {
+        if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
+        query.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+      }
     }
 
-    if (search) {
-      const escapedSearch = escapeRegex(search as string);
+    if (typeof search === 'string' && search.trim()) {
+      const escapedSearch = escapeRegex(search.trim());
       query.$or = [
         { tableNumber: { $regex: escapedSearch, $options: 'i' } },
         { waiterName: { $regex: escapedSearch, $options: 'i' } },
@@ -68,18 +73,20 @@ export const getAllOrders = async (req: AuthRequest, res: Response) => {
       ];
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(String(limit), 10) || 50));
+    const skip = (pageNum - 1) * limitNum;
     const [orders, total] = await Promise.all([
       Order.find(query)
         .populate('branchId', 'name')
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(parseInt(limit))
+        .limit(limitNum)
         .lean(),
       Order.countDocuments(query),
     ]);
 
-    return res.json({ orders, total, page: parseInt(page), limit: parseInt(limit) });
+    return res.json({ orders, total, page: pageNum, limit: limitNum });
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
   }
@@ -109,8 +116,8 @@ export const getOrderDetails = async (req: AuthRequest, res: Response) => {
     }
 
     const [invoice, kots] = await Promise.all([
-      Invoice.findOne({ orderId: order._id }).lean(),
-      KOT.find({ orderId: order._id }).sort({ createdAt: 1 }).lean(),
+      Invoice.findOne({ orderId: order._id, restaurantId }).lean(),
+      KOT.find({ orderId: order._id, restaurantId }).sort({ createdAt: 1 }).lean(),
     ]);
 
     return res.json({ order, invoice, kots });
@@ -126,6 +133,9 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     const restaurantId = req.user!.restaurantId;
     const branchId = getCreateBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'Branch ID is required' });
+    if (!tableId || !mongoose.Types.ObjectId.isValid(String(tableId))) {
+      return res.status(400).json({ error: 'Valid tableId is required' });
+    }
 
     const table = await Table.findOne({ _id: tableId, restaurantId, branchId });
     if (!table) return res.status(404).json({ error: 'Table not found' });
@@ -171,12 +181,18 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
 
 export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
     const { items } = req.body;
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const order = await Order.findOne(query);
     
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (order.status === 'CANCELLED' || order.status === 'COMPLETED') {
+      return res.status(400).json({ error: `Cannot add items to a ${order.status.toLowerCase()} order` });
+    }
 
     const formattedItems = await resolveCatalogItems(
       req.user!.restaurantId!,
@@ -205,10 +221,16 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
 
 export const completeOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const order = await Order.findOne(query);
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (order.status === 'CANCELLED') {
+      return res.status(400).json({ error: 'Cannot complete a cancelled order' });
+    }
 
     order.status = 'COMPLETED';
     await order.save();
@@ -228,6 +250,9 @@ export const completeOrder = async (req: AuthRequest, res: Response) => {
 
 export const cancelOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const order = await Order.findOne(query);
@@ -327,13 +352,15 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
     const restaurantId = req.user!.restaurantId;
     const branchId = getCreateBranchId(req); // undefined is OK for OWNER role
 
-    if ((!items || items.length === 0) && (!req.body.retailItems || req.body.retailItems.length === 0)) {
+    const hasMenuItems = Array.isArray(items) && items.length > 0;
+    const hasRetailItems = Array.isArray(req.body.retailItems) && req.body.retailItems.length > 0;
+    if (!hasMenuItems && !hasRetailItems) {
       return res.status(400).json({ error: 'At least one item is required' });
     }
 
     return await withIdempotency(req, res, 'takeaway_order', async () => {
-      const menuItemsInput = items || [];
-      const retailItemsInput = (req.body.retailItems || []).map((r: any) => ({
+      const menuItemsInput = hasMenuItems ? items : [];
+      const retailItemsInput = (hasRetailItems ? req.body.retailItems : []).map((r: any) => ({
         ...r,
         retailItemId: r.retailItemId || r._id,
         isRetailItem: true,
@@ -420,6 +447,7 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
       return { statusCode: 201, body: order };
     });
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message });
     console.error('Error creating takeaway order:', error);
     return res.status(500).json({ error: 'Server error' });
   }
@@ -427,7 +455,13 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
 
 export const generateKOT = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
     const { itemIds } = req.body; // Array of orderItem _ids to send
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      return res.status(400).json({ error: 'itemIds array is required' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const order = await Order.findOne(query);
@@ -448,9 +482,9 @@ export const generateKOT = async (req: AuthRequest, res: Response) => {
     // Fetch menu items to get category/station
     const menuItemIds = itemsToSend.map(i => i.menuItemId!);
     
-    const menuItems = await MenuItem.find({ _id: { $in: menuItemIds } }).select('categoryId').lean();
+    const menuItems = await MenuItem.find({ _id: { $in: menuItemIds }, restaurantId: req.user!.restaurantId }).select('categoryId').lean();
     const categoryIds = menuItems.map(m => m.categoryId);
-    const categories = await MenuCategory.find({ _id: { $in: categoryIds } }).select('station').lean();
+    const categories = await MenuCategory.find({ _id: { $in: categoryIds }, restaurantId: req.user!.restaurantId }).select('station').lean();
     const menuItemMap = new Map(menuItems.map(m => [m._id.toString(), m]));
     const categoryMap = new Map(categories.map(c => [c._id.toString(), c]));
 

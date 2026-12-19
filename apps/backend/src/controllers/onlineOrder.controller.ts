@@ -94,6 +94,9 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
             return res.status(400).json({ error: 'Invalid restaurantId' });
         }
+        if (!Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ error: 'At least one item is required' });
+        }
 
         // Server-side price validation: look up actual prices from DB (never fall back to client prices)
         const menuItemIds = items.map((item: any) => item.menuItemId).filter((id: string) => mongoose.Types.ObjectId.isValid(id));
