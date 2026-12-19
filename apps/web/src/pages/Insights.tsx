@@ -34,8 +34,10 @@ import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useBranchStore } from '../store/branchStore';
 import { inrFormat } from '../utils/format';
+import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
 
 type TabKey = 'overview' | 'cohorts' | 'segments' | 'offers' | 'branches' | 'alerts' | 'staff' | 'ai';
+const VALID_TABS: TabKey[] = ['overview', 'cohorts', 'segments', 'offers', 'branches', 'alerts', 'staff', 'ai'];
 
 const RANGES = [
   { key: '7d', label: '7D' },
@@ -62,12 +64,28 @@ function DeltaBadge({ value, suffix = '%' }: { value?: number | null; suffix?: s
   );
 }
 
-export default function Insights({ embedded = false }: { embedded?: boolean } = {}) {
+export default function Insights({
+  embedded = false,
+  branchId: propBranchId,
+}: {
+  embedded?: boolean;
+  branchId?: string;
+} = {}) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { selectedBranchId } = useBranchStore();
+  const { selectedBranchId: storeBranchId } = useBranchStore();
+  const clubCtx = useLoyaltyClubOptional();
+  const effectiveBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : storeBranchId);
 
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [localTab, setLocalTab] = useState<TabKey>('overview');
+  const tab: TabKey =
+    embedded && clubCtx?.activeSubtab && VALID_TABS.includes(clubCtx.activeSubtab as TabKey)
+      ? (clubCtx.activeSubtab as TabKey)
+      : localTab;
+  const setTab = (next: TabKey) => {
+    setLocalTab(next);
+    if (embedded && clubCtx) clubCtx.setSubtab(next);
+  };
   const [range, setRange] = useState('30d');
   const [loading, setLoading] = useState(false);
 
@@ -114,7 +132,13 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
   const canStaffActivity = isOwner || perms.includes(Permission.LOYALTY_MANAGE);
   const canManageSettings = isOwner || perms.includes(Permission.SETTINGS_MANAGE) || perms.includes(Permission.LOYALTY_MANAGE);
 
-  const branchQs = selectedBranchId && selectedBranchId !== 'all' ? `&branchId=${selectedBranchId}` : '';
+  const branchParamValue =
+    effectiveBranchId && effectiveBranchId !== 'all' && effectiveBranchId !== 'ALL'
+      ? effectiveBranchId
+      : effectiveBranchId === 'ALL'
+      ? 'ALL'
+      : undefined;
+  const branchQs = branchParamValue ? `&branchId=${encodeURIComponent(branchParamValue)}` : '';
 
   const loadAiMeta = useCallback(async () => {
     try {
@@ -152,7 +176,10 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
         const res = await api.get(`/insights/branches?range=${range}${branchQs}`);
         setBranchesData(res.data.branches || []);
       } else if (tab === 'alerts') {
-        const q = alertStatusFilter ? `?status=${alertStatusFilter}` : '';
+        const params = new URLSearchParams();
+        if (alertStatusFilter) params.set('status', alertStatusFilter);
+        if (branchParamValue) params.set('branchId', branchParamValue);
+        const q = params.toString() ? `?${params.toString()}` : '';
         const res = await api.get(`/insights/alerts${q}`);
         setAlerts(res.data.items || []);
       } else if (tab === 'staff' && canStaffActivity) {
@@ -166,7 +193,7 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
     } finally {
       setLoading(false);
     }
-  }, [tab, range, branchQs, splitCohorts, alertStatusFilter, canStaffActivity, loadAiMeta]);
+  }, [tab, range, branchQs, branchParamValue, splitCohorts, alertStatusFilter, canStaffActivity, loadAiMeta]);
 
   useEffect(() => {
     loadTab();
@@ -180,7 +207,7 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
         if (segment) params.set('segment', segment);
         if (risk) params.set('risk', risk);
         if (cursor) params.set('cursor', cursor);
-        if (selectedBranchId && selectedBranchId !== 'all') params.set('branchId', selectedBranchId);
+        if (branchParamValue) params.set('branchId', branchParamValue);
         const res = await api.get(`/insights/customers?${params.toString()}`);
         if (cursor) {
           setCustomers((prev) => [...prev, ...(res.data.items || [])]);
@@ -193,7 +220,7 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
         setCustLoading(false);
       }
     },
-    [selectedBranchId]
+    [branchParamValue]
   );
 
   const openSegmentCustomers = (segmentName: string) => {
@@ -211,7 +238,7 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
     const params = new URLSearchParams();
     if (selectedSegment) params.set('segment', selectedSegment);
     if (riskFilter) params.set('risk', riskFilter);
-    if (selectedBranchId && selectedBranchId !== 'all') params.set('branchId', selectedBranchId);
+    if (branchParamValue) params.set('branchId', branchParamValue);
     const res = await api.get(`/insights/customers/export?${params.toString()}`, { responseType: 'blob' });
     const url = window.URL.createObjectURL(new Blob([res.data]));
     const a = document.createElement('a');
@@ -610,9 +637,17 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigate(
-                              `/campaigns?segment=${encodeURIComponent(mapRfmToCampaignAudience(seg.segment))}&rfm=${encodeURIComponent(seg.segment)}&winback=1`
-                            );
+                            const audienceSeg = mapRfmToCampaignAudience(seg.segment);
+                            if (embedded && clubCtx) {
+                              clubCtx.navigateToSection('campaigns', {
+                                prefillSegment: audienceSeg,
+                                prefillFilter: { rfm: seg.segment, winback: '1' },
+                              });
+                            } else {
+                              navigate(
+                                `/campaigns?segment=${encodeURIComponent(audienceSeg)}&rfm=${encodeURIComponent(seg.segment)}&winback=1`
+                              );
+                            }
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-maroon text-white font-bold hover:opacity-90"
                         >
@@ -676,7 +711,15 @@ export default function Insights({ embedded = false }: { embedded?: boolean } = 
                   </thead>
                   <tbody className="divide-y">
                     {customers.map((c) => (
-                      <tr key={c.customerId}>
+                      <tr
+                        key={c.customerId}
+                        onClick={() => {
+                          if (embedded && clubCtx) {
+                            clubCtx.openCustomerDrawer(c.customerId);
+                          }
+                        }}
+                        className={embedded ? 'hover:bg-maroon/[0.04] cursor-pointer' : ''}
+                      >
                         <td className="px-3 py-2 font-semibold">{c.name}</td>
                         <td className="px-3 py-2 font-mono text-gray-600">{c.phone}</td>
                         <td className="px-3 py-2">{c.tier}</td>

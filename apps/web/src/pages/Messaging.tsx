@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileCode2,
+  Megaphone,
   PauseCircle,
   PlayCircle,
   RefreshCw,
@@ -15,10 +16,16 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { Permission, UserRole } from '@restaurant/types';
 import { toast } from '../utils/feedback';
 import { api } from '../utils/api';
+import { useAuth } from '../context/AuthContext';
+import { resolveEffectivePermissions } from '../config/navigation';
+import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
+import Campaigns from './Campaigns';
 
-type TabKey = 'overview' | 'journeys' | 'templates' | 'logs' | 'compliance';
+type TabKey = 'overview' | 'journeys' | 'campaigns' | 'templates' | 'logs' | 'compliance';
+const VALID_TABS: TabKey[] = ['overview', 'journeys', 'campaigns', 'templates', 'logs', 'compliance'];
 
 const META_ERROR_HINTS: Record<string, string> = {
   '131026': 'Recipient phone number is not on WhatsApp or unreachable.',
@@ -30,8 +37,53 @@ const META_ERROR_HINTS: Record<string, string> = {
   '470': 'Too many messages sent to recipient recently (ecosystem limit).',
 };
 
-export default function Messaging({ embedded = false }: { embedded?: boolean } = {}) {
-  const [tab, setTab] = useState<TabKey>('overview');
+export default function Messaging({
+  embedded = false,
+  branchId: propBranchId,
+}: {
+  embedded?: boolean;
+  branchId?: string;
+} = {}) {
+  const { user } = useAuth();
+  const clubCtx = useLoyaltyClubOptional();
+  const effectivePerms = useMemo(() => resolveEffectivePermissions(user), [user]);
+  const isOwner = user?.role === UserRole.SUPER_OWNER || user?.role === UserRole.OWNER;
+  const canViewCampaigns =
+    isOwner ||
+    [Permission.MARKETING_MANAGE, Permission.CAMPAIGN_VIEW, Permission.SETTINGS_MANAGE].some((p) =>
+      effectivePerms.includes(p)
+    );
+  const canManageMessaging =
+    isOwner ||
+    [Permission.MARKETING_MANAGE, Permission.SETTINGS_MANAGE].some((p) =>
+      effectivePerms.includes(p)
+    );
+
+  const effectiveBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : undefined);
+  const branchQs =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `&branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '&branchId=ALL'
+      : '';
+  const branchParam =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `?branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '?branchId=ALL'
+      : '';
+
+  const [localTab, setLocalTab] = useState<TabKey>(canManageMessaging ? 'overview' : 'campaigns');
+  const tab: TabKey =
+    embedded && clubCtx?.activeSubtab && VALID_TABS.includes(clubCtx.activeSubtab as TabKey)
+      ? (clubCtx.activeSubtab as TabKey)
+      : embedded && clubCtx?.activeSection === 'campaigns'
+      ? 'campaigns'
+      : localTab;
+  const setTab = (next: TabKey) => {
+    setLocalTab(next);
+    if (embedded && clubCtx) clubCtx.setSubtab(next);
+  };
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<any>(null);
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d');
@@ -75,14 +127,18 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
   const [editedBodies, setEditedBodies] = useState<Record<string, string>>({});
 
   const loadAll = async () => {
+    if (!canManageMessaging) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [ovRes, jRes, tRes, sRes, cRes, aiRes] = await Promise.all([
-        api.get(`/messaging/overview?range=${range}`),
+        api.get(`/messaging/overview?range=${range}${branchQs}`),
         api.get('/messaging/journeys'),
         api.get('/messaging/templates'),
         api.get('/messaging/settings'),
-        api.get('/messaging/consents'),
+        api.get(`/messaging/consents${branchParam}`),
         api.get('/insights/ai/summary').catch(() => ({ data: { available: false } })),
       ]);
       setOverview(ovRes.data);
@@ -106,6 +162,7 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
       if (logFilters.status) params.set('status', logFilters.status);
       if (logFilters.channel) params.set('channel', logFilters.channel);
       if (logFilters.source) params.set('source', logFilters.source);
+      if (effectiveBranchId) params.set('branchId', effectiveBranchId);
       const res = await api.get(`/messaging/log?${params.toString()}`);
       setLogs(res.data.logs || []);
     } catch {
@@ -115,17 +172,18 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
 
   useEffect(() => {
     loadAll();
-  }, [range]);
+  }, [range, branchQs, branchParam, canManageMessaging]);
 
   useEffect(() => {
-    if (tab === 'logs') loadLogs();
-  }, [tab, logFilters]);
+    if (tab === 'logs' && canManageMessaging) loadLogs();
+  }, [tab, logFilters, effectiveBranchId, canManageMessaging]);
 
   const togglePause = async (paused: boolean) => {
     try {
       await api.post('/messaging/pause', { paused });
       toast.success(paused ? 'Messaging paused immediately' : 'Messaging resumed');
       loadAll();
+      clubCtx?.refreshClubContext().catch(() => {});
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to update pause state');
     }
@@ -256,6 +314,7 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
       });
       toast.success('Messaging & compliance settings saved');
       loadAll();
+      clubCtx?.refreshClubContext().catch(() => {});
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to save settings');
     }
@@ -263,7 +322,7 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
 
   const downloadLogsCsv = async () => {
     try {
-      const res = await api.get('/messaging/log?format=csv', { responseType: 'blob' });
+      const res = await api.get(`/messaging/log?format=csv${branchQs}`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const a = document.createElement('a');
       a.href = url;
@@ -322,12 +381,13 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
       <div className="flex gap-1 border-b border-gray-200 overflow-x-auto">
         {(
           [
-            { id: 'overview', label: 'Overview', icon: Activity },
-            { id: 'journeys', label: 'Journeys (13)', icon: Sliders },
-            { id: 'templates', label: 'Templates', icon: FileCode2 },
-            { id: 'logs', label: 'Message Log', icon: Send },
-            { id: 'compliance', label: 'Consent & Compliance', icon: Shield },
-          ] as const
+            ...(canManageMessaging ? [{ id: 'overview' as const, label: 'Overview', icon: Activity }] : []),
+            ...(canManageMessaging ? [{ id: 'journeys' as const, label: 'Journeys (13)', icon: Sliders }] : []),
+            ...(canViewCampaigns ? [{ id: 'campaigns' as const, label: 'Campaigns', icon: Megaphone }] : []),
+            ...(canManageMessaging ? [{ id: 'templates' as const, label: 'Templates', icon: FileCode2 }] : []),
+            ...(canManageMessaging ? [{ id: 'logs' as const, label: 'Message Log', icon: Send }] : []),
+            ...(canManageMessaging ? [{ id: 'compliance' as const, label: 'Consent & Compliance', icon: Shield }] : []),
+          ]
         ).map((t) => {
           const Icon = t.icon;
           return (
@@ -490,6 +550,15 @@ export default function Messaging({ embedded = false }: { embedded?: boolean } =
             </div>
           ))}
         </div>
+      )}
+
+      {/* CAMPAIGNS */}
+      {tab === 'campaigns' && canViewCampaigns && (
+        <Campaigns
+          embedded
+          branchId={effectiveBranchId}
+          prefillAudience={clubCtx?.prefillAudience}
+        />
       )}
 
       {/* TEMPLATES */}

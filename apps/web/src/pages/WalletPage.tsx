@@ -20,12 +20,51 @@ import {
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from '../utils/feedback';
+import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
 
 type WalletTab = 'overview' | 'plans' | 'customers' | 'approvals' | 'giftcards' | 'reports' | 'settings';
+const VALID_WALLET_TABS: WalletTab[] = [
+  'overview',
+  'plans',
+  'customers',
+  'approvals',
+  'giftcards',
+  'reports',
+  'settings',
+];
 
-export default function WalletPage({ embedded = false }: { embedded?: boolean } = {}) {
+export default function WalletPage({
+  embedded = false,
+  branchId: propBranchId,
+}: {
+  embedded?: boolean;
+  branchId?: string;
+} = {}) {
   const { user } = useAuth();
-  const [tab, setTab] = useState<WalletTab>('overview');
+  const clubCtx = useLoyaltyClubOptional();
+  const effectiveBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : undefined);
+  const branchQs =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `&branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '&branchId=ALL'
+      : '';
+  const branchParam =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `?branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '?branchId=ALL'
+      : '';
+
+  const [localTab, setLocalTab] = useState<WalletTab>('overview');
+  const tab: WalletTab =
+    embedded && clubCtx?.activeSubtab && VALID_WALLET_TABS.includes(clubCtx.activeSubtab as WalletTab)
+      ? (clubCtx.activeSubtab as WalletTab)
+      : localTab;
+  const setTab = (next: WalletTab) => {
+    setLocalTab(next);
+    if (embedded && clubCtx) clubCtx.setSubtab(next);
+  };
   const [loading, setLoading] = useState(false);
 
   // Overview + incidents
@@ -107,8 +146,8 @@ export default function WalletPage({ embedded = false }: { embedded?: boolean } 
     try {
       if (activeTab === 'overview') {
         const [ov, inc] = await Promise.all([
-          api.get('/wallet/overview?range=30d'),
-          api.get('/loyalty/incidents?status=OPEN'),
+          api.get(`/wallet/overview?range=30d${branchQs}`),
+          api.get(`/loyalty/incidents?status=OPEN${branchQs}`),
         ]);
         setOverview(ov.data);
         setIncidents((inc.data?.incidents || []).filter((i: any) => String(i.kind || '').startsWith('WALLET_')));
@@ -116,27 +155,44 @@ export default function WalletPage({ embedded = false }: { embedded?: boolean } 
         const res = await api.get('/wallet/plans');
         setPlans(res.data?.plans || []);
       } else if (activeTab === 'customers') {
-        const res = await api.get(`/wallet/customers${custQuery ? `?q=${encodeURIComponent(custQuery)}` : ''}`);
+        const qs = new URLSearchParams();
+        if (custQuery) qs.set('q', custQuery);
+        if (effectiveBranchId) qs.set('branchId', effectiveBranchId);
+        const qStr = qs.toString();
+        const res = await api.get(`/wallet/customers${qStr ? `?${qStr}` : ''}`);
         setWalletCustomers(res.data?.wallets || []);
       } else if (activeTab === 'approvals') {
-        const res = await api.get(`/wallet/approvals?status=${approvalFilter}`);
+        const res = await api.get(`/wallet/approvals?status=${approvalFilter}${branchQs}`);
         setApprovals({
           refundRequests: res.data?.refundRequests || [],
           adjustmentRequests: res.data?.adjustmentRequests || [],
         });
       } else if (activeTab === 'giftcards') {
-        const res = await api.get(`/giftcards${gcStatusFilter ? `?status=${gcStatusFilter}` : ''}`);
+        const qs = new URLSearchParams();
+        if (gcStatusFilter) qs.set('status', gcStatusFilter);
+        if (effectiveBranchId) qs.set('branchId', effectiveBranchId);
+        const qStr = qs.toString();
+        const res = await api.get(`/giftcards${qStr ? `?${qStr}` : ''}`);
         setGiftCards(res.data?.giftCards || []);
       } else if (activeTab === 'reports') {
+        const ledQs = new URLSearchParams();
+        if (ledgerType) ledQs.set('type', ledgerType);
+        if (effectiveBranchId) ledQs.set('branchId', effectiveBranchId);
+        const ledStr = ledQs.toString();
         const [dr, led] = await Promise.all([
-          api.get(`/wallet/daily-report?date=${reportDate}`),
-          api.get(`/wallet/ledger${ledgerType ? `?type=${ledgerType}` : ''}`),
+          api.get(`/wallet/daily-report?date=${reportDate}${branchQs}`),
+          api.get(`/wallet/ledger${ledStr ? `?${ledStr}` : ''}`),
         ]);
         setDailyReport(dr.data);
         setLedgerItems(led.data?.items || []);
         setLedgerCursor(led.data?.nextCursor || null);
       } else if (activeTab === 'settings') {
-        const [sRes, bRes] = await Promise.all([api.get('/wallet/settings'), api.get('/branches')]);
+        const [sRes, bRes] = await Promise.all([
+          api.get('/wallet/settings'),
+          embedded && clubCtx?.allowedBranches?.length
+            ? Promise.resolve({ data: clubCtx.allowedBranches })
+            : api.get('/branches'),
+        ]);
         setSettings(sRes.data?.settings);
         setBranches(bRes.data?.branches || bRes.data || []);
       }
@@ -145,7 +201,7 @@ export default function WalletPage({ embedded = false }: { embedded?: boolean } 
     } finally {
       setLoading(false);
     }
-  }, [custQuery, approvalFilter, gcStatusFilter, reportDate, ledgerType]);
+  }, [custQuery, approvalFilter, gcStatusFilter, reportDate, ledgerType, branchQs, effectiveBranchId, embedded, clubCtx?.allowedBranches]);
 
   useEffect(() => {
     loadTab(tab);
@@ -238,6 +294,9 @@ export default function WalletPage({ embedded = false }: { embedded?: boolean } 
         walletTermsText: settings.walletTermsText || '',
       });
       setSettings(res.data.settings);
+      if (clubCtx) {
+        clubCtx.refreshClubContext().catch(() => {});
+      }
       toast.success('Wallet settings saved');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to save wallet settings');
@@ -722,10 +781,14 @@ export default function WalletPage({ embedded = false }: { embedded?: boolean } 
                 </select>
               </div>
               <a
-                href={`${api.defaults.baseURL}/wallet/ledger/export${ledgerType ? `?type=${ledgerType}` : ''}`}
+                href={`${api.defaults.baseURL}/wallet/ledger/export${ledgerType ? `?type=${ledgerType}${branchQs}` : branchParam}`}
                 onClick={async (e) => {
                   e.preventDefault();
-                  const r = await api.get(`/wallet/ledger/export${ledgerType ? `?type=${ledgerType}` : ''}`, { responseType: 'blob' });
+                  const qs = new URLSearchParams();
+                  if (ledgerType) qs.set('type', ledgerType);
+                  if (effectiveBranchId) qs.set('branchId', effectiveBranchId);
+                  const qStr = qs.toString();
+                  const r = await api.get(`/wallet/ledger/export${qStr ? `?${qStr}` : ''}`, { responseType: 'blob' });
                   const url = URL.createObjectURL(r.data);
                   const a = document.createElement('a');
                   a.href = url;
@@ -761,7 +824,7 @@ export default function WalletPage({ embedded = false }: { embedded?: boolean } 
             {ledgerCursor && (
               <button
                 onClick={async () => {
-                  const res = await api.get(`/wallet/ledger?cursor=${ledgerCursor}${ledgerType ? `&type=${ledgerType}` : ''}`);
+                  const res = await api.get(`/wallet/ledger?cursor=${ledgerCursor}${ledgerType ? `&type=${ledgerType}` : ''}${branchQs}`);
                   setLedgerItems((prev) => [...prev, ...(res.data?.items || [])]);
                   setLedgerCursor(res.data?.nextCursor || null);
                 }}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api';
 import { toast } from '../utils/feedback';
+import { useLoyaltyClubOptional, type PrefillAudienceState } from '../components/loyaltyClub/LoyaltyClubContext';
 import {
   AlertCircle,
   BarChart2,
@@ -44,8 +45,21 @@ const SEGMENTS = [
   { value: 'NEW', label: 'New Customers' },
 ];
 
-export default function Campaigns() {
+export interface CampaignsProps {
+  embedded?: boolean;
+  branchId?: string;
+  prefillAudience?: PrefillAudienceState | null;
+}
+
+export default function Campaigns({
+  embedded = false,
+  branchId: propBranchId,
+  prefillAudience: propPrefill,
+}: CampaignsProps = {}) {
   const [searchParams] = useSearchParams();
+  const clubCtx = useLoyaltyClubOptional();
+  const activeBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : undefined);
+  const prefillAudience = propPrefill ?? clubCtx?.prefillAudience ?? null;
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,9 +103,9 @@ export default function Campaigns() {
   }, []);
 
   useEffect(() => {
-    const seg = searchParams.get('segment');
-    const rfm = searchParams.get('rfm');
-    const winback = searchParams.get('winback');
+    const seg = prefillAudience?.segment || searchParams.get('segment');
+    const rfm = prefillAudience?.rfm || searchParams.get('rfm');
+    const winback = prefillAudience?.winback || Boolean(searchParams.get('winback'));
     if (seg || rfm || winback) {
       if (seg && ['ALL', 'VIP', 'REGULAR', 'OCCASIONAL', 'LAPSED', 'NEW'].includes(seg)) {
         setTargetSegment(seg);
@@ -102,18 +116,26 @@ export default function Campaigns() {
         setName('Win-Back Offer');
       }
       setShowCreate(true);
+      if (prefillAudience && clubCtx?.clearPrefillAudience) {
+        clubCtx.clearPrefillAudience();
+      }
     }
-  }, [searchParams]);
+  }, [searchParams, prefillAudience, clubCtx]);
 
   useEffect(() => {
     if (!showCreate) return;
+    const qs = new URLSearchParams({
+      segment: targetSegment,
+      channel,
+      templateKey,
+      language,
+    });
+    if (activeBranchId) qs.set('branchId', activeBranchId);
     api
-      .get(
-        `/campaigns/preview-audience?segment=${targetSegment}&channel=${channel}&templateKey=${templateKey}&language=${language}`
-      )
+      .get(`/campaigns/preview-audience?${qs.toString()}`)
       .then((res: any) => setPreviewData(res.data))
       .catch(() => setPreviewData(null));
-  }, [targetSegment, channel, templateKey, language, showCreate]);
+  }, [targetSegment, channel, templateKey, language, showCreate, activeBranchId]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,17 +194,33 @@ export default function Campaigns() {
   };
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className={embedded ? 'space-y-5' : 'p-6 max-w-6xl mx-auto space-y-6'}>
       <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Megaphone className="w-6 h-6 text-maroon" /> Marketing Campaigns
-          </h1>
+          {!embedded ? (
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+              <Megaphone className="w-6 h-6 text-maroon" /> Marketing Campaigns
+            </h1>
+          ) : (
+            <h2 className="text-base font-black text-gray-900 flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-maroon" /> Broadcast Campaigns
+            </h2>
+          )}
           <p className="text-sm text-gray-500 mt-1">
             Template-governed WhatsApp &amp; DLT SMS broadcasts respecting consent, quiet hours &amp; caps.{' '}
-            <Link to="/marketing" className="text-maroon font-semibold underline">
-              Open Journeys &amp; Templates Hub
-            </Link>
+            {embedded && clubCtx ? (
+              <button
+                type="button"
+                onClick={() => clubCtx.navigateToSection('messaging', { subtab: 'journeys' })}
+                className="text-maroon font-semibold underline"
+              >
+                Open Journeys &amp; Templates Hub
+              </button>
+            ) : (
+              <Link to="/marketing" className="text-maroon font-semibold underline">
+                Open Journeys &amp; Templates Hub
+              </Link>
+            )}
           </p>
         </div>
         <button

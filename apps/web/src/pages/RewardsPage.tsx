@@ -23,11 +23,36 @@ import {
   YAxis,
 } from 'recharts';
 import { api } from '../utils/api';
+import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
 
 type TabKey = 'overview' | 'catalogue' | 'stamps' | 'milestones' | 'vouchers';
+const VALID_TABS: TabKey[] = ['overview', 'catalogue', 'stamps', 'milestones', 'vouchers'];
 
-export default function RewardsPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+export default function RewardsPage({
+  embedded = false,
+  branchId: propBranchId,
+}: {
+  embedded?: boolean;
+  branchId?: string;
+} = {}) {
+  const clubCtx = useLoyaltyClubOptional();
+  const effectiveBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : undefined);
+  const branchQs =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `&branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '&branchId=ALL'
+      : '';
+
+  const [localTab, setLocalTab] = useState<TabKey>('overview');
+  const activeTab: TabKey =
+    embedded && clubCtx?.activeSubtab && VALID_TABS.includes(clubCtx.activeSubtab as TabKey)
+      ? (clubCtx.activeSubtab as TabKey)
+      : localTab;
+  const setActiveTab = (next: TabKey) => {
+    setLocalTab(next);
+    if (embedded && clubCtx) clubCtx.setSubtab(next);
+  };
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d');
   const [overview, setOverview] = useState<any>(null);
@@ -147,7 +172,7 @@ export default function RewardsPage({ embedded = false }: { embedded?: boolean }
 
   const loadOverview = async () => {
     try {
-      const res = await api.get(`/rewards/overview?range=${range}`);
+      const res = await api.get(`/rewards/overview?range=${range}${branchQs}`);
       setOverview(res.data);
     } catch {
       // ignore
@@ -186,6 +211,7 @@ export default function RewardsPage({ embedded = false }: { embedded?: boolean }
       const qs = new URLSearchParams();
       if (voucherStatusFilter) qs.set('status', voucherStatusFilter);
       if (voucherSearch.trim()) qs.set('customer', voucherSearch.trim());
+      if (effectiveBranchId) qs.set('branchId', effectiveBranchId);
       if (cursor) qs.set('cursor', cursor);
       const res = await api.get(`/vouchers?${qs.toString()}`);
       if (cursor) {
@@ -209,13 +235,13 @@ export default function RewardsPage({ embedded = false }: { embedded?: boolean }
 
   useEffect(() => {
     loadOverview();
-  }, [range]);
+  }, [range, branchQs]);
 
   useEffect(() => {
     if (activeTab === 'vouchers') {
       loadVouchers();
     }
-  }, [activeTab, voucherStatusFilter]);
+  }, [activeTab, voucherStatusFilter, effectiveBranchId]);
 
   const handleSaveReward = async (e: React.FormEvent) => {
     e.preventDefault();

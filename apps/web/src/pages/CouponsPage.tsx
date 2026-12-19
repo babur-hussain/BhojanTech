@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { toast, confirmDialog } from '../utils/feedback';
+import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CHANNELS = ['POS', 'ONLINE', 'QR'] as const;
@@ -62,8 +63,37 @@ function getStatusChip(c: any): { label: string; cls: string } {
   return { label: 'Active', cls: 'bg-emerald-100 text-emerald-700' };
 }
 
-export default function CouponsPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const [tab, setTab] = useState<'list' | 'simulator'>('list');
+export default function CouponsPage({
+  embedded = false,
+  branchId: propBranchId,
+}: {
+  embedded?: boolean;
+  branchId?: string;
+} = {}) {
+  const clubCtx = useLoyaltyClubOptional();
+  const effectiveBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : undefined);
+  const branchQs =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `&branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '&branchId=ALL'
+      : '';
+  const branchParam =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `?branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '?branchId=ALL'
+      : '';
+
+  const [localTab, setLocalTab] = useState<'list' | 'simulator'>('list');
+  const tab: 'list' | 'simulator' =
+    embedded && clubCtx?.activeSubtab && (clubCtx.activeSubtab === 'list' || clubCtx.activeSubtab === 'simulator')
+      ? clubCtx.activeSubtab
+      : localTab;
+  const setTab = (next: 'list' | 'simulator') => {
+    setLocalTab(next);
+    if (embedded && clubCtx) clubCtx.setSubtab(next);
+  };
   const [coupons, setCoupons] = useState<any[]>([]);
   const [overview, setOverview] = useState<any>(null);
   const [branches, setBranches] = useState<any[]>([]);
@@ -97,8 +127,8 @@ export default function CouponsPage({ embedded = false }: { embedded?: boolean }
     setLoading(true);
     try {
       const [cRes, ovRes] = await Promise.all([
-        api.get('/coupons'),
-        api.get('/coupons/overview?range=30d').catch(() => ({ data: null })),
+        api.get(`/coupons${branchParam}`),
+        api.get(`/coupons/overview?range=30d${branchQs}`).catch(() => ({ data: null })),
       ]);
       setCoupons(cRes.data.coupons || []);
       setOverview(ovRes.data);
@@ -111,10 +141,17 @@ export default function CouponsPage({ embedded = false }: { embedded?: boolean }
 
   useEffect(() => {
     loadAll();
-    api.get('/branches').then((r: any) => setBranches(r.data.branches || r.data || [])).catch(() => {});
+  }, [branchParam, branchQs]);
+
+  useEffect(() => {
+    if (embedded && clubCtx?.allowedBranches?.length) {
+      setBranches(clubCtx.allowedBranches);
+    } else {
+      api.get('/branches').then((r: any) => setBranches(r.data.branches || r.data || [])).catch(() => {});
+    }
     api.get('/menu/categories').then((r: any) => setCategories(r.data.categories || r.data || [])).catch(() => {});
     api.get('/menu').then((r: any) => setMenuItems(r.data.items || r.data.menuItems || [])).catch(() => {});
-  }, []);
+  }, [embedded, clubCtx?.allowedBranches]);
 
   const liveSummary = useMemo(() => {
     const parts: string[] = [];

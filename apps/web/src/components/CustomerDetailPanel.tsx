@@ -1,29 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { Permission } from '@restaurant/types';
+import { resolveEffectivePermissions } from '../config/navigation';
+import { toast } from '../utils/feedback';
+import { useLoyaltyClubOptional } from './loyaltyClub/LoyaltyClubContext';
 import { 
   X, User, Phone, Calendar, Crown,
   ShoppingBag, Award, Clock, Receipt, IndianRupee,
-  Activity, MapPin, Hash, ShieldCheck, Sparkles
+  Activity, MapPin, Hash, ShieldCheck, Sparkles,
+  Wallet as WalletIcon, Lock, Unlock
 } from 'lucide-react';
 import { CustomerSuggestions } from './insights/CustomerSuggestions';
 
 interface CustomerDetailPanelProps {
   customerId: string;
   onClose: () => void;
+  embedded?: boolean;
+  maskPhones?: boolean;
 }
 
-export default function CustomerDetailPanel({ customerId, onClose }: CustomerDetailPanelProps) {
+export default function CustomerDetailPanel({
+  customerId,
+  onClose,
+  embedded,
+  maskPhones,
+}: CustomerDetailPanelProps) {
   const { user } = useAuth();
+  const clubCtx = useLoyaltyClubOptional();
+  const isEmbedded = Boolean(embedded || clubCtx);
   const isOwner = user?.role === 'OWNER' || user?.role === 'SUPER_OWNER';
+  const effectivePerms = useMemo(() => resolveEffectivePermissions(user), [user]);
+  const hasAny = (perms: Permission[]) => isOwner || perms.some((p) => effectivePerms.includes(p));
+
+  const canManageLoyalty = hasAny([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE]);
+  const canManageWallet = hasAny([Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE]);
+  const canRefundWallet = hasAny([Permission.WALLET_REFUND, Permission.WALLET_MANAGE, Permission.SETTINGS_MANAGE]);
+  const canUpdateConsent = hasAny([
+    Permission.MARKETING_MANAGE,
+    Permission.SETTINGS_MANAGE,
+    Permission.INVOICE_CREATE,
+    Permission.POS_ACCESS,
+  ]);
+  const canUnmaskPhone = hasAny([Permission.ANALYTICS_EXPORT]);
+  const shouldMaskPhones = Boolean(maskPhones ?? isEmbedded) && !canUnmaskPhone;
+
   const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'orders' | 'loyalty' | 'consent'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'loyalty' | 'wallet' | 'consent'>('orders');
   const [loyaltyDetails, setLoyaltyDetails] = useState<any>(null);
+  const [walletDetails, setWalletDetails] = useState<any>(null);
   const [consentData, setConsentData] = useState<any>(null);
+
+  // Wallet modal states
+  const [showWalletFreeze, setShowWalletFreeze] = useState(false);
+  const [walletFreezeReason, setWalletFreezeReason] = useState('');
+  const [showWalletAdjust, setShowWalletAdjust] = useState(false);
+  const [walletAdjForm, setWalletAdjForm] = useState({
+    bucket: 'BONUS' as 'PAID' | 'GIFT' | 'BONUS',
+    amountINR: '',
+    reason: '',
+  });
+  const [showWalletRefund, setShowWalletRefund] = useState(false);
+  const [walletRefundForm, setWalletRefundForm] = useState({
+    amountINR: '',
+    payoutMode: 'CASH' as 'CASH' | 'UPI_MANUAL' | 'BANK_MANUAL',
+    reason: '',
+  });
+  const [walletActionBusy, setWalletActionBusy] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [consentDraft, setConsentDraft] = useState({
     whatsappMarketing: false,
@@ -59,14 +106,21 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
     try {
       setLoading(true);
       setError('');
-      const [custRes, loyRes, conRes] = await Promise.all([
-        api.get(`/customers/${customerId}`),
+      const custUrl = shouldMaskPhones
+        ? `/customers/${customerId}?maskPhones=1`
+        : `/customers/${customerId}`;
+      const [custRes, loyRes, conRes, walRes] = await Promise.all([
+        api.get(custUrl),
         api.get(`/loyalty/${customerId}/transactions`).catch(() => ({ data: null })),
         api.get(`/customers/${customerId}/consent`).catch(() => ({ data: null })),
+        canManageWallet
+          ? api.get(`/wallet/${customerId}`).catch(() => ({ data: null }))
+          : Promise.resolve({ data: null }),
       ]);
       setData(custRes.data);
       setLoyaltyDetails(loyRes.data);
       setConsentData(conRes.data);
+      setWalletDetails(walRes.data);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to load details');
     } finally {
@@ -85,15 +139,22 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
       try {
         setLoading(true);
         setError('');
-        const [custRes, loyRes, conRes] = await Promise.all([
-          api.get(`/customers/${customerId}`),
+        const custUrl = shouldMaskPhones
+          ? `/customers/${customerId}?maskPhones=1`
+          : `/customers/${customerId}`;
+        const [custRes, loyRes, conRes, walRes] = await Promise.all([
+          api.get(custUrl),
           api.get(`/loyalty/${customerId}/transactions`).catch(() => ({ data: null })),
           api.get(`/customers/${customerId}/consent`).catch(() => ({ data: null })),
+          canManageWallet
+            ? api.get(`/wallet/${customerId}`).catch(() => ({ data: null }))
+            : Promise.resolve({ data: null }),
         ]);
         if (isMounted) {
           setData(custRes.data);
           setLoyaltyDetails(loyRes.data);
           setConsentData(conRes.data);
+          setWalletDetails(walRes.data);
         }
       } catch (err: any) {
         if (isMounted) setError(err.response?.data?.error || 'Failed to load details');
@@ -103,7 +164,7 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
     };
     fetchDetail();
     return () => { isMounted = false; };
-  }, [customerId]);
+  }, [customerId, shouldMaskPhones, canManageWallet]);
 
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -388,43 +449,55 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
             )}
 
             {/* Tabs */}
-            <div className="flex border-b border-gray-200 bg-white px-4">
+            <div className="flex border-b border-gray-200 bg-white px-4 overflow-x-auto">
               <button
                 onClick={() => setActiveTab('orders')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+                className={`px-4 py-3.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                   activeTab === 'orders' 
                     ? 'border-maroon text-maroon' 
                     : 'border-transparent text-gray-500 hover:text-gray-700'
                 }`}
               >
-                <Receipt size={16} /> Order History
+                <Receipt size={15} /> Order History
               </button>
               <button
                 onClick={() => setActiveTab('loyalty')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+                className={`px-4 py-3.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                   activeTab === 'loyalty' 
                     ? 'border-maroon text-maroon' 
                     : 'border-transparent text-gray-500 hover:text-gray-700'
                 }`}
               >
-                <Award size={16} /> Points Ledger
+                <Award size={15} /> Points &amp; Rewards
+              </button>
+              <button
+                onClick={() => setActiveTab('wallet')}
+                className={`px-4 py-3.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                  activeTab === 'wallet'
+                    ? 'border-maroon text-maroon'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <WalletIcon size={15} /> Wallet
               </button>
               <button
                 onClick={() => setActiveTab('consent')}
-                className={`px-6 py-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+                className={`px-4 py-3.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                   activeTab === 'consent'
                     ? 'border-maroon text-maroon'
                     : 'border-transparent text-gray-500 hover:text-gray-700'
                 }`}
               >
-                <ShieldCheck size={16} /> Consent Ledger
+                <ShieldCheck size={15} /> Consent Ledger
               </button>
-              <button
-                onClick={() => { onClose(); navigate(`/customer-ledger/${customerId}`); }}
-                className="px-6 py-4 text-sm font-semibold border-b-2 border-transparent text-gray-500 hover:text-maroon transition-colors flex items-center gap-2"
-              >
-                <IndianRupee size={16} /> Financial Ledger
-              </button>
+              {!isEmbedded && (
+                <button
+                  onClick={() => { onClose(); navigate(`/customer-ledger/${customerId}`); }}
+                  className="px-4 py-3.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent whitespace-nowrap text-gray-500 hover:text-maroon transition-colors flex items-center gap-1.5"
+                >
+                  <IndianRupee size={15} /> Financial Ledger
+                </button>
+              )}
             </div>
 
             {/* Content Area */}
@@ -507,20 +580,22 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                         </div>
                       )}
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => { setGiftError(''); setShowGift(true); }}
-                        className="px-3.5 py-2 bg-amber-600 text-white rounded-lg text-xs font-bold hover:bg-amber-700"
-                      >
-                        Gift Voucher
-                      </button>
-                      <button
-                        onClick={() => { setAdjError(''); setShowAdjust(true); }}
-                        className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold hover:bg-maroon/90"
-                      >
-                        Adjust Points
-                      </button>
-                    </div>
+                    {canManageLoyalty && (
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => { setGiftError(''); setShowGift(true); }}
+                          className="px-3.5 py-2 bg-amber-600 text-white rounded-lg text-xs font-bold hover:bg-amber-700"
+                        >
+                          Gift Voucher
+                        </button>
+                        <button
+                          onClick={() => { setAdjError(''); setShowAdjust(true); }}
+                          className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold hover:bg-maroon/90"
+                        >
+                          Adjust Points
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Vouchers */}
@@ -656,6 +731,192 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 </div>
               )}
 
+              {activeTab === 'wallet' && (
+                <div className="space-y-4">
+                  {(() => {
+                    const w = walletDetails?.wallet || data.wallet;
+                    if (!w) {
+                      return (
+                        <div className="text-center text-gray-500 py-8 bg-white rounded-xl border border-dashed text-xs">
+                          No wallet data available.
+                        </div>
+                      );
+                    }
+                    return (
+                      <>
+                        <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <div className="text-xs font-bold uppercase text-gray-500">
+                                Store Wallet Status
+                              </div>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                    w.status === 'FROZEN'
+                                      ? 'bg-red-100 text-red-700'
+                                      : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                                >
+                                  {w.status || 'ACTIVE'}
+                                </span>
+                                <span className="text-lg font-black text-maroon">
+                                  ₹{Number(w.availableINR || 0).toLocaleString('en-IN')} available
+                                </span>
+                              </div>
+                              {w.frozenReason && (
+                                <p className="text-xs text-red-600 mt-1">Frozen: {w.frozenReason}</p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                            <div className="bg-gray-50 rounded-lg p-2.5">
+                              <div className="text-gray-500">Paid Bucket</div>
+                              <div className="font-bold text-gray-900">₹{w.paidINR ?? 0}</div>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2.5">
+                              <div className="text-gray-500">Gift Bucket</div>
+                              <div className="font-bold text-gray-900">₹{w.giftINR ?? 0}</div>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2.5">
+                              <div className="text-gray-500">Bonus Bucket</div>
+                              <div className="font-bold text-gray-900">₹{w.bonusINR ?? 0}</div>
+                            </div>
+                            <div className="bg-amber-50 rounded-lg p-2.5">
+                              <div className="text-amber-700">Held</div>
+                              <div className="font-bold text-amber-900">₹{w.heldINR ?? 0}</div>
+                            </div>
+                          </div>
+
+                          {(canManageWallet || canRefundWallet) && (
+                            <div className="flex flex-wrap gap-2 pt-2 border-t text-xs">
+                              {canManageWallet && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setWalletAdjForm({ bucket: 'BONUS', amountINR: '', reason: '' });
+                                    setShowWalletAdjust(true);
+                                  }}
+                                  className="px-3 py-1.5 bg-maroon text-white rounded-lg font-bold"
+                                >
+                                  Adjust Balance
+                                </button>
+                              )}
+                              {canRefundWallet && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setWalletRefundForm({ amountINR: '', payoutMode: 'CASH', reason: '' });
+                                    setShowWalletRefund(true);
+                                  }}
+                                  className="px-3 py-1.5 bg-blue-600 text-white rounded-lg font-bold"
+                                >
+                                  Request Refund
+                                </button>
+                              )}
+                              {canManageWallet &&
+                                (w.status === 'FROZEN' ? (
+                                  <button
+                                    type="button"
+                                    disabled={walletActionBusy}
+                                    onClick={async () => {
+                                      setWalletActionBusy(true);
+                                      try {
+                                        await api.post(`/wallet/${customerId}/unfreeze`);
+                                        toast.success('Wallet unfrozen');
+                                        await loadCustomer();
+                                      } catch (err: any) {
+                                        toast.error(err?.response?.data?.error || 'Failed to unfreeze wallet');
+                                      } finally {
+                                        setWalletActionBusy(false);
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 bg-emerald-100 text-emerald-700 rounded-lg font-bold inline-flex items-center gap-1"
+                                  >
+                                    <Unlock size={12} /> Unfreeze
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWalletFreezeReason('');
+                                      setShowWalletFreeze(true);
+                                    }}
+                                    className="px-3 py-1.5 bg-red-100 text-red-700 rounded-lg font-bold inline-flex items-center gap-1"
+                                  >
+                                    <Lock size={12} /> Freeze
+                                  </button>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {walletDetails?.bonusLots?.length > 0 && (
+                          <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2">
+                            <div className="text-xs font-bold uppercase text-gray-500">
+                              Active Bonus Lots
+                            </div>
+                            <div className="space-y-1.5 text-xs">
+                              {walletDetails.bonusLots.map((lot: any) => (
+                                <div
+                                  key={lot._id}
+                                  className="flex justify-between bg-gray-50 px-3 py-2 rounded-lg"
+                                >
+                                  <span className="font-semibold text-gray-700">
+                                    ₹{lot.remainingINR} / ₹{lot.originalINR}
+                                  </span>
+                                  <span className="text-gray-500">
+                                    {lot.expiresAt
+                                      ? `Exp ${new Date(lot.expiresAt).toLocaleDateString()}`
+                                      : 'No expiry'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2">
+                          <div className="text-xs font-bold uppercase text-gray-500">
+                            Wallet Ledger
+                          </div>
+                          {!walletDetails ? (
+                            <p className="text-xs text-gray-500">
+                              Wallet manage permission required to inspect full ledger.
+                            </p>
+                          ) : walletDetails.transactions?.length === 0 ? (
+                            <p className="text-xs text-gray-500">No wallet transactions yet.</p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {walletDetails.transactions.map((t: any) => (
+                                <div
+                                  key={t._id}
+                                  className="text-xs bg-gray-50 rounded-lg p-2.5 flex justify-between items-center"
+                                >
+                                  <div>
+                                    <div className="font-bold text-gray-900">{t.type}</div>
+                                    <div className="text-gray-500">
+                                      {t.reason || t.channel} · {new Date(t.at).toLocaleString()}
+                                    </div>
+                                  </div>
+                                  <div className="text-right font-mono">
+                                    <div>
+                                      P:{t.deltasINR?.paid ?? 0} G:{t.deltasINR?.gift ?? 0} B:{t.deltasINR?.bonus ?? 0}
+                                    </div>
+                                    <div className="text-gray-500">Bal ₹{t.totalAfterINR ?? 0}</div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
               {activeTab === 'consent' && (
                 <div className="space-y-4">
                   <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center justify-between">
@@ -667,23 +928,25 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                         WhatsApp Loyalty Updates: <b>{consentData?.consentState?.WHATSAPP?.LOYALTY_UPDATES || 'NOT RECORDED'}</b> · Lang: <b>{(consentData?.preferredLanguage || 'en').toUpperCase()}</b>
                       </div>
                     </div>
-                    <button
-                      onClick={() => {
-                        const wa = consentData?.consentState?.WHATSAPP || {};
-                        const sms = consentData?.consentState?.SMS || {};
-                        setConsentDraft({
-                          whatsappMarketing: wa.MARKETING === 'GRANTED',
-                          whatsappLoyaltyUpdates: wa.LOYALTY_UPDATES === 'GRANTED',
-                          smsMarketing: sms.MARKETING === 'GRANTED',
-                          smsLoyaltyUpdates: sms.LOYALTY_UPDATES === 'GRANTED',
-                          preferredLanguage: consentData?.preferredLanguage === 'hi' ? 'hi' : 'en',
-                        });
-                        setShowConsentModal(true);
-                      }}
-                      className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold"
-                    >
-                      Update Consent
-                    </button>
+                    {canUpdateConsent && (
+                      <button
+                        onClick={() => {
+                          const wa = consentData?.consentState?.WHATSAPP || {};
+                          const sms = consentData?.consentState?.SMS || {};
+                          setConsentDraft({
+                            whatsappMarketing: wa.MARKETING === 'GRANTED',
+                            whatsappLoyaltyUpdates: wa.LOYALTY_UPDATES === 'GRANTED',
+                            smsMarketing: sms.MARKETING === 'GRANTED',
+                            smsLoyaltyUpdates: sms.LOYALTY_UPDATES === 'GRANTED',
+                            preferredLanguage: consentData?.preferredLanguage === 'hi' ? 'hi' : 'en',
+                          });
+                          setShowConsentModal(true);
+                        }}
+                        className="px-3.5 py-2 bg-maroon text-white rounded-lg text-xs font-bold"
+                      >
+                        Update Consent
+                      </button>
+                    )}
                   </div>
 
                   {consentData?.suppressions?.length > 0 && (
@@ -1004,6 +1267,232 @@ export default function CustomerDetailPanel({ customerId, onClose }: CustomerDet
                 className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-bold disabled:opacity-50"
               >
                 {anonSubmitting ? 'Anonymizing...' : 'Confirm Anonymize'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showWalletFreeze && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (walletFreezeReason.trim().length < 5) {
+                toast.error('Reason must be at least 5 characters');
+                return;
+              }
+              setWalletActionBusy(true);
+              try {
+                await api.post(`/wallet/${customerId}/freeze`, { reason: walletFreezeReason.trim() });
+                toast.success('Wallet frozen');
+                setShowWalletFreeze(false);
+                await loadCustomer();
+              } catch (err: any) {
+                toast.error(err?.response?.data?.error || 'Failed to freeze wallet');
+              } finally {
+                setWalletActionBusy(false);
+              }
+            }}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 shadow-xl text-xs"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-gray-900">Freeze Store Wallet</h3>
+              <button type="button" onClick={() => setShowWalletFreeze(false)} className="text-gray-400">
+                <X size={18} />
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              placeholder="Reason (min 5 chars)"
+              value={walletFreezeReason}
+              onChange={(e) => setWalletFreezeReason(e.target.value)}
+              className="w-full border rounded-lg p-2"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowWalletFreeze(false)} className="px-4 py-2 border rounded-lg">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={walletActionBusy}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold disabled:opacity-50"
+              >
+                {walletActionBusy ? 'Freezing...' : 'Freeze Wallet'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showWalletAdjust && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const amt = Number(walletAdjForm.amountINR);
+              if (!Number.isFinite(amt) || amt === 0) {
+                toast.error('Enter a non-zero INR amount');
+                return;
+              }
+              if (walletAdjForm.reason.trim().length < 5) {
+                toast.error('Reason must be at least 5 characters');
+                return;
+              }
+              setWalletActionBusy(true);
+              try {
+                const res = await api.post(`/wallet/${customerId}/adjust`, {
+                  bucket: walletAdjForm.bucket,
+                  amountINR: amt,
+                  reason: walletAdjForm.reason.trim(),
+                  idempotencyKey: `adj_${customerId}_${Date.now()}`,
+                });
+                toast.success(res.data?.requiresApproval ? 'Submitted for second approver' : 'Wallet adjusted');
+                setShowWalletAdjust(false);
+                await loadCustomer();
+              } catch (err: any) {
+                toast.error(err?.response?.data?.error || 'Wallet adjustment failed');
+              } finally {
+                setWalletActionBusy(false);
+              }
+            }}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 shadow-xl text-xs"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-gray-900">Adjust Wallet Balance</h3>
+              <button type="button" onClick={() => setShowWalletAdjust(false)} className="text-gray-400">
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Bucket</label>
+              <select
+                value={walletAdjForm.bucket}
+                onChange={(e) => setWalletAdjForm({ ...walletAdjForm, bucket: e.target.value as any })}
+                className="w-full border rounded-lg p-2"
+              >
+                <option value="BONUS">BONUS</option>
+                <option value="GIFT">GIFT</option>
+                <option value="PAID">PAID</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Signed Amount ₹ (e.g. 200 or -50)</label>
+              <input
+                type="number"
+                value={walletAdjForm.amountINR}
+                onChange={(e) => setWalletAdjForm({ ...walletAdjForm, amountINR: e.target.value })}
+                className="w-full border rounded-lg p-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Reason (min 5 chars)</label>
+              <input
+                value={walletAdjForm.reason}
+                onChange={(e) => setWalletAdjForm({ ...walletAdjForm, reason: e.target.value })}
+                className="w-full border rounded-lg p-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowWalletAdjust(false)} className="px-4 py-2 border rounded-lg">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={walletActionBusy}
+                className="px-4 py-2 bg-maroon text-white rounded-lg font-bold disabled:opacity-50"
+              >
+                {walletActionBusy ? 'Submitting...' : 'Submit'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showWalletRefund && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const amt = Number(walletRefundForm.amountINR);
+              if (!Number.isFinite(amt) || amt <= 0) {
+                toast.error('Enter a positive refund amount');
+                return;
+              }
+              if (walletRefundForm.reason.trim().length < 5) {
+                toast.error('Reason must be at least 5 characters');
+                return;
+              }
+              setWalletActionBusy(true);
+              try {
+                const res = await api.post(`/wallet/${customerId}/refund-requests`, {
+                  amountINR: amt,
+                  payoutMode: walletRefundForm.payoutMode,
+                  reason: walletRefundForm.reason.trim(),
+                  idempotencyKey: `ref_${customerId}_${Date.now()}`,
+                });
+                toast.success(
+                  res.data?.requiresApproval ? 'Refund pending second approver' : 'Refund approved'
+                );
+                setShowWalletRefund(false);
+                await loadCustomer();
+              } catch (err: any) {
+                toast.error(err?.response?.data?.error || 'Refund request failed');
+              } finally {
+                setWalletActionBusy(false);
+              }
+            }}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 shadow-xl text-xs"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-black text-gray-900">
+                Request Refund (Paid max ₹{(walletDetails?.wallet || data.wallet)?.paidINR ?? 0})
+              </h3>
+              <button type="button" onClick={() => setShowWalletRefund(false)} className="text-gray-400">
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Amount (₹)</label>
+              <input
+                type="number"
+                min={1}
+                max={(walletDetails?.wallet || data.wallet)?.paidINR ?? undefined}
+                value={walletRefundForm.amountINR}
+                onChange={(e) => setWalletRefundForm({ ...walletRefundForm, amountINR: e.target.value })}
+                className="w-full border rounded-lg p-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Payout Mode</label>
+              <select
+                value={walletRefundForm.payoutMode}
+                onChange={(e) => setWalletRefundForm({ ...walletRefundForm, payoutMode: e.target.value as any })}
+                className="w-full border rounded-lg p-2"
+              >
+                <option value="CASH">Cash Payout</option>
+                <option value="UPI_MANUAL">UPI Manual</option>
+                <option value="BANK_MANUAL">Bank Transfer</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Reason (min 5 chars)</label>
+              <input
+                value={walletRefundForm.reason}
+                onChange={(e) => setWalletRefundForm({ ...walletRefundForm, reason: e.target.value })}
+                className="w-full border rounded-lg p-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowWalletRefund(false)} className="px-4 py-2 border rounded-lg">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={walletActionBusy}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50"
+              >
+                {walletActionBusy ? 'Submitting...' : 'Submit Refund'}
               </button>
             </div>
           </form>

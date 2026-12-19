@@ -30,7 +30,10 @@ import {
 import { api } from '../utils/api';
 import { toast, confirmDialog } from '../utils/feedback';
 import { useAuth } from '../context/AuthContext';
-import { Permission, DEFAULT_ROLE_PERMISSIONS } from '@restaurant/types';
+import { Permission } from '@restaurant/types';
+import { resolveEffectivePermissions } from '../config/navigation';
+import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
+import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 
 type TabId = 'overview' | 'rules' | 'simulator' | 'settings' | 'readiness';
 
@@ -104,19 +107,48 @@ const emptyRuleForm = (): Partial<LoyaltyRule> => ({
   },
 });
 
-export default function LoyaltyPage({ embedded = false }: { embedded?: boolean } = {}) {
+const VALID_TABS: TabId[] = ['overview', 'rules', 'simulator', 'settings', 'readiness'];
+
+export default function LoyaltyPage({
+  embedded = false,
+  branchId: propBranchId,
+}: {
+  embedded?: boolean;
+  branchId?: string;
+} = {}) {
   const { user } = useAuth();
-  const effectivePerms = user?.permissions?.length
-    ? user.permissions
-    : user?.role
-      ? (DEFAULT_ROLE_PERMISSIONS[user.role] || [])
-      : [];
+  const clubCtx = useLoyaltyClubOptional();
+  const effectiveBranchId = propBranchId ?? (embedded && clubCtx ? clubCtx.selectedBranchId : undefined);
+  const branchQs =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `&branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '&branchId=ALL'
+      : '';
+  const branchParam =
+    effectiveBranchId && effectiveBranchId !== 'ALL'
+      ? `?branchId=${encodeURIComponent(effectiveBranchId)}`
+      : effectiveBranchId === 'ALL'
+      ? '?branchId=ALL'
+      : '';
+
+  const effectivePerms = useMemo(() => resolveEffectivePermissions(user), [user]);
   const canViewReadiness =
     user?.role === 'OWNER' ||
     user?.role === 'SUPER_OWNER' ||
     effectivePerms.includes(Permission.SETTINGS_MANAGE);
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => toast[type](msg);
-  const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const [localTab, setLocalTab] = useState<TabId>('overview');
+  const activeTab: TabId =
+    embedded && clubCtx?.activeSubtab && VALID_TABS.includes(clubCtx.activeSubtab as TabId)
+      ? (clubCtx.activeSubtab as TabId)
+      : localTab;
+  const setActiveTab = (next: TabId) => {
+    setLocalTab(next);
+    if (embedded && clubCtx) {
+      clubCtx.setSubtab(next);
+    }
+  };
 
   // Overview state
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d');
@@ -171,16 +203,28 @@ export default function LoyaltyPage({ embedded = false }: { embedded?: boolean }
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
-    api.get('/branches').then((r: any) => setBranches(r.data.branches || r.data || [])).catch(() => {});
+    if (embedded && clubCtx?.allowedBranches?.length) {
+      setBranches(clubCtx.allowedBranches);
+    } else {
+      api.get('/branches').then((r: any) => setBranches(r.data.branches || r.data || [])).catch(() => {});
+    }
     api.get('/menu/categories').then((r: any) => setCategories(r.data.categories || r.data || [])).catch(() => {});
-  }, []);
+  }, [embedded, clubCtx?.allowedBranches]);
+
+  useEffect(() => {
+    if (effectiveBranchId && effectiveBranchId !== 'ALL') {
+      setSimBranchId(effectiveBranchId);
+    } else if (effectiveBranchId === 'ALL') {
+      setSimBranchId('');
+    }
+  }, [effectiveBranchId]);
 
   const fetchOverview = async (r = range) => {
     setLoadingOverview(true);
     try {
       const [res, incRes] = await Promise.all([
-        api.get(`/loyalty/overview?range=${r}`),
-        api.get('/loyalty/incidents?status=OPEN').catch(() => ({ data: { incidents: [] } })),
+        api.get(`/loyalty/overview?range=${r}${branchQs}`),
+        api.get(`/loyalty/incidents?status=OPEN${branchQs}`).catch(() => ({ data: { incidents: [] } })),
       ]);
       setOverview(res.data);
       setIncidents(incRes.data?.incidents || []);
@@ -218,7 +262,7 @@ export default function LoyaltyPage({ embedded = false }: { embedded?: boolean }
   const fetchRules = async () => {
     setLoadingRules(true);
     try {
-      const res = await api.get('/loyalty/rules');
+      const res = await api.get(`/loyalty/rules${branchParam}`);
       setRules(res.data.rules || []);
     } catch {
       showToast('Failed to load loyalty rules', 'error');
@@ -253,11 +297,11 @@ export default function LoyaltyPage({ embedded = false }: { embedded?: boolean }
     else if (activeTab === 'rules') fetchRules();
     else if (activeTab === 'settings') fetchSettings();
     else if (activeTab === 'readiness' && canViewReadiness) fetchReadiness();
-  }, [activeTab, canViewReadiness]);
+  }, [activeTab, canViewReadiness, branchQs]);
 
   useEffect(() => {
     if (activeTab === 'overview') fetchOverview(range);
-  }, [range]);
+  }, [range, branchQs]);
 
   const validateRuleForm = (): boolean => {
     const errs: Record<string, string> = {};
@@ -472,6 +516,12 @@ export default function LoyaltyPage({ embedded = false }: { embedded?: boolean }
         })),
       });
       setSettings(res.data.settings);
+      useGlobalSettingsStore
+        .getState()
+        .setProgramName(res.data.settings?.programName || 'Loyalty Club');
+      if (clubCtx) {
+        clubCtx.refreshClubContext().catch(() => {});
+      }
       showToast('Loyalty settings saved', 'success');
     } catch (err: any) {
       showToast(err?.response?.data?.error || 'Failed to save settings', 'error');
@@ -900,10 +950,13 @@ export default function LoyaltyPage({ embedded = false }: { embedded?: boolean }
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Branch</label>
                 <select
                   value={simBranchId}
+                  disabled={Boolean(embedded && effectiveBranchId && effectiveBranchId !== 'ALL')}
                   onChange={(e) => setSimBranchId(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                  className="w-full border rounded-lg px-3 py-2 text-sm disabled:bg-gray-100"
                 >
-                  <option value="">Any / Default</option>
+                  {(!embedded || !effectiveBranchId || effectiveBranchId === 'ALL') && (
+                    <option value="">Any / Default</option>
+                  )}
                   {branches.map((b) => (
                     <option key={b._id} value={b._id}>{b.name}</option>
                   ))}
