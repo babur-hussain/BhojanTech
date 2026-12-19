@@ -13,18 +13,23 @@ import {
     requestPermission,
     getToken,
     onMessage,
+    onTokenRefresh,
+    onNotificationOpenedApp,
+    getInitialNotification,
     setBackgroundMessageHandler,
     subscribeToTopic,
     unsubscribeFromTopic,
     AuthorizationStatus,
 } from '@react-native-firebase/messaging';
+import { api } from './api';
 
 // ─── Android Notification Channels ──────────────────────────────────────────
-// Created at app startup on Android only.
 export const NotificationChannels = {
     ORDERS: { id: 'orders', name: 'Order Alerts', importance: 4 },
     KITCHEN: { id: 'kitchen', name: 'Kitchen Ready', importance: 4 },
     INVENTORY: { id: 'inventory', name: 'Inventory Alerts', importance: 3 },
+    LOYALTY: { id: 'loyalty', name: 'Loyalty & Wallet', importance: 3 },
+    GENERAL: { id: 'general', name: 'Announcements', importance: 3 },
 } as const;
 
 export async function requestNotificationPermission(): Promise<boolean> {
@@ -51,43 +56,97 @@ export async function getFCMToken(): Promise<string | null> {
     }
 }
 
+export async function registerDeviceTokenWithBackend(
+    token: string,
+    branchId?: string
+): Promise<void> {
+    try {
+        await api('/push/register-token', {
+            method: 'POST',
+            body: {
+                token,
+                platform: Platform.OS === 'ios' ? 'ios' : 'android',
+                branchId,
+            },
+        });
+    } catch (err) {
+        console.warn('[Notifications] Backend token registration error:', err);
+    }
+}
+
+export async function unregisterDeviceTokenFromBackend(token: string): Promise<void> {
+    try {
+        await api('/push/unregister-token', {
+            method: 'POST',
+            body: { token },
+        });
+    } catch (err) {
+        console.warn('[Notifications] Backend token unregister error:', err);
+    }
+}
+
 export function setupForegroundHandler() {
-    onMessage(getMessaging(), async (remoteMessage) => {
+    return onMessage(getMessaging(), async (remoteMessage) => {
         const title = remoteMessage.notification?.title || 'Notification';
         const body = remoteMessage.notification?.body || '';
-        // Show in-app alert for foreground messages
         Alert.alert(title, body);
     });
+}
+
+export function setupTokenRefreshHandler(branchId?: string) {
+    return onTokenRefresh(getMessaging(), async (newToken) => {
+        await registerDeviceTokenWithBackend(newToken, branchId);
+    });
+}
+
+export function setupNotificationOpenedHandlers(
+    onOpen?: (data: Record<string, string | object>) => void
+) {
+    const unsubscribe = onNotificationOpenedApp(getMessaging(), (remoteMessage) => {
+        if (remoteMessage?.data && onOpen) {
+            onOpen(remoteMessage.data);
+        }
+    });
+
+    getInitialNotification(getMessaging())
+        .then((remoteMessage) => {
+            if (remoteMessage?.data && onOpen) {
+                onOpen(remoteMessage.data);
+            }
+        })
+        .catch(() => {});
+
+    return unsubscribe;
 }
 
 export function setupBackgroundHandler() {
     setBackgroundMessageHandler(getMessaging(), async (remoteMessage) => {
         console.log('[Notifications] Background message:', remoteMessage.messageId);
-        // Background messages are handled by the system notification tray automatically.
-        // This handler is for any data-only messages that need processing.
     });
 }
 
-/**
- * Subscribe to a topic for restaurant-wide notifications.
- * Call after login when restaurantId is available.
- */
-export async function subscribeToRestaurant(restaurantId: string): Promise<void> {
+export async function subscribeToRestaurant(restaurantId: string, role?: string): Promise<void> {
     try {
-        await subscribeToTopic(getMessaging(), `restaurant_${restaurantId}`);
-        console.log('[Notifications] Subscribed to restaurant topic');
+        const messaging = getMessaging();
+        await Promise.all([
+            subscribeToTopic(messaging, `restaurant_${restaurantId}`),
+            subscribeToTopic(messaging, 'all_users'),
+            role ? subscribeToTopic(messaging, `role_${role.toLowerCase()}`) : Promise.resolve(),
+        ]);
+        console.log('[Notifications] Subscribed to restaurant & broadcast topics');
     } catch (err) {
         console.warn('[Notifications] Subscribe error:', err);
     }
 }
 
-/**
- * Unsubscribe from restaurant topic on logout.
- */
-export async function unsubscribeFromRestaurant(restaurantId: string): Promise<void> {
+export async function unsubscribeFromRestaurant(restaurantId: string, role?: string): Promise<void> {
     try {
-        await unsubscribeFromTopic(getMessaging(), `restaurant_${restaurantId}`);
-        console.log('[Notifications] Unsubscribed from restaurant topic');
+        const messaging = getMessaging();
+        await Promise.all([
+            unsubscribeFromTopic(messaging, `restaurant_${restaurantId}`),
+            role ? unsubscribeFromTopic(messaging, `role_${role.toLowerCase()}`) : Promise.resolve(),
+        ]);
+        console.log('[Notifications] Unsubscribed from restaurant topics');
     } catch (err) {
         console.warn('[Notifications] Unsubscribe error:', err);
     }

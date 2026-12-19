@@ -5,6 +5,8 @@ import { PermissionGuard } from './components/Auth/PermissionGuard';
 import FeedbackProvider from './components/UI/FeedbackProvider';
 import { Permission } from '@restaurant/types';
 import Login from './pages/Login';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import AccountDeletion from './pages/AccountDeletion';
 import DashboardLayout from './layouts/DashboardLayout';
 import PageLoader from './components/PageLoader';
 
@@ -79,6 +81,8 @@ function App() {
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            <Route path="/account-deletion" element={<AccountDeletion />} />
             <Route
               path="/setup"
               element={

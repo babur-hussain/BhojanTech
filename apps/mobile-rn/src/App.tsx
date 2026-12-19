@@ -14,8 +14,10 @@ import RootNavigator from './navigation/RootNavigator';
 import ErrorBoundary from './components/ErrorBoundary';
 import {
     setupForegroundHandler,
+    setupTokenRefreshHandler,
     requestNotificationPermission,
     getFCMToken,
+    registerDeviceTokenWithBackend,
     subscribeToRestaurant,
 } from './services/notifications';
 import { setupConnectivityListener, syncQueue } from './services/offline';
@@ -56,11 +58,19 @@ export default function App() {
         };
     }, []);
 
-    // Subscribe to restaurant-specific FCM topic when authenticated
+    // Subscribe to restaurant-specific FCM topic & register token with backend when authenticated
     useEffect(() => {
-        if (restaurantId) {
-            subscribeToRestaurant(restaurantId);
-        }
+        if (!restaurantId) return;
+        subscribeToRestaurant(restaurantId);
+        getFCMToken().then((token) => {
+            if (token) {
+                registerDeviceTokenWithBackend(token);
+            }
+        });
+        const unsubRefresh = setupTokenRefreshHandler();
+        return () => {
+            unsubRefresh();
+        };
     }, [restaurantId]);
 
     return (

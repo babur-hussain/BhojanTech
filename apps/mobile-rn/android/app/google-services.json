@@ -7,17 +7,17 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:546344163655:android:e0a0b34e5209f7a6701462",
+        "mobilesdk_app_id": "1:546344163655:android:5ff42eed9e3af938701462",
         "android_client_info": {
-          "package_name": "com.bhojantech.app"
+          "package_name": "com.restaurantos.app"
         }
       },
       "oauth_client": [
         {
-          "client_id": "546344163655-04ghb1tvvq38c5d7lnc54t9ajjssnebn.apps.googleusercontent.com",
+          "client_id": "546344163655-87iom6u93fdnjhh1jvn4dhf1olhjvdod.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.bhojantech.app",
+            "package_name": "com.restaurantos.app",
             "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
           }
         },
@@ -51,9 +51,9 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:546344163655:android:5ff42eed9e3af938701462",
+        "mobilesdk_app_id": "1:546344163655:android:16a31dc8966017d2701462",
         "android_client_info": {
-          "package_name": "com.restaurantos.app"
+          "package_name": "com.restaurantsos.app"
         }
       },
       "oauth_client": [
