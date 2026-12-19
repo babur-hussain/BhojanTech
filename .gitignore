@@ -55,3 +55,8 @@ expo-debug.log
 
 # Android Gradle cache
 .gradle/
+
+# IDE & build caches
+**/.idea/deviceManager.xml
+*.aab
+*.tsbuildinfo
