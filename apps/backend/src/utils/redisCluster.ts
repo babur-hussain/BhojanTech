@@ -79,6 +79,20 @@ export async function withRedisLock(
  * Never silently disables limiting when Redis is unavailable: falls back to an
  * in-memory per-worker fixed-window counter instead of returning 1 indefinitely.
  */
+const RATE_LIMIT_LUA = `
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  return { current, tonumber(ARGV[1]) }
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return { current, ttl }
+`;
+
 export class RedisRateLimitStore implements Store {
   private windowMs = 60_000;
   public prefix: string;
@@ -120,12 +134,14 @@ export class RedisRateLimitStore implements Store {
       return this.incrementFallback(redisKey);
     }
     try {
-      const totalHits = await redis.incr(redisKey);
-      let ttlMs = await redis.pttl(redisKey);
-      if (ttlMs < 0) {
-        await redis.pexpire(redisKey, this.windowMs);
-        ttlMs = this.windowMs;
-      }
+      const res = (await redis.eval(
+        RATE_LIMIT_LUA,
+        1,
+        redisKey,
+        String(this.windowMs)
+      )) as [number, number];
+      const totalHits = Number(res?.[0] ?? 1);
+      const ttlMs = Math.max(Number(res?.[1] ?? this.windowMs), 0);
       return {
         totalHits,
         resetTime: new Date(Date.now() + ttlMs),

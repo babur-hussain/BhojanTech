@@ -9,6 +9,24 @@ export interface AuthRequest extends Request {
   user?: JwtPayload;
 }
 
+const BRANCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const branchAccessCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+
+async function checkBranchExistsCached(branchQuery: Record<string, any>): Promise<boolean> {
+  const cacheKey = `${branchQuery.restaurantId || 'any'}:${branchQuery._id}`;
+  const now = Date.now();
+  const cached = branchAccessCache.get(cacheKey);
+  if (cached && now < cached.expiresAt) {
+    return cached.allowed;
+  }
+  const owned = Boolean(await Branch.exists(branchQuery));
+  if (branchAccessCache.size > 5000) {
+    branchAccessCache.clear();
+  }
+  branchAccessCache.set(cacheKey, { allowed: owned, expiresAt: now + BRANCH_CACHE_TTL_MS });
+  return owned;
+}
+
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const authHeader = req.headers.authorization;
@@ -65,7 +83,7 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
         if (role !== 'SUPER_OWNER' && decoded.restaurantId) {
           branchQuery.restaurantId = decoded.restaurantId;
         }
-        const owned = await Branch.exists(branchQuery);
+        const owned = await checkBranchExistsCached(branchQuery);
         if (!owned) {
           return res.status(403).json({ error: 'Forbidden: Branch does not belong to your restaurant' });
         }

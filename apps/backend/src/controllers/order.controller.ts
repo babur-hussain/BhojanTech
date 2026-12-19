@@ -370,13 +370,15 @@ export const createTakeawayOrder = async (req: AuthRequest, res: Response) => {
       if (shouldSendToKitchen && menuItems.length > 0) {
         const menuItemIds = menuItems.map((i: any) => i.menuItemId).filter((id: any) => id && mongoose.Types.ObjectId.isValid(id));
         
-        const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } });
+        const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds } }).select('categoryId').lean();
         const categoryIds = dbMenuItems.map(m => m.categoryId);
-        const categories = await MenuCategory.find({ _id: { $in: categoryIds } });
+        const categories = await MenuCategory.find({ _id: { $in: categoryIds } }).select('station').lean();
+        const menuItemMap = new Map(dbMenuItems.map(m => [m._id.toString(), m]));
+        const categoryMap = new Map(categories.map(c => [c._id.toString(), c]));
 
         const kotItems = menuItems.map((item: any) => {
-          const menuItem = dbMenuItems.find(m => m._id.toString() === item.menuItemId.toString());
-          const category = categories.find(c => c._id.toString() === menuItem?.categoryId.toString());
+          const menuItem = menuItemMap.get(item.menuItemId.toString());
+          const category = menuItem?.categoryId ? categoryMap.get(menuItem.categoryId.toString()) : undefined;
           return {
             orderItemId: item._id,
             menuItemId: mongoose.Types.ObjectId.isValid(item.menuItemId) ? item.menuItemId : new mongoose.Types.ObjectId(),
@@ -446,9 +448,11 @@ export const generateKOT = async (req: AuthRequest, res: Response) => {
     // Fetch menu items to get category/station
     const menuItemIds = itemsToSend.map(i => i.menuItemId!);
     
-    const menuItems = await MenuItem.find({ _id: { $in: menuItemIds } });
+    const menuItems = await MenuItem.find({ _id: { $in: menuItemIds } }).select('categoryId').lean();
     const categoryIds = menuItems.map(m => m.categoryId);
-    const categories = await MenuCategory.find({ _id: { $in: categoryIds } });
+    const categories = await MenuCategory.find({ _id: { $in: categoryIds } }).select('station').lean();
+    const menuItemMap = new Map(menuItems.map(m => [m._id.toString(), m]));
+    const categoryMap = new Map(categories.map(c => [c._id.toString(), c]));
 
     const kot = await KOT.create({
       restaurantId: req.user!.restaurantId,
@@ -457,8 +461,8 @@ export const generateKOT = async (req: AuthRequest, res: Response) => {
       tableNumber: order.tableNumber,
       waiterName: order.waiterName,
       items: itemsToSend.map(i => {
-        const menuItem = menuItems.find(m => m._id.toString() === i.menuItemId!.toString());
-        const category = categories.find(c => c._id.toString() === menuItem?.categoryId.toString());
+        const menuItem = menuItemMap.get(i.menuItemId!.toString());
+        const category = menuItem?.categoryId ? categoryMap.get(menuItem.categoryId.toString()) : undefined;
         return {
           orderItemId: i._id,
           menuItemId: i.menuItemId,

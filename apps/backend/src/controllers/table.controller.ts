@@ -7,7 +7,7 @@ import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 export const getTables = async (req: AuthRequest, res: Response) => {
   try {
     const query = getBaseQuery(req);
-    const tables = await Table.find(query).populate('currentOrderId');
+    const tables = await Table.find(query).populate('currentOrderId').lean();
     return res.json(tables);
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });

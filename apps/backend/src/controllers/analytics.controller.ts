@@ -389,7 +389,9 @@ export const gstReport = async (req: AuthRequest, res: Response) => {
     const { start, end } = monthRange(month);
 
     const query = getBaseQuery(req);
-    const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } });
+    const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } })
+      .select('createdAt invoiceNumber tableNumber grandTotalINR totalGSTINR gstBreakup')
+      .lean();
 
     // Aggregate by slab
     const slabMap: Record<number, { taxable: number; cgst: number; sgst: number; count: number }> = {};
@@ -437,7 +439,9 @@ export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
     const { start, end } = monthRange(month);
 
     const query = getBaseQuery(req);
-    const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } });
+    const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } })
+      .select('createdAt invoiceNumber tableNumber grandTotalINR totalGSTINR gstBreakup lineItems.quantity')
+      .lean();
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Restaurant Management System';

@@ -107,7 +107,7 @@ app.use(express.json({
 }));
 app.use(cookieParser());
 app.use(mongoSanitize());
-app.use(compression());
+app.use(compression({ threshold: 1024 }));
 
 // Trust the first proxy (e.g. AWS ELB, NGINX) so rate limiters can correctly read X-Forwarded-For
 app.set('trust proxy', 1);
@@ -115,6 +115,7 @@ app.set('trust proxy', 1);
 const morganFormat = process.env.NODE_ENV === "production" ? "combined" : "dev";
 app.set('etag', 'strong');
 app.use(morgan(morganFormat, {
+  skip: (req) => req.path === '/health' || req.path === '/api/health',
   stream: {
     write: (message: string) => logger.info(message.trim())
   }
@@ -143,6 +144,7 @@ app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 500, // General IP max limit
+    skip: (req) => req.path === '/health' || req.path === '/api/health',
     store: new RedisRateLimitStore('rl:global'),
     standardHeaders: 'draft-7',
     legacyHeaders: false,

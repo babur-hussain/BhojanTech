@@ -22,7 +22,10 @@ export const connectDB = async () => {
         serverSelectionTimeoutMS: 20000, // Allow 20s for Atlas DNS/TLS handshake
         socketTimeoutMS: 45000,
         connectTimeoutMS: 20000,
-        maxPoolSize: 10,
+        maxPoolSize: 25,
+        minPoolSize: 5,
+        maxIdleTimeMS: 60000,
+        compressors: ['zstd', 'snappy', 'zlib'],
         autoIndex,
       });
       console.log('MongoDB Connected successfully.');

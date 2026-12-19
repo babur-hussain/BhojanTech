@@ -18,7 +18,7 @@ export const listBranches = async (req: AuthRequest, res: Response) => {
         }
 
         // Include manager info if needed
-        const branches = await Branch.find(query).populate('managerId', 'name email').sort({ createdAt: -1 });
+        const branches = await Branch.find(query).populate('managerId', 'name email').sort({ createdAt: -1 }).lean();
         return res.json(branches);
     } catch (err: any) {
         console.error('List Branches Error:', err);
@@ -52,7 +52,7 @@ export const createBranch = async (req: AuthRequest, res: Response) => {
         });
 
         await branch.save();
-        const populated = await Branch.findById(branch._id).populate('managerId', 'name email');
+        const populated = await Branch.findById(branch._id).populate('managerId', 'name email').lean();
         return res.status(201).json(populated);
     } catch (err: any) {
         console.error('Create Branch Error:', err);
