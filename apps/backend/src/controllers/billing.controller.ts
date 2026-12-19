@@ -52,10 +52,8 @@ import {
   releaseOrReverseVoucher,
   reserveOrCommitVoucher,
   resolveAndEvaluateVoucher,
-  startAwardsWorker,
 } from '../services/rewardEngine';
 import { computeDiscountPipeline } from '../services/discountPipeline';
-import { startLoyaltyEventWorker } from '../services/loyaltyEngine/events';
 import { Feedback } from '../models/Feedback';
 import { RetailItem } from '../models/RetailItem';
 import { sendInvoiceWA } from '../services/whatsappService';

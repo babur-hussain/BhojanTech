@@ -20,7 +20,6 @@ import {
   listMergedJourneys,
   listTemplates,
   previewJourney,
-  recordCustomerConsent,
   renderTemplateVariables,
   resolveSendableTemplate,
   setTemplateLanguageStatus,

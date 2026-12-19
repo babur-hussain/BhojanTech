@@ -158,7 +158,7 @@ export default function LoyaltyPage() {
   const [simFirstVisit, setSimFirstVisit] = useState(false);
   const [simBirthdayMonth, setSimBirthdayMonth] = useState(false);
   const [simDiscounts, setSimDiscounts] = useState('0');
-  const [simTax, setSimTax] = useState('0');
+  const [simTax] = useState('0');
   const [simRedeemPts, setSimRedeemPts] = useState('0');
   const [simLines, setSimLines] = useState<{ categoryId: string; quantity: number; lineTotalINR: number }[]>([
     { categoryId: '', quantity: 1, lineTotalINR: 500 },
@@ -922,7 +922,7 @@ export default function LoyaltyPage() {
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Customer Phone (opt)</label>
                 <input
                   type="text"
-                  placeholder="9876543210"
+                  placeholder="9XXXXXXXXX"
                   value={simPhone}
                   onChange={(e) => setSimPhone(e.target.value)}
                   className="w-full border rounded-lg px-3 py-2 text-sm"

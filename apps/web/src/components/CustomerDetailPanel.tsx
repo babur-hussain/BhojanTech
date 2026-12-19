@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { 
-  X, User, Phone, Mail, Calendar, Crown, Star, 
+  X, User, Phone, Calendar, Crown,
   ShoppingBag, Award, Clock, Receipt, IndianRupee,
-  Activity, MapPin, ChevronRight, Hash, ShieldCheck, Sparkles
+  Activity, MapPin, Hash, ShieldCheck, Sparkles
 } from 'lucide-react';
 import { CustomerSuggestions } from './insights/CustomerSuggestions';
 

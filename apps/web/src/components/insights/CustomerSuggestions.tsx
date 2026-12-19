@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Sparkles, Gift, MessageSquare, Store } from 'lucide-react';
 import { Permission, UserRole } from '@restaurant/types';
 import { useAuth } from '../../context/AuthContext';

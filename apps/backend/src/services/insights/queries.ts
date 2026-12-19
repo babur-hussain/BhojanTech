@@ -4,7 +4,6 @@ import { Branch } from '../../models/Branch';
 import { Campaign } from '../../models/Campaign';
 import { CampaignRecipient } from '../../models/CampaignRecipient';
 import { Coupon } from '../../models/Coupon';
-import { CouponRedemption } from '../../models/CouponRedemption';
 import { Customer, decryptCustomerList, withEncryptedPhoneSelect } from '../../models/Customer';
 import { CustomerMetrics } from '../../models/CustomerMetrics';
 import { Invoice } from '../../models/Invoice';
@@ -28,7 +27,6 @@ import { getISTDateISO, getISTDayRange, listISTDatesBetween, shiftISTDateISO } f
 import { getBaseQuery } from '../../utils/queryHelpers';
 import { maskPhoneNumber } from '../../utils/security';
 import { cohortBucket, upliftWithCI } from './rules';
-import { computeDailySnapshotForRestaurant } from './snapshots';
 
 const CACHE_TTL_SECONDS = 300; // 5 minutes
 const MAX_RANGE_DAYS = 400;

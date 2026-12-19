@@ -1,5 +1,5 @@
 import mongoose, { ClientSession } from 'mongoose';
-import { Customer, ICustomer, CustomerTier } from '../models/Customer';
+import { Customer, ICustomer } from '../models/Customer';
 import { ILoyaltySettings, ITierConfig } from '../models/LoyaltySettings';
 import { LoyaltyTxType } from '../models/LoyaltyTransaction';
 import { LoyaltyLotSource } from '../models/LoyaltyLot';
@@ -42,7 +42,7 @@ export function resolveSegment(customer: {
     return resolveSegmentPure(customer);
 }
 
-export function calculatePointsToEarn(
+function calculatePointsToEarn(
     amountINR: number,
     settings: ILoyaltySettings,
     options: {
@@ -124,61 +124,6 @@ export async function creditLoyaltyPoints(params: {
         idempotencyKey: params.idempotencyKey,
         session: params.session,
     });
-}
-
-export async function upsertCustomer(
-    restaurantId: string,
-    phone: string,
-    name: string,
-    amountPaid: number,
-    orderId: string,
-    orderItems: { name: string; menuItemId: string; quantity: number }[],
-    referredByCode?: string,
-    dob?: Date | null,
-    session?: ClientSession | null
-): Promise<{
-    customer: ICustomer;
-    isFirstVisit: boolean;
-    isBirthdayMonth: boolean;
-    tierConfig: ITierConfig | undefined;
-    settings: ILoyaltySettings;
-}> {
-    const settings = await getOrInitSettings(restaurantId, session);
-    const existing = await Customer.findByPhone(restaurantId, phone);
-    const isFirstVisit = !existing;
-    const now = new Date();
-
-    const snap = await commit(
-        {
-            restaurantId,
-            customer: { phone },
-            customerName: name,
-            customerDob: dob,
-            referredByCode,
-            orderId,
-            channel: 'POS',
-            orderType: 'DINE_IN',
-            lines: orderItems.map((i) => ({
-                menuItemId: i.menuItemId,
-                name: i.name,
-                quantity: i.quantity,
-                lineTotalINR: 0,
-            })),
-            subtotalINR: amountPaid,
-            discountsINR: 0,
-            taxINR: 0,
-            grandTotalINR: amountPaid,
-            at: now,
-            isFirstVisit,
-            skipRedemption: true,
-        },
-        session
-    );
-
-    const customer = (await Customer.findOne({ _id: snap.customerId, restaurantId }).session(session || null))!;
-    const tierConfig = resolveTier(customer.totalSpend, settings.tiers);
-    const isBirthdayMonth = !!(customer.birthdayMonth && customer.birthdayMonth === getISTDateParts(now).month);
-    return { customer, isFirstVisit, isBirthdayMonth, tierConfig, settings };
 }
 
 export async function earnPoints(

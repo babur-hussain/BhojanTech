@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Gift, Plus, Sparkles, X, ChevronDown, ChevronUp } from 'lucide-react';
 import type { AppliedVoucherInfo, SuggestedFreeItem } from './useRewardBilling';
 

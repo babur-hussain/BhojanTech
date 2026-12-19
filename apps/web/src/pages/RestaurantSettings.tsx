@@ -371,7 +371,7 @@ export default function RestaurantSettings() {
                     <input
                       type="text" value={form.contactNumber}
                       onChange={e => setForm(f => ({ ...f, contactNumber: e.target.value }))}
-                      placeholder="e.g. +91 9876543210"
+                      placeholder="e.g. +91 9XXXXXXXXX"
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition"
                     />
                   </div>

@@ -391,9 +391,7 @@ export function startLoyaltyEventWorker(): Worker | null {
                     }
                     return;
                 }
-                if (process.env.LOAD_QUIET_LOGS !== 'true') {
-                    console.log(`[LoyaltyEvent:${job.name}]`, { restaurantId: job.data?.restaurantId });
-                }
+                    // Event processed quietly; failures logged below via catch/failed handler
                 try {
                     const { dispatchLoyaltyEventToJourneys } = await import('../messaging/journeys');
                     await dispatchLoyaltyEventToJourneys({

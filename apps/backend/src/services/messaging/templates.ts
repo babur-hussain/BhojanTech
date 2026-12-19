@@ -455,7 +455,7 @@ export const SAMPLE_TEMPLATE_CONTEXT: Record<string, string> = {
   tier: 'GOLD',
   amount: '500',
   offerText: '20% off weekend dinner',
-  link: 'https://customer.bhojantech.lfvs.in/unsubscribe?token=sample',
+  link: `${(process.env.CUSTOMER_WEB_URL || process.env.CUSTOMER_APP_URL || 'https://order.example.com').replace(/\/+$/, '')}/unsubscribe?token=preview`,
 };
 
 function mergeTemplateWithDefault(
@@ -615,7 +615,9 @@ export async function exportTemplateForMeta(
             ? {
                 type: 'URL',
                 text: b.text,
-                url: b.urlTemplate || 'https://customer.bhojantech.lfvs.in/unsubscribe?token={{1}}',
+                url:
+                  b.urlTemplate ||
+                  `${(process.env.CUSTOMER_WEB_URL || process.env.CUSTOMER_APP_URL || 'https://order.example.com').replace(/\/+$/, '')}/unsubscribe?token={{1}}`,
                 example: [SAMPLE_TEMPLATE_CONTEXT.link],
               }
             : { type: 'QUICK_REPLY', text: b.text },

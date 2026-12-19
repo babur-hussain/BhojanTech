@@ -1,4 +1,3 @@
-import React from 'react';
 import { Ticket, Sparkles, X } from 'lucide-react';
 import type { AppliedCouponInfo, CouponPipelineSummary, CouponSuggestionItem } from './useCouponBilling';
 

@@ -21,7 +21,6 @@ import { clearAnalyticsCache } from './analytics.controller';
 import jwt from 'jsonwebtoken';
 import {
     commit as commitLoyalty,
-    evaluate as evaluateLoyalty,
     getOrInitSettings,
 } from '../services/loyaltyEngine';
 import {

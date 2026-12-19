@@ -12,7 +12,6 @@ import {
   withEncryptedPhoneSelect,
 } from '../../models/Customer';
 import { Restaurant } from '../../models/Restaurant';
-import { Coupon } from '../../models/Coupon';
 import { CouponCode } from '../../models/CouponCode';
 import { RewardVoucher } from '../../models/RewardVoucher';
 import { LoyaltyMilestone } from '../../models/LoyaltyMilestone';

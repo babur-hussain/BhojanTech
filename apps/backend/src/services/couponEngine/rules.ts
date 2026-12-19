@@ -411,30 +411,3 @@ export function evaluateCoupon(
     reasonMessage: `Saves ₹${discountINR.toFixed(2)}`,
   };
 }
-
-export function buildCouponSummary(coupon: Partial<PureCouponLike>): string {
-  const parts: string[] = [];
-  if (coupon.type === 'PERCENT') {
-    parts.push(`${coupon.value ?? 0}% off`);
-    if (coupon.maxDiscountINR) parts.push(`up to ₹${coupon.maxDiscountINR}`);
-  } else if (coupon.type === 'FLAT') {
-    parts.push(`₹${coupon.value ?? 0} flat off`);
-  } else if (coupon.type === 'BOGO') {
-    const pct = coupon.bogo?.getDiscountPercent ?? 100;
-    const reward = pct === 100 ? 'Free' : `${pct}% off`;
-    parts.push(`Buy ${coupon.bogo?.buyQty ?? 1} Get ${coupon.bogo?.getQty ?? 1} (${reward})`);
-  }
-
-  const days = coupon.conditions?.daysOfWeek;
-  if (days && days.length > 0 && days.length < 7) {
-    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    parts.push(days.map((d) => names[d]).join('-'));
-  }
-  if (coupon.conditions?.timeFrom && coupon.conditions?.timeTo) {
-    parts.push(`${coupon.conditions.timeFrom}–${coupon.conditions.timeTo} IST`);
-  }
-  if (coupon.conditions?.minBillINR && coupon.conditions.minBillINR > 0) {
-    parts.push(`min bill ₹${coupon.conditions.minBillINR}`);
-  }
-  return parts.join(', ') || coupon.name || 'Promo Offer';
-}

@@ -4,7 +4,6 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { InsightNarrative } from '../../models/InsightNarrative';
 import { LoyaltySettings } from '../../models/LoyaltySettings';
-import { Restaurant } from '../../models/Restaurant';
 import { redis } from '../../config/redis';
 import { AppError } from '../../utils/AppError';
 import { getISTDateISO, getISTDayRange, shiftISTDateISO } from '../../utils/istDate';

@@ -1,4 +1,3 @@
-import mongoose from 'mongoose';
 import { Queue, Worker } from 'bullmq';
 import { markWorkerHeartbeat, messagingSendsCounter } from '../../utils/metrics';
 import { processJourneySend, processCampaignSendJob, JourneySendJobData, CampaignSendJobData } from './journeys';

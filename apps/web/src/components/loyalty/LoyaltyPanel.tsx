@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Gift, ShieldCheck } from 'lucide-react';
 import { api } from '../../utils/api';
 import type { LoyaltyLookupCustomer } from './useLoyaltyBilling';

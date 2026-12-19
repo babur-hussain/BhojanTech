@@ -542,9 +542,9 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                 <>
                   <FormField label="Full Name" type="text" placeholder="Ravi Sharma" value={form.name}
                     onChange={v => setForm(p => ({ ...p, name: v }))} required />
-                  <FormField label="Phone (+91)" type="tel" placeholder="9876543210" value={form.phone}
+                  <FormField label="Phone (+91)" type="tel" placeholder="9XXXXXXXXX" value={form.phone}
                     onChange={v => setForm(p => ({ ...p, phone: v }))} required />
-                  <FormField label="Email" type="email" placeholder="ravi@example.com" value={form.email}
+                  <FormField label="Email" type="email" placeholder="staff@restaurant.com" value={form.email}
                     onChange={v => setForm(p => ({ ...p, email: v }))} />
                   <FormField label="Password (for Email Login)" type="password" placeholder="Leave blank to keep unchanged" value={form.password}
                     onChange={v => setForm(p => ({ ...p, password: v }))} />
@@ -591,7 +591,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                   </div>
                   <FormField label="Contact Name" type="text" placeholder="Suresh Sharma" value={form.emergencyContactName}
                     onChange={v => setForm(p => ({ ...p, emergencyContactName: v }))} />
-                  <FormField label="Contact Phone" type="tel" placeholder="9876543210" value={form.emergencyContactPhone}
+                  <FormField label="Contact Phone" type="tel" placeholder="9XXXXXXXXX" value={form.emergencyContactPhone}
                     onChange={v => setForm(p => ({ ...p, emergencyContactPhone: v }))} />
                   <div>
                     <label className="label">Relation</label>

@@ -1,4 +1,3 @@
-import React from 'react';
 import type { StampPreviewItem } from './useRewardBilling';
 
 export function StampProgress({ stampsPreview }: { stampsPreview: StampPreviewItem[] }) {
