@@ -254,7 +254,7 @@ function isQueueDisabled(): boolean {
     );
 }
 
-function getLoyaltyQueue(): Queue | null {
+export function getLoyaltyQueue(): Queue | null {
     if (isQueueDisabled()) {
         return null;
     }
@@ -353,6 +353,10 @@ export function startLoyaltyEventWorker(): Worker | null {
     if (workerInstance) return workerInstance;
     try {
         void markWorkerHeartbeat('loyalty-events');
+        const workerConcurrency = Math.max(
+            1,
+            Math.min(100, Number(process.env.LOYALTY_EVENT_WORKER_CONCURRENCY || 20))
+        );
         workerInstance = new Worker(
             LOYALTY_QUEUE_NAME,
             async (job) => {
@@ -387,19 +391,20 @@ export function startLoyaltyEventWorker(): Worker | null {
                     }
                     return;
                 }
-                console.log(`[LoyaltyEvent:${job.name}]`, { restaurantId: job.data?.restaurantId });
-                import('../messaging/journeys')
-                    .then(({ dispatchLoyaltyEventToJourneys }) =>
-                        dispatchLoyaltyEventToJourneys({
-                            type: job.name as any,
-                            ...(job.data || {}),
-                        } as LoyaltyDomainEvent)
-                    )
-                    .catch((err) => {
-                        console.error(`[Messaging] Journey dispatch error (${job.name}):`, err?.message);
-                    });
+                if (process.env.LOAD_QUIET_LOGS !== 'true') {
+                    console.log(`[LoyaltyEvent:${job.name}]`, { restaurantId: job.data?.restaurantId });
+                }
+                try {
+                    const { dispatchLoyaltyEventToJourneys } = await import('../messaging/journeys');
+                    await dispatchLoyaltyEventToJourneys({
+                        type: job.name as any,
+                        ...(job.data || {}),
+                    } as LoyaltyDomainEvent);
+                } catch (err: any) {
+                    console.error(`[Messaging] Journey dispatch error (${job.name}):`, err?.message);
+                }
             },
-            { connection: getRedisConnectionOptions() }
+            { connection: getRedisConnectionOptions(), concurrency: workerConcurrency }
         );
         workerInstance.on('error', () => {
             // Non-fatal

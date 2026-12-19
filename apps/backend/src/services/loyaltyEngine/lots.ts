@@ -5,6 +5,7 @@ import { LoyaltySettings } from '../../models/LoyaltySettings';
 import { LoyaltyTransaction, LoyaltyTxType } from '../../models/LoyaltyTransaction';
 import { publishLoyaltyEvent } from './events';
 import { addISTMonths } from '../../utils/istDate';
+import { runInTransaction } from '../../utils/transaction';
 
 export function isDuplicateKeyError(err: any): boolean {
     return err?.code === 11000 || err?.code === 11001;
@@ -173,66 +174,9 @@ export async function createLotAndCredit(params: {
         session,
     } = params;
 
-    if (idempotencyKey) {
-        const existing = await LoyaltyTransaction.findOne({ idempotencyKey }).session(session || null);
-        if (existing) {
-            return {
-                pointsCredited: existing.points,
-                newBalance: existing.balanceAfter,
-                txId: existing._id.toString(),
-                alreadyApplied: true,
-            };
-        }
-    }
-
-    if (!Number.isFinite(points) || points <= 0) {
-        const cur = await Customer.findOne({ _id: customerId, restaurantId })
-            .select('loyaltyPoints')
-            .session(session || null);
-        return { pointsCredited: 0, newBalance: cur?.loyaltyPoints || 0 };
-    }
-
-    const updated = await Customer.findOneAndUpdate(
-        { _id: customerId, restaurantId },
-        { $inc: { loyaltyPoints: points } },
-        { new: true, ...(session ? { session } : {}) }
-    );
-    if (!updated) {
-        throw new Error('Customer not found for loyalty credit');
-    }
-
-    const balanceAfter = updated.loyaltyPoints;
-    const balanceBefore = balanceAfter - points;
-    const validOrderId =
-        orderId && mongoose.Types.ObjectId.isValid(orderId.toString())
-            ? new mongoose.Types.ObjectId(orderId.toString())
-            : undefined;
-
-    const txDoc: Record<string, any> = {
-        customerId: updated._id,
-        restaurantId,
-        type: txType,
-        points,
-        balanceBefore,
-        balanceAfter,
-        description,
-        ...(validOrderId ? { orderId: validOrderId } : {}),
-        ...(expiresAt ? { expiresAt } : {}),
-        ...(idempotencyKey ? { idempotencyKey } : {}),
-        ...(actorUserId ? { actorUserId } : {}),
-        ...(reason ? { reason } : {}),
-        ...(rewardId ? { rewardId } : {}),
-        ...(voucherId ? { voucherId } : {}),
-        ...(milestoneId ? { milestoneId } : {}),
-    };
-
-    let createdTx: any;
-    try {
-        const [doc] = await LoyaltyTransaction.create([txDoc], session ? { session } : undefined);
-        createdTx = doc;
-    } catch (err: any) {
-        if (idempotencyKey && isDuplicateKeyError(err)) {
-            const existing = await LoyaltyTransaction.findOne({ idempotencyKey }).session(session || null);
+    const executeCredit = async (activeSession: ClientSession | null) => {
+        if (idempotencyKey) {
+            const existing = await LoyaltyTransaction.findOne({ idempotencyKey }).session(activeSession);
             if (existing) {
                 return {
                     pointsCredited: existing.points,
@@ -242,30 +186,87 @@ export async function createLotAndCredit(params: {
                 };
             }
         }
-        throw err;
-    }
 
-    await LoyaltyLot.create(
-        [{
+        const updated = await Customer.findOneAndUpdate(
+            { _id: customerId, restaurantId },
+            { $inc: { loyaltyPoints: points } },
+            { new: true, ...(activeSession ? { session: activeSession } : {}) }
+        );
+        if (!updated) {
+            throw new Error('Customer not found for loyalty credit');
+        }
+
+        const balanceAfter = updated.loyaltyPoints;
+        const balanceBefore = balanceAfter - points;
+        const validOrderId =
+            orderId && mongoose.Types.ObjectId.isValid(orderId.toString())
+                ? new mongoose.Types.ObjectId(orderId.toString())
+                : undefined;
+
+        const txDoc: Record<string, any> = {
             customerId: updated._id,
             restaurantId,
-            sourceTxId: createdTx._id,
+            type: txType,
+            points,
+            balanceBefore,
+            balanceAfter,
+            description,
             ...(validOrderId ? { orderId: validOrderId } : {}),
-            source: lotSource,
-            pointsOriginal: points,
-            pointsRemaining: points,
-            earnedAt,
-            expiresAt,
-            status: 'ACTIVE',
-        }],
-        session ? { session } : undefined
-    );
+            ...(expiresAt ? { expiresAt } : {}),
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+            ...(actorUserId ? { actorUserId } : {}),
+            ...(reason ? { reason } : {}),
+            ...(rewardId ? { rewardId } : {}),
+            ...(voucherId ? { voucherId } : {}),
+            ...(milestoneId ? { milestoneId } : {}),
+        };
 
-    return {
-        pointsCredited: points,
-        newBalance: balanceAfter,
-        txId: createdTx._id.toString(),
+        let createdTx: any;
+        try {
+            const [doc] = await LoyaltyTransaction.create([txDoc], activeSession ? { session: activeSession } : undefined);
+            createdTx = doc;
+        } catch (err: any) {
+            if (idempotencyKey && isDuplicateKeyError(err)) {
+                const existing = await LoyaltyTransaction.findOne({ idempotencyKey }).session(activeSession);
+                if (existing) {
+                    return {
+                        pointsCredited: existing.points,
+                        newBalance: existing.balanceAfter,
+                        txId: existing._id.toString(),
+                        alreadyApplied: true,
+                    };
+                }
+            }
+            throw err;
+        }
+
+        await LoyaltyLot.create(
+            [{
+                customerId: updated._id,
+                restaurantId,
+                sourceTxId: createdTx._id,
+                ...(validOrderId ? { orderId: validOrderId } : {}),
+                source: lotSource,
+                pointsOriginal: points,
+                pointsRemaining: points,
+                earnedAt,
+                expiresAt,
+                status: 'ACTIVE',
+            }],
+            activeSession ? { session: activeSession } : undefined
+        );
+
+        return {
+            pointsCredited: points,
+            newBalance: balanceAfter,
+            txId: createdTx._id.toString(),
+        };
     };
+
+    if (session) {
+        return executeCredit(session);
+    }
+    return runInTransaction(async (txSession) => executeCredit(txSession));
 }
 
 /**

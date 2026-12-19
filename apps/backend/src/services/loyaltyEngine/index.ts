@@ -555,6 +555,7 @@ export async function commit(
     const phone = input.customer?.phone;
     let customer = await resolveCustomer(input.restaurantId, input.customer, session);
     const isFirstVisit = input.isFirstVisit ?? !customer;
+    const isExistingCustomer = Boolean(customer);
     const customerBeforeSnapshot = {
         totalVisits: customer ? (customer.totalVisits || 0) : 0,
         totalSpend: customer ? (customer.totalSpend || 0) : 0,
@@ -678,7 +679,37 @@ export async function commit(
         }
     }
     customer.segment = resolveSegmentPure(customer, at);
-    await customer.save(session ? { session } : undefined);
+    if (isExistingCustomer) {
+        const $set: Record<string, any> = {
+            name: customer.name,
+            avgOrderValue: customer.avgOrderValue,
+            lastVisitDate: at,
+            favoriteItems: customer.favoriteItems,
+            tier: customer.tier,
+            segment: customer.segment,
+        };
+        if (customer.tierSince) $set.tierSince = customer.tierSince;
+        if (customer.tierValidUntil) $set.tierValidUntil = customer.tierValidUntil;
+        const $unset: Record<string, any> = {};
+        if (input.customerDob) {
+            $set.dob = customer.dob;
+            $set.birthdayMonth = customer.birthdayMonth;
+        } else if (input.customerDob === null) {
+            $unset.dob = 1;
+            $unset.birthdayMonth = 1;
+        }
+        await Customer.updateOne(
+            { _id: customer._id, restaurantId: input.restaurantId },
+            {
+                $set,
+                $inc: { totalVisits: 1, totalSpend: +input.grandTotalINR },
+                ...(Object.keys($unset).length > 0 ? { $unset } : {}),
+            },
+            session ? { session } : undefined
+        );
+    } else {
+        await customer.save(session ? { session } : undefined);
+    }
 
     let pointsRedeemed = 0;
     let redemptionDiscountINR = 0;
@@ -823,7 +854,17 @@ export async function commit(
             customerTierDirty = true;
         }
         if (customerTierDirty) {
-            await customer.save(session ? { session } : undefined);
+            await Customer.updateOne(
+                { _id: customer._id, restaurantId: input.restaurantId },
+                {
+                    $set: {
+                        tier: customer.tier,
+                        ...(customer.tierSince ? { tierSince: customer.tierSince } : {}),
+                        ...(customer.tierValidUntil ? { tierValidUntil: customer.tierValidUntil } : {}),
+                    },
+                },
+                session ? { session } : undefined
+            );
         }
     }
 

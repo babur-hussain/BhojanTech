@@ -261,8 +261,8 @@ export const initCronJobs = () => {
       await withRedisLock('messaging_template_sync', 3600, async () => {
         try {
           const restaurantIds: any[] = await Integration.distinct('restaurantId', {
-            provider: 'LOOMIFLOW',
-            isActive: true,
+            platform: 'LOOMIFLOW',
+            status: 'ACTIVE',
           });
           let totalSynced = 0;
           for (const rid of restaurantIds) {

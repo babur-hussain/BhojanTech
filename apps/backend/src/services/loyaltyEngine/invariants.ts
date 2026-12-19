@@ -349,15 +349,18 @@ export async function checkRestaurantInvariants(
         delta: +(discount - subtotal).toFixed(2),
       });
     }
-    const expected = +(subtotal - discount + totalGST + roundOff).toFixed(2);
-    if (Math.abs(grandTotal - expected) > 0.02) {
+    const expectedExclusive = +(subtotal - discount + totalGST + roundOff).toFixed(2);
+    const expectedInclusive = +(Math.max(0, subtotal - discount) + roundOff).toFixed(2);
+    const matchesExclusive = Math.abs(grandTotal - expectedExclusive) <= 0.02;
+    const matchesInclusive = Math.abs(grandTotal - expectedInclusive) <= 0.02;
+    if (!matchesExclusive && !matchesInclusive) {
       mismatches.push({
         restaurantId,
         category: 'INVOICE_TAX_MISMATCH',
         entityType: 'Invoice',
         entityId: String(inv._id),
-        detail: `grandTotalINR=${grandTotal} !== expected=${expected}`,
-        delta: +(grandTotal - expected).toFixed(2),
+        detail: `grandTotalINR=${grandTotal} !== inclusive(${expectedInclusive}) or exclusive(${expectedExclusive})`,
+        delta: +(grandTotal - expectedInclusive).toFixed(2),
       });
     }
   }

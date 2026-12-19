@@ -243,6 +243,8 @@ export const transactionsSupportedGauge = new Gauge({
 
 const cronHeartbeats = new Map<string, number>();
 const workerHeartbeats = new Map<string, number>();
+const lastWorkerRedisWrite = new Map<string, number>();
+const WORKER_HEARTBEAT_REDIS_MIN_INTERVAL_MS = 10_000;
 
 export async function markCronSuccess(jobName: string, nowMs = Date.now()): Promise<void> {
   cronHeartbeats.set(jobName, nowMs);
@@ -258,7 +260,12 @@ export async function markCronSuccess(jobName: string, nowMs = Date.now()): Prom
 
 export async function markWorkerHeartbeat(workerName: string, nowMs = Date.now()): Promise<void> {
   workerHeartbeats.set(workerName, nowMs);
+  const lastWrite = lastWorkerRedisWrite.get(workerName) || 0;
+  if (nowMs - lastWrite < WORKER_HEARTBEAT_REDIS_MIN_INTERVAL_MS) {
+    return;
+  }
   if (redis.status === 'ready') {
+    lastWorkerRedisWrite.set(workerName, nowMs);
     try {
       await redis.set(`ops:heartbeat:worker:${workerName}`, String(nowMs), 'EX', 3600);
     } catch {
