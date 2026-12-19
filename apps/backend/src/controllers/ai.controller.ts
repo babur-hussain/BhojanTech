@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'crypto';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { AIConversation, AIInsight } from '../models/AIModels';
 import {
@@ -12,7 +12,7 @@ import {
 
 export const chat = async (req: AuthRequest, res: Response) => {
   try {
-    const { messages, sessionId = uuidv4() } = req.body;
+    const { messages, sessionId = randomUUID() } = req.body;
     const restaurantId = req.user!.restaurantId!;
 
     if (!messages?.length) return res.status(400).json({ error: 'messages required' });
