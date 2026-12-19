@@ -35,7 +35,7 @@ export default function App() {
         const unsubAuth = bootstrapAuthSession();
 
         // Setup push notification handlers
-        setupForegroundHandler();
+        const unsubForeground = setupForegroundHandler();
 
         // Request notification permission and get FCM token
         requestNotificationPermission().then((enabled) => {
@@ -55,6 +55,7 @@ export default function App() {
         return () => {
             unsubAuth();
             unsubNetInfo();
+            unsubForeground();
         };
     }, []);
 
