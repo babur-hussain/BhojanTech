@@ -132,3 +132,17 @@ For a restaurant processing 200 orders/day:
 - **Total Estimated:** ~$110/mo
 
 **RI Recommendation:** After running steadily for 1-2 months, purchase a 1-year Standard Reserved Instance (No Upfront) for the EC2 to reduce its cost by around 30-40%. Do the same for ElastiCache.
+
+---
+
+## 6. Loyalty Release (`release/loyalty-rc1`)
+
+Before promoting loyalty, coupons, rewards/stamps, wallet/gift cards, messaging, insights/alerts, and mobile POS updates into production, follow the release pack under `docs/rollout/`:
+
+1. **Master Index & Checklist:** [Rollout Pack Index](../docs/rollout/README.md) · [Release Go / No-Go Checklist](../docs/rollout/release-checklist.md)
+2. **Environment & Secrets:** [Environment Variables Reference](../docs/rollout/env-vars.md) · [Secret Rotation Runbook](../docs/rollout/secret-rotation.md) · [Fail-Closed Redis Matrix](../docs/rollout/fail-closed-matrix.md)
+3. **Database Indexes & Order of Operations:** [Deployment Order & Mobile Compatibility](../docs/rollout/deploy-order.md) · [Index Inventory](../docs/rollout/index-inventory.md)
+4. **Emergency Controls & Observability:** [Rollback & Forward-Fix Policy](../docs/rollout/rollback.md) · [Flag & Kill-Switch Matrix](../docs/rollout/flag-behavior.md) · [Monitoring Thresholds](../docs/rollout/monitoring-alerts.md) · [Incident Playbooks](../docs/rollout/README.md#incident-playbooks)
+5. **Staged Pilot, Legal & Communications:** [Staged Pilot Plan (Stages 0–6)](../docs/rollout/pilot-plan.md) · [Program Design Worksheet](../docs/rollout/program-design.md) · [Legal & Tax Questions](../docs/rollout/legal-questions.md) · [DPDP Data Subject Requests](../docs/rollout/data-subject-requests.md) · [Staff & Customer Materials](../docs/rollout/materials/README.md)
+6. **Pre-Release Smoke & Load Evidence:** [Load Test Report](../docs/rollout/load-test-report.md) · `apps/backend/scripts/smoke-loyalty.ts`
+
