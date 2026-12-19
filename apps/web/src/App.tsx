@@ -49,6 +49,7 @@ const Campaigns = lazyRetry(() => import('./pages/Campaigns'));
 const Messaging = lazyRetry(() => import('./pages/Messaging'));
 const CustomerAnalytics = lazyRetry(() => import('./pages/CustomerAnalytics'));
 const LoyaltyPage = lazyRetry(() => import('./pages/LoyaltyPage'));
+const LoyaltyClubPage = lazyRetry(() => import('./pages/LoyaltyClubPage'));
 const RewardsPage = lazyRetry(() => import('./pages/RewardsPage'));
 const CouponsPage = lazyRetry(() => import('./pages/CouponsPage'));
 const WalletPage = lazyRetry(() => import('./pages/WalletPage'));
@@ -65,8 +66,8 @@ const AllOrders = lazyRetry(() => import('./pages/AllOrders'));
 const RetailItems = lazyRetry(() => import('./pages/RetailItems'));
 const Bookings = lazyRetry(() => import('./pages/Bookings'));
 
-const pg = (perms: Permission[], component: React.ReactNode) => (
-  <PermissionGuard requiredPermissions={perms}>{component}</PermissionGuard>
+const pg = (perms: Permission[], component: React.ReactNode, mode: 'all' | 'any' = 'all') => (
+  <PermissionGuard requiredPermissions={perms} mode={mode}>{component}</PermissionGuard>
 );
 
 function App() {
@@ -121,6 +122,21 @@ function App() {
               <Route path="reports" element={pg([Permission.REPORTS_VIEW], <ReportsPage />)} />
               <Route path="delivery-orders" element={pg([Permission.ORDER_VIEW], <DeliveryOrdersLive />)} />
               <Route path="integrations" element={pg([Permission.SETTINGS_MANAGE], <IntegrationsSettings />)} />
+              <Route
+                path="loyalty-club"
+                element={pg(
+                  [
+                    Permission.LOYALTY_MANAGE,
+                    Permission.COUPON_MANAGE,
+                    Permission.WALLET_MANAGE,
+                    Permission.MARKETING_MANAGE,
+                    Permission.ANALYTICS_VIEW,
+                    Permission.SETTINGS_MANAGE,
+                  ],
+                  <LoyaltyClubPage />,
+                  'any'
+                )}
+              />
               <Route path="loyalty" element={pg([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE], <LoyaltyPage />)} />
               <Route path="rewards" element={pg([Permission.LOYALTY_MANAGE, Permission.SETTINGS_MANAGE], <RewardsPage />)} />
               <Route path="coupons" element={pg([Permission.COUPON_MANAGE, Permission.SETTINGS_MANAGE], <CouponsPage />)} />

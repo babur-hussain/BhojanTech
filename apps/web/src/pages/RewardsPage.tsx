@@ -26,7 +26,7 @@ import { api } from '../utils/api';
 
 type TabKey = 'overview' | 'catalogue' | 'stamps' | 'milestones' | 'vouchers';
 
-export default function RewardsPage() {
+export default function RewardsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d');
@@ -423,7 +423,7 @@ export default function RewardsPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className={embedded ? 'space-y-6' : 'p-6 max-w-7xl mx-auto space-y-6'}>
       {toast && (
         <div
           className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-xl text-sm font-bold text-white shadow-xl ${
@@ -435,12 +435,14 @@ export default function RewardsPage() {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900">Rewards, Stamp Cards &amp; Milestones</h1>
-          <p className="text-sm text-gray-500">
-            Configure redeemable rewards, stamp punch cards, automated milestones, and inspect vouchers.
-          </p>
-        </div>
+        {!embedded && (
+          <div>
+            <h1 className="text-2xl font-black text-gray-900">Rewards, Stamp Cards &amp; Milestones</h1>
+            <p className="text-sm text-gray-500">
+              Configure redeemable rewards, stamp punch cards, automated milestones, and inspect vouchers.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-1.5 bg-gray-100 p-1 rounded-xl">
           {(

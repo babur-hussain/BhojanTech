@@ -62,7 +62,7 @@ function DeltaBadge({ value, suffix = '%' }: { value?: number | null; suffix?: s
   );
 }
 
-export default function Insights() {
+export default function Insights({ embedded = false }: { embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { selectedBranchId } = useBranchStore();
@@ -289,16 +289,18 @@ export default function Insights() {
   const deltas = overview?.deltas || {};
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5">
+    <div className={embedded ? 'space-y-5' : 'p-4 sm:p-6 max-w-7xl mx-auto space-y-5'}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900">Loyalty &amp; Revenue Insights</h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            {overview?.metadata?.memberDefinition ||
-              'Member = an order linked to an identified customer record.'}
-          </p>
-        </div>
+        {!embedded ? (
+          <div>
+            <h1 className="text-2xl font-black text-gray-900">Loyalty &amp; Revenue Insights</h1>
+            <p className="text-xs text-gray-500 mt-0.5">
+              {overview?.metadata?.memberDefinition ||
+                'Member = an order linked to an identified customer record.'}
+            </p>
+          </div>
+        ) : <div />}
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-gray-100 rounded-xl p-1">

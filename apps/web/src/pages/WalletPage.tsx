@@ -23,7 +23,7 @@ import { toast } from '../utils/feedback';
 
 type WalletTab = 'overview' | 'plans' | 'customers' | 'approvals' | 'giftcards' | 'reports' | 'settings';
 
-export default function WalletPage() {
+export default function WalletPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
   const [tab, setTab] = useState<WalletTab>('overview');
   const [loading, setLoading] = useState(false);
@@ -248,16 +248,18 @@ export default function WalletPage() {
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2">
-            <Wallet className="text-maroon" /> Store Wallet &amp; Gift Cards
-          </h1>
-          <p className="text-sm text-gray-500">
-            Stored-value buckets (Paid / Gift / Bonus), top-up plans, gift cards, approvals &amp; reconciliation
-          </p>
+      {!embedded && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2">
+              <Wallet className="text-maroon" /> Store Wallet &amp; Gift Cards
+            </h1>
+            <p className="text-sm text-gray-500">
+              Stored-value buckets (Paid / Gift / Bonus), top-up plans, gift cards, approvals &amp; reconciliation
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-gray-200 pb-2">

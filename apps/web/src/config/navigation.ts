@@ -28,6 +28,7 @@ import {
   Ticket,
   Wallet,
   MessageSquare,
+  Crown,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -151,6 +152,21 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
     id: 'crm',
     label: 'CRM & Marketing',
     items: [
+      {
+        name: 'Loyalty Club',
+        to: '/loyalty-club',
+        icon: Crown,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [
+          Permission.LOYALTY_MANAGE,
+          Permission.COUPON_MANAGE,
+          Permission.WALLET_MANAGE,
+          Permission.MARKETING_MANAGE,
+          Permission.ANALYTICS_VIEW,
+          Permission.SETTINGS_MANAGE,
+        ],
+        keywords: 'loyalty club points tiers rewards stamps coupons wallet gift cards journeys insights',
+      },
       {
         name: 'Customers',
         to: '/customers',

@@ -62,7 +62,7 @@ function getStatusChip(c: any): { label: string; cls: string } {
   return { label: 'Active', cls: 'bg-emerald-100 text-emerald-700' };
 }
 
-export default function CouponsPage() {
+export default function CouponsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<'list' | 'simulator'>('list');
   const [coupons, setCoupons] = useState<any[]>([]);
   const [overview, setOverview] = useState<any>(null);
@@ -319,17 +319,19 @@ export default function CouponsPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className={embedded ? 'space-y-6' : 'p-6 max-w-7xl mx-auto space-y-6'}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2.5">
-            <Ticket className="text-maroon" size={26} />
-            Coupons & Offers
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Create promo codes, BOGO rules, unique single-use batches, and auto-applied offers.
-          </p>
-        </div>
+        {!embedded ? (
+          <div>
+            <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2.5">
+              <Ticket className="text-maroon" size={26} />
+              Coupons & Offers
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Create promo codes, BOGO rules, unique single-use batches, and auto-applied offers.
+            </p>
+          </div>
+        ) : <div />}
 
         <div className="flex items-center gap-2">
           <div className="flex bg-gray-100 p-1 rounded-xl gap-1">

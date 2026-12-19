@@ -104,7 +104,7 @@ const emptyRuleForm = (): Partial<LoyaltyRule> => ({
   },
 });
 
-export default function LoyaltyPage() {
+export default function LoyaltyPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
   const effectivePerms = user?.permissions?.length
     ? user.permissions
@@ -492,18 +492,20 @@ export default function LoyaltyPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className={embedded ? 'space-y-6' : 'p-6 max-w-7xl mx-auto space-y-6'}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2.5">
-            <Award className="text-maroon" size={26} />
-            {settings?.programName || 'Loyalty Club'} — Loyalty Engine
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Monitor liability, configure dynamic earn rules, simulate bills, and manage rolling tiers.
-          </p>
-        </div>
+        {!embedded && (
+          <div>
+            <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2.5">
+              <Award className="text-maroon" size={26} />
+              {settings?.programName || 'Loyalty Club'} — Loyalty Engine
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Monitor liability, configure dynamic earn rules, simulate bills, and manage rolling tiers.
+            </p>
+          </div>
+        )}
 
         <div className="flex bg-gray-100 p-1 rounded-xl gap-1">
           {[

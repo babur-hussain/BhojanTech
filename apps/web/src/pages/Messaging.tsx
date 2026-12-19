@@ -30,7 +30,7 @@ const META_ERROR_HINTS: Record<string, string> = {
   '470': 'Too many messages sent to recipient recently (ecosystem limit).',
 };
 
-export default function Messaging() {
+export default function Messaging({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<TabKey>('overview');
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<any>(null);
@@ -280,15 +280,17 @@ export default function Messaging() {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5">
+    <div className={embedded ? 'space-y-5' : 'p-4 md:p-6 max-w-7xl mx-auto space-y-5'}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900">Marketing &amp; Messaging</h1>
-          <p className="text-xs text-gray-500">
-            DPDP-compliant WhatsApp journeys, Meta templates, frequency caps &amp; holdout attribution
-          </p>
-        </div>
+        {!embedded ? (
+          <div>
+            <h1 className="text-2xl font-black text-gray-900">Marketing &amp; Messaging</h1>
+            <p className="text-xs text-gray-500">
+              DPDP-compliant WhatsApp journeys, Meta templates, frequency caps &amp; holdout attribution
+            </p>
+          </div>
+        ) : <div />}
 
         <div className="flex items-center gap-2">
           <span

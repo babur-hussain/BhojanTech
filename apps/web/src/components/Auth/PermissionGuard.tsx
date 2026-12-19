@@ -7,10 +7,15 @@ import { resolveEffectivePermissions } from '../../config/navigation';
 
 interface PermissionGuardProps {
   requiredPermissions: Permission[];
+  mode?: 'all' | 'any';
   children: React.ReactNode;
 }
 
-export const PermissionGuard: React.FC<PermissionGuardProps> = ({ requiredPermissions, children }) => {
+export const PermissionGuard: React.FC<PermissionGuardProps> = ({
+  requiredPermissions,
+  mode = 'all',
+  children,
+}) => {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -30,9 +35,10 @@ export const PermissionGuard: React.FC<PermissionGuardProps> = ({ requiredPermis
 
   const userPermissions = resolveEffectivePermissions(user);
 
-  const hasAccess = requiredPermissions.every((permission) =>
-    userPermissions.includes(permission)
-  );
+  const hasAccess =
+    mode === 'any'
+      ? requiredPermissions.some((permission) => userPermissions.includes(permission))
+      : requiredPermissions.every((permission) => userPermissions.includes(permission));
 
   if (!hasAccess) {
     return (
