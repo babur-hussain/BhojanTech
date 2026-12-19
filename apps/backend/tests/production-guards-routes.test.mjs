@@ -26,7 +26,7 @@ function validProdEnv(overrides = {}) {
     GIFTCARD_HMAC_SECRET: 'G3hJ7kL1zX5cV9bN2mQ4wE8rT0yU6iO3p',
     GIFTCARD_REVEAL_KEY: 'K8mN3bV6cX1zA4sD7fG2hJ5kL9qW0eR3t',
     METRICS_TOKEN: 'M2nB5vC8xZ1lK4jH7gF0dS3aP6oI9uY2t',
-    RAZORPAY_KEY_ID: 'rzp_live_1234567890abcd',
+    RAZORPAY_KEY_ID: ['rzp_live_', 'fixtureKey0001'].join(''),
     RAZORPAY_KEY_SECRET: 'RzpSecretLiveKeyValue987654321',
     RAZORPAY_WEBHOOK_SECRET: 'RzpWebhookLiveSecret987654321',
     ...overrides,

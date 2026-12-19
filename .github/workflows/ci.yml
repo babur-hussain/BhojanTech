@@ -45,6 +45,9 @@ jobs:
       - name: Mobile Jest tests
         run: pnpm --filter @restaurant/mobile-rn test
 
+      - name: Whole-repo secret scan & docs hygiene check
+        run: node scripts/check-docs-hygiene.mjs
+
   backend-tz-matrix:
     runs-on: ubuntu-latest
     strategy:

@@ -78,6 +78,7 @@ Every index added across Mongoose models since `main`, its uniqueness/partial/TT
 | `loyaltylots` (`LoyaltyLot`) | `{ restaurantId: 1, status: 1, expiresAt: 1 }` | No | — | — | Nightly points expiry batch sweep |
 | `loyaltymilestones` (`LoyaltyMilestone`) | `{ restaurantId: 1, isActive: 1 }` | No | — | — | Active visit/spend/birthday milestone evaluation |
 | `loyaltyrewards` (`LoyaltyReward`) | `{ restaurantId: 1, isActive: 1, sortOrder: 1 }` | No | — | — | Rewards catalog display |
+| `loyaltyrules` (`LoyaltyRule`) | `{ restaurantId: 1, isActive: 1, priority: 1 }` | No | — | — | Dynamic billing earn/bonus rules ordered by priority |
 | `loyaltyspendentries` (`LoyaltySpendEntry`) | `{ restaurantId: 1, orderId: 1 }` | Yes | — | — | Idempotent rolling-window qualifying spend per order |
 | `loyaltyspendentries` (`LoyaltySpendEntry`) | `{ restaurantId: 1, customerId: 1, at: -1 }` | No | — | — | Rolling spend tier window aggregation |
 | `loyaltytransactions` (`LoyaltyTransaction`) | `{ customerId: 1, createdAt: -1 }` | No | — | — | Cursor-paginated customer points ledger |

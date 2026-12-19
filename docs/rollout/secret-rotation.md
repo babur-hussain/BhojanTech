@@ -50,3 +50,14 @@ We intentionally **have NOT rewritten git history** on `release/loyalty-rc1`. If
 5. Force-push rewritten refs (`git push --force --all && git push --force --tags`).
 6. **Hosting provider cache cleanup:** Ask GitHub/GitLab support to garbage-collect dangling commits, pull-request snapshots, and CDN cached views on the repository, because force-pushing alone does not purge cached commit URLs held by the hosting platform.
 7. Instruct all contributors to delete existing local clones and clone fresh from origin (never merge old clones back into rewritten history).
+
+---
+
+## 4. Whole-Repo Secret Scanning & Optional Local Git Hook
+
+- **CI Enforcement:** `.github/workflows/ci.yml` and `.github/workflows/nightly.yml` run `node scripts/check-docs-hygiene.mjs` (`pnpm check:docs`), which scans all tracked files across `apps/`, `packages/`, `scripts/`, `docs/`, `deploy/`, `infra/`, and `.github/` for private key blocks, MongoDB SRV credentials, AWS/Anthropic/Razorpay/Stripe/GitHub/Slack key patterns, and internal domain leaks, as well as broken markdown links.
+- **Optional Local Pre-Commit Hook (Zero New Dependencies):** Developers can enable pre-commit blocking of secrets and `.env` files locally:
+  ```bash
+  cp scripts/pre-commit-secret-check.sh .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  ```

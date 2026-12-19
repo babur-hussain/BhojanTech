@@ -8,7 +8,7 @@ Generated from static inspection of `process.env` and `import.meta.env` usage ac
 |---|---|---|---|---|---|
 | `NODE_ENV` | Req | `development` | Core | No | Set `production` in staging/prod; enforces startup secret guards, `MONGO_AUTO_INDEX=false`, fail-closed idempotency/blacklists. |
 | `PORT` | Opt | `8080` | Core | No | HTTP listen port behind reverse proxy. |
-| `MONGODB_URI` | Req | — | Core / DB | Yes | Replica set URI (`?replicaSet=...`). Required for ACID multi-document loyalty & wallet transactions. |
+| `MONGODB_URI` / `MONGO_URI` | Req | — | Core / DB | Yes | Replica set URI (`?replicaSet=...`). Required for ACID multi-document loyalty & wallet transactions. Production guard rejects standalone MongoDB. |
 | `MONGO_AUTO_INDEX` | Opt | `true` dev/test, `false` prod | Core / DB | No | Keep `false` in production; build indexes manually via `scripts/sync-indexes.ts`. |
 | `REDIS_URL` | Req | `redis://localhost:6379` | Core / Cache / Queues | Yes | Required for BullMQ workers, distributed cron locks, rate limit stores, idempotency, and gift card reveal keys. |
 | `API_URL` / `API_BASE_URL` | Opt | Request origin | Backend | No | Base API URL for building callback/unsubscribe links. |
@@ -26,7 +26,9 @@ Generated from static inspection of `process.env` and `import.meta.env` usage ac
 | `GIFTCARD_HMAC_SECRET` | Req | — | Gift Cards | **Yes** | HMAC-SHA256 secret hashing gift card codes. Changing prevents lookup of already-issued cards. |
 | `GIFTCARD_REVEAL_KEY` | Req (prod) | — | Gift Cards | **Yes** | AES-256-GCM key for temporary plaintext reveal in Redis. Startup guard rejects reuse of `JWT_SECRET` or `GIFTCARD_HMAC_SECRET`. |
 | `IDEMPOTENCY_FAIL_OPEN` | Opt | `false` | Payments / Money | No | Keep `false`/unset in production so payment/wallet/claim routes fail closed (`503`) if Redis is down without DB fallback. |
+| `IDEMPOTENCY_FAIL_OPEN_REASON` | Cond | — | Security Guard | No | Required (>=12 chars) if `IDEMPOTENCY_FAIL_OPEN=true` is explicitly set in `NODE_ENV=production`; startup guard refuses unacknowledged fail-open. |
 | `AUTH_BLACKLIST_FAIL_OPEN` | Opt | `false` | Auth | No | Keep `false`/unset in production so revoked tokens fail closed if Redis is down. |
+| `AUTH_BLACKLIST_FAIL_OPEN_REASON` | Cond | — | Security Guard | No | Required (>=12 chars) if `AUTH_BLACKLIST_FAIL_OPEN=true` is explicitly set in `NODE_ENV=production`. |
 | `PUBLIC_LINK_SECRET` | Opt | Falls back cleanly | Public Links | **Yes** | HMAC key signing public unsubscribe tokens (`GET/POST /api/public/unsubscribe`). |
 
 ## 3. Payment, Messaging, Printing, Push & Storage Gateways
@@ -88,3 +90,4 @@ Generated from static inspection of `process.env` and `import.meta.env` usage ac
 - **Load Harness (`scripts/load/load-runner.ts`):** `LOAD_PROFILE`, `LOAD_SCENARIO`, `LOAD_BASE_URL`, `LOAD_MONGODB_URI`, `LOAD_ALLOWED_HOSTS`, `LOAD_RESTAURANTS`, `LOAD_CUSTOMERS`, `LOAD_POS_RPS`, `LOAD_DURATION_SEC`, `LOAD_CONTENTION_CONCURRENCY`, `LOAD_WEBHOOK_COUNT`, `LOAD_EVENT_COUNT`, `LOAD_SOAK_DURATION_SEC`, `LOAD_SOAK_INVARIANT_SEC`, `LOAD_SOAK_SAMPLE_SEC`, `LOAD_SOAK_RPS`, `LOAD_TARGET_PREVIEW_P95_MS`, `LOAD_TARGET_PAY_P95_MS`, `LOAD_TARGET_ERROR_PCT`, `LOAD_MAX_HEAP_SLOPE_MB_PER_HR`, `LOAD_MAX_QUEUE_AGE_SEC`, `LOAD_QUIET_LOGS`, `LOAD_REPORT_JSON`, `FAKE_RAZORPAY_PORT`, `FAKE_RAZORPAY_LATENCY_MS`, `FAKE_LOOMIFLOW_PORT`, `FAKE_LOOMIFLOW_LATENCY_MS`, `FAKE_MSG91_PORT`, `FAKE_MSG91_LATENCY_MS`
 - **Demo / Bench:** `DEMO_CUSTOMERS`, `DEMO_ORDERS`, `DEMO_DAYS`, `DEMO_RESTAURANT_ID`, `BENCH_CUSTOMERS`, `BENCH_ORDERS`, `BENCH_DAYS`
 - **Staging Smoke (`scripts/smoke-loyalty.ts`):** `SMOKE_BASE_URL`, `SMOKE_ALLOW_TARGET`, `SMOKE_OWNER_TOKEN`, `SMOKE_OWNER_FIREBASE_TOKEN`, `SMOKE_MANAGER_TOKEN`, `SMOKE_WAITER_TOKEN`, `SMOKE_CUSTOMER_TOKEN`, `SMOKE_CUSTOMER_PHONE`, `SMOKE_CUSTOMER_ID`, `SMOKE_MENU_ITEM_ID`, `SMOKE_COUPON_CODE`, `SMOKE_REWARD_ID`, `SMOKE_WEBHOOK_SECRET`, `SMOKE_TEST_OTP`, `SMOKE_UNSUBSCRIBE_TOKEN`, `SMOKE_METRICS_TOKEN`, `SMOKE_REPORT_JSON`
+- **Database Cleanup Tooling (`scripts/ops/find-test-data.ts`, `cleanup-test-data.ts`):** `OPS_ALLOWED_DB_NAMES` (explicit extra non-prod DB allow-list), `OPS_TEST_RESTAURANT_IDS`, `OPS_TEST_CUSTOMER_IDS` (comma-separated test entity IDs to inspect/clean)

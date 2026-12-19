@@ -7,6 +7,9 @@ This directory contains the production readiness, deployment, operations, pilot,
 
 ## Core Pre-Release & Security Audits (Completed in RC1)
 
+- [Final Release Status & Scorecard](FINAL-STATUS.md) — Honest release readiness status, cleanup summary, and open external gates
+- [Repository Cleanup Inventory](cleanup-inventory.md) — Evidence-backed deletion, dummy-data, and dead-code audit (`release/loyalty-rc1-final`)
+- [Route Inventory](route-inventory.md) — Code-generated listing of all registered Express endpoints and auth scopes
 - [Index Inventory](index-inventory.md) — Every index added since `main`, keys, unique/partial/TTL semantics, and build rationale
 - [Security Review & Threat Model](security-review.md) — AuthZ matrix, object scoping, idempotency payload hashing, secrets scan, dependency audit (`pnpm audit:deps`)
 - [Fail-Closed Matrix](fail-closed-matrix.md) — Redis outage behavior across payment, OTP, rate-limit, and idempotency routes
@@ -14,6 +17,7 @@ This directory contains the production readiness, deployment, operations, pilot,
 - [DPDP Data Subject Requests](data-subject-requests.md) — Export, anonymization preconditions, tax-record retention, and legal questions
 - [Mobile Loyalty Contract](../mobile-loyalty-contract.md) — Server-authoritative billing API contract and reason codes
 - [Load Test Report](load-test-report.md) — Latency, contention, webhook burst, 100k event backlog, nightly jobs, and soak measurements
+- [PR Description & Risk Summary](PR-DESCRIPTION.md) & [Merge Plan](merge-plan.md) — Exact release chain merge commands and proposed tag `v1.1.0-loyalty-rc1`
 
 ## Deployment, Operations & Incident Response
 
