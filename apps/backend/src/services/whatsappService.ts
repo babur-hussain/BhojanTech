@@ -93,8 +93,13 @@ function recordFailure(): void {
 
 // ─── Configuration Check ──────────────────────────────────────────────────────
 
+const getLoomiFlowUrl = (): string =>
+    (process.env.LOOMIFLOW_API_URL || LOOMIFLOW_URL).replace(/\/$/, '');
+const getLoomiFlowKey = (): string | undefined => process.env.LOOMIFLOW_API_KEY || LOOMIFLOW_API_KEY;
+const getLoomiFlowSecret = (): string | undefined => process.env.LOOMIFLOW_API_SECRET || LOOMIFLOW_API_SECRET;
+
 const isConfigured = (): boolean => {
-    return !!(LOOMIFLOW_URL && LOOMIFLOW_API_KEY && LOOMIFLOW_API_SECRET);
+    return !!(getLoomiFlowUrl() && getLoomiFlowKey() && getLoomiFlowSecret());
 };
 
 // ─── HMAC Signing ─────────────────────────────────────────────────────────────
@@ -133,10 +138,11 @@ async function callLoomiFlow(
     customApiKey?: string,
     customApiSecret?: string
 ): Promise<LoomiFlowResponse> {
-    const activeApiKey = customApiKey || LOOMIFLOW_API_KEY;
-    const activeApiSecret = customApiSecret || LOOMIFLOW_API_SECRET;
+    const activeUrl = getLoomiFlowUrl();
+    const activeApiKey = customApiKey || getLoomiFlowKey();
+    const activeApiSecret = customApiSecret || getLoomiFlowSecret();
 
-    if (!LOOMIFLOW_URL || !activeApiKey || !activeApiSecret) {
+    if (!activeUrl || !activeApiKey || !activeApiSecret) {
         const rawTo = String((payload as any)?.to || '');
         const maskedTo = rawTo.length > 4 ? `***${rawTo.slice(-4)}` : '***';
         logger.info(`[WhatsApp] LoomiFlow not configured — dry-run skipped`, {
@@ -152,7 +158,7 @@ async function callLoomiFlow(
         return { success: false, error: 'Service temporarily unavailable (circuit open)', fallback: true };
     }
 
-    const url = `${LOOMIFLOW_URL}${endpoint}`;
+    const url = `${activeUrl}${endpoint}`;
     const method = payload ? 'POST' : 'GET';
     const bodyStr = payload ? JSON.stringify(payload) : '';
 

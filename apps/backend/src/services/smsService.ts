@@ -15,8 +15,26 @@ export function setSmsTestHookForTesting(fn: ((ev: SmsTestEvent) => void) | null
     smsTestHook = fn;
 }
 
-// MSG91 API base
-const MSG91_BASE = 'https://api.msg91.com/api/v5';
+// MSG91 API base URLs (additive env overrides for local fakes / staging)
+function getMsg91V5Base(): string {
+    if (process.env.MSG91_API_BASE_URL) {
+        return process.env.MSG91_API_BASE_URL.replace(/\/$/, '');
+    }
+    if (process.env.MSG91_API_URL) {
+        return `${process.env.MSG91_API_URL.replace(/\/$/, '')}/api/v5`;
+    }
+    return 'https://api.msg91.com/api/v5';
+}
+
+function getMsg91LegacyBase(): string {
+    if (process.env.MSG91_LEGACY_BASE_URL) {
+        return process.env.MSG91_LEGACY_BASE_URL.replace(/\/$/, '');
+    }
+    if (process.env.MSG91_API_URL) {
+        return `${process.env.MSG91_API_URL.replace(/\/$/, '')}/api`;
+    }
+    return 'https://api.msg91.com/api';
+}
 
 /**
  * Send OTP via MSG91
@@ -34,7 +52,7 @@ export async function sendOTP(phone: string, otp: string, opts: SMSOptions): Pro
             return true;
         }
 
-        await axios.get(`${MSG91_BASE}/sendotp.php`, {
+        await axios.get(`${getMsg91V5Base()}/sendotp.php`, {
             params: {
                 authkey: authKey,
                 mobile: `91${phone}`,
@@ -78,7 +96,7 @@ export async function sendBulkSMS(
     for (const batch of batches) {
         try {
             const mobiles = batch.map((p) => `91${p}`).join(',');
-            await axios.get(`https://api.msg91.com/api/sendhttp.php`, {
+            await axios.get(`${getMsg91LegacyBase()}/sendhttp.php`, {
                 params: {
                     authkey: authKey,
                     mobiles,
