@@ -191,6 +191,14 @@ export const NAV_CATEGORIES: NavCategoryConfig[] = [
         keywords: 'credit ledger dues balance',
       },
       {
+        name: 'Campaigns',
+        to: '/campaigns',
+        icon: Megaphone,
+        roles: [UserRole.SUPER_OWNER, UserRole.OWNER, UserRole.BRANCH_MANAGER],
+        permissions: [Permission.CAMPAIGN_VIEW, Permission.MARKETING_MANAGE],
+        keywords: 'marketing sms whatsapp broadcasts offers',
+      },
+      {
         name: 'Customer Analytics',
         to: '/customer-analytics',
         icon: BarChart2,

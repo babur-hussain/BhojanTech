@@ -350,6 +350,8 @@ import whatsappWebhookRoutes from './routes/whatsapp.routes';
 app.use('/api/whatsapp', whatsappWebhookRoutes);
 import messagingRoutes from './routes/messaging.routes';
 app.use('/api/messaging', messagingRoutes);
+import campaignRoutes from './routes/campaign.routes';
+app.use('/api/campaigns', campaignRoutes);
 import publicUnsubscribeRoutes from './routes/publicUnsubscribe.routes';
 app.use('/api/public', publicUnsubscribeRoutes);
 import customerPreferencesRoutes from './routes/customerPreferences.routes';
