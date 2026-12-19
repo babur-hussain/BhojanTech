@@ -57,6 +57,9 @@ export const createItem = async (req: AuthRequest, res: Response) => {
 
 export const updateItem = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid inventory item ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     // Whitelist updatable fields — prevent overwriting restaurantId/branchId/_id
@@ -65,13 +68,18 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     if (name !== undefined) updateData.name = name;
     if (category !== undefined) updateData.category = category;
     if (unit !== undefined) updateData.unit = unit;
-    if (currentQty !== undefined) updateData.currentQty = currentQty;
-    if (minThreshold !== undefined) updateData.minThreshold = minThreshold;
-    if (reorderQty !== undefined) updateData.reorderQty = reorderQty;
-    if (costPerUnit !== undefined) updateData.costPerUnit = costPerUnit;
+    for (const [k, v] of Object.entries({ currentQty, minThreshold, reorderQty, costPerUnit })) {
+      if (v !== undefined) {
+        const num = Number(v);
+        if (!Number.isFinite(num) || num < 0) {
+          return res.status(400).json({ error: `${k} must be a non-negative number` });
+        }
+        updateData[k] = num;
+      }
+    }
     if (supplierId !== undefined) updateData.supplierId = supplierId;
     if (supplierName !== undefined) updateData.supplierName = supplierName;
-    if (isActive !== undefined) updateData.isActive = isActive;
+    if (isActive !== undefined) updateData.isActive = Boolean(isActive);
 
     const item = await InventoryItem.findOneAndUpdate(
       query,
@@ -84,6 +92,9 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
 
 export const deleteItem = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid inventory item ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     await InventoryItem.findOneAndUpdate(
@@ -102,6 +113,9 @@ export const addStock = async (req: AuthRequest, res: Response) => {
       inventoryItemId, quantityAdded, costPerUnit, supplierName,
       supplierId, invoiceNumber, purchaseDate,
     } = req.body;
+    if (!inventoryItemId || !mongoose.Types.ObjectId.isValid(inventoryItemId)) {
+      return res.status(400).json({ error: 'Valid inventoryItemId is required' });
+    }
 
     const qty = Number(quantityAdded);
     const unitCost = Number(costPerUnit);
@@ -158,6 +172,9 @@ export const addStock = async (req: AuthRequest, res: Response) => {
 export const logWastage = async (req: AuthRequest, res: Response) => {
   try {
     const { inventoryItemId, quantity, reason, notes } = req.body;
+    if (!inventoryItemId || !mongoose.Types.ObjectId.isValid(inventoryItemId)) {
+      return res.status(400).json({ error: 'Valid inventoryItemId is required' });
+    }
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
       return res.status(400).json({ error: 'Positive quantity required' });
@@ -225,6 +242,9 @@ export const createSupplier = async (req: AuthRequest, res: Response) => {
 
 export const updateSupplier = async (req: AuthRequest, res: Response) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid supplier ID' });
+    }
     const query = getBaseQuery(req);
     query._id = req.params.id;
     // Whitelist updatable fields

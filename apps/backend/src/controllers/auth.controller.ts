@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { firebaseAdmin } from '../config/firebase';
 import { User } from '../models/User';
 import { generateTokens, verifyToken, verifyRefreshToken } from '../utils/jwt';
@@ -102,11 +103,11 @@ export const logout = async (req: Request, res: Response) => {
 
     if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
-      await redis.setex(`bl_${hashToken(token)}`, 7200, 'true');
+      await redis.setex(`bl_${hashToken(token)}`, 7200, 'true').catch(() => {});
     }
 
     if (refreshToken && typeof refreshToken === 'string') {
-      await redis.setex(`bl_${hashToken(refreshToken)}`, 7 * 24 * 3600, 'true');
+      await redis.setex(`bl_${hashToken(refreshToken)}`, 7 * 24 * 3600, 'true').catch(() => {});
     }
 
     return res.status(200).json({ message: 'Logged out successfully' });
@@ -142,6 +143,9 @@ export const customerLogin = async (req: Request, res: Response) => {
     // Upsert minimal customer record if restaurantId is provided
     let customer = null;
     if (restaurantId) {
+      if (typeof restaurantId !== 'string' || !mongoose.Types.ObjectId.isValid(restaurantId)) {
+        return res.status(400).json({ error: 'Invalid restaurantId' });
+      }
       customer = await Customer.findByPhone(restaurantId, phone_number);
       if (!customer) {
         let referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -175,6 +179,7 @@ export const customerLogin = async (req: Request, res: Response) => {
       {
         uid,
         customerId: customer?._id, // Add customerId for consistency with other routes
+        phone: phone_number,
         phoneNumber: phone_number,
         restaurantId,
         type: 'customer',
@@ -219,6 +224,16 @@ export const inviteStaff = async (req: Request, res: Response) => {
 
     if (!inviter.restaurantId) {
       return res.status(400).json({ error: 'You must set up a restaurant first' });
+    }
+    if (typeof phoneNumber !== 'string' || !phoneNumber.trim()) {
+      return res.status(400).json({ error: 'Valid phone number is required' });
+    }
+    const validRoles = new Set<string>(Object.values(UserRole));
+    if (role && (typeof role !== 'string' || !validRoles.has(role))) {
+      return res.status(400).json({ error: 'Invalid staff role' });
+    }
+    if (role === UserRole.SUPER_OWNER || (role === UserRole.OWNER && inviter.role !== UserRole.OWNER && inviter.role !== UserRole.SUPER_OWNER)) {
+      return res.status(403).json({ error: 'Forbidden: Insufficient privileges to invite this role' });
     }
 
     // Check if user already exists
