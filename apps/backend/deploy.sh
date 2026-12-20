@@ -5,15 +5,18 @@ set -e
 SERVER_IP="${DEPLOY_HOST:-server.bhojantech.lfvs.in}"
 USER="ec2-user"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEFAULT_PEM="/Users/thebaburhussain/Downloads/Restaurat OS.pem"
 if [ -n "$DEPLOY_PEM" ]; then
   PEM_KEY="$DEPLOY_PEM"
 elif [ -f "$SCRIPT_DIR/Restaurat OS.pem" ]; then
   PEM_KEY="$SCRIPT_DIR/Restaurat OS.pem"
 elif [ -f "$SCRIPT_DIR/RestroOS.pem" ]; then
   PEM_KEY="$SCRIPT_DIR/RestroOS.pem"
+elif [ -f "$HOME/Downloads/Restaurat OS.pem" ]; then
+  PEM_KEY="$HOME/Downloads/Restaurat OS.pem"
+elif [ -f "/Users/thebaburhussain/Downloads/Restaurat OS.pem" ]; then
+  PEM_KEY="/Users/thebaburhussain/Downloads/Restaurat OS.pem"
 else
-  PEM_KEY="$DEFAULT_PEM"
+  PEM_KEY="$HOME/Downloads/Restaurat OS.pem"
 fi
 REMOTE_DIR="~/restaurant-app-deployment"
 
@@ -27,7 +30,7 @@ if [ ! -f "$PEM_KEY" ]; then
 fi
 
 # Ensure the .pem file has correct permissions
-chmod 400 "$PEM_KEY"
+chmod 400 "$PEM_KEY" 2>/dev/null || true
 
 # Navigate to the root directory of the monorepo to sync the required files
 cd "$SCRIPT_DIR/../.."
