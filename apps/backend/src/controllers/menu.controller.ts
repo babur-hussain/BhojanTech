@@ -258,6 +258,21 @@ export const getMenuItems = async (req: AuthRequest, res: Response) => {
   }
 };
 
+function areVariantsValid(variants: unknown): boolean {
+  if (!Array.isArray(variants) || variants.length === 0) return false;
+  return variants.every((v: any) => {
+    const rawPrice = v?.priceINR ?? v?.price;
+    if (rawPrice === undefined || rawPrice === null) return false;
+    const price = Number(rawPrice);
+    if (!Number.isFinite(price) || price < 0) return false;
+    if (v?.specialPriceINR !== undefined && v?.specialPriceINR !== null) {
+      const sp = Number(v.specialPriceINR);
+      if (!Number.isFinite(sp) || sp < 0) return false;
+    }
+    return true;
+  });
+}
+
 export const createMenuItem = async (req: AuthRequest, res: Response) => {
   try {
     const branchId = getCreateBranchId(req);
@@ -273,7 +288,7 @@ export const createMenuItem = async (req: AuthRequest, res: Response) => {
     if (!catOwned) {
       return res.status(404).json({ error: 'Category not found for this restaurant' });
     }
-    if (variants !== undefined && (!Array.isArray(variants) || variants.some((v: any) => !Number.isFinite(Number(v?.price)) || Number(v.price) < 0))) {
+    if (variants !== undefined && !areVariantsValid(variants)) {
       return res.status(400).json({ error: 'All variants must have non-negative prices' });
     }
     if (gstSlab != null && (!Number.isFinite(Number(gstSlab)) || Number(gstSlab) < 0 || Number(gstSlab) > 100)) {
@@ -331,7 +346,7 @@ export const updateMenuItem = async (req: AuthRequest, res: Response) => {
     if (hindiName !== undefined) updateData.hindiName = hindiName;
     if (description !== undefined) updateData.description = description;
     if (variants !== undefined) {
-      if (!Array.isArray(variants) || variants.some((v: any) => !Number.isFinite(Number(v?.price)) || Number(v.price) < 0)) {
+      if (!areVariantsValid(variants)) {
         return res.status(400).json({ error: 'All variants must have non-negative prices' });
       }
       updateData.variants = variants;
