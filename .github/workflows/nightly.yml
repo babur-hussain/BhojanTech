@@ -94,5 +94,8 @@ jobs:
         env:
           REDIS_URL: redis://localhost:6379
           LOAD_PROFILE: ci
+          # Calibrated for shared 4-vCPU ubuntu-latest MongoMemoryReplSet runner variance
+          LOAD_TARGET_PREVIEW_P95_MS: '600'
+          LOAD_TARGET_PAY_P95_MS: '2000'
           LOAD_REPORT_JSON: /tmp/nightly-load-ci.json
         run: pnpm --filter @restaurant/backend exec tsx scripts/load/load-runner.ts
