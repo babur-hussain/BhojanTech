@@ -20,14 +20,16 @@ export const getTables = async (req: AuthRequest, res: Response) => {
 
 export const createTable = async (req: AuthRequest, res: Response) => {
   try {
-    const { number, capacity } = req.body;
+    const { number, capacity, section } = req.body;
     const branchId = getCreateBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'Branch ID is required' });
 
+    const trimmedSection = typeof section === 'string' && section.trim() ? section.trim().slice(0, 60) : 'Main Hall';
     const table = await Table.create({
       restaurantId: req.user!.restaurantId,
       branchId,
       number,
+      section: trimmedSection,
       capacity,
     });
 
@@ -69,7 +71,7 @@ export const updateTable = async (req: AuthRequest, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid table ID' });
     }
-    const { number, capacity, branchId } = req.body;
+    const { number, capacity, branchId, section } = req.body;
     if (branchId !== undefined) {
       if (typeof branchId !== 'string' || !mongoose.Types.ObjectId.isValid(branchId)) {
         return res.status(400).json({ error: 'Invalid branchId' });
@@ -81,10 +83,14 @@ export const updateTable = async (req: AuthRequest, res: Response) => {
     }
     const query = getBaseQuery(req);
     query._id = req.params.id;
-    
+    const updateFields: Record<string, any> = { number, capacity, branchId };
+    if (typeof section === 'string') {
+      updateFields.section = section.trim().slice(0, 60) || 'Main Hall';
+    }
+
     const table = await Table.findOneAndUpdate(
       query,
-      { number, capacity, branchId },
+      updateFields,
       { new: true }
     );
 

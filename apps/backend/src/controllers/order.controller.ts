@@ -127,9 +127,54 @@ export const getOrderDetails = async (req: AuthRequest, res: Response) => {
   }
 };
 
+async function dispatchKOTForOrderItems(restaurantId: any, order: any, itemsToSend: any[]) {
+  const menuItemsOnly = itemsToSend.filter((i: any) => i.menuItemId && !(i as any).isRetailItem);
+  if (menuItemsOnly.length === 0) return null;
+
+  const menuItemIds = menuItemsOnly
+    .map((i: any) => i.menuItemId)
+    .filter((id: any) => id && mongoose.Types.ObjectId.isValid(id.toString()));
+
+  const dbMenuItems = await MenuItem.find({ _id: { $in: menuItemIds }, restaurantId })
+    .select('categoryId')
+    .lean();
+  const categoryIds = dbMenuItems.map((m) => m.categoryId);
+  const categories = await MenuCategory.find({ _id: { $in: categoryIds }, restaurantId })
+    .select('station')
+    .lean();
+  const menuItemMap = new Map(dbMenuItems.map((m) => [m._id.toString(), m]));
+  const categoryMap = new Map(categories.map((c) => [c._id.toString(), c]));
+
+  const kot = await KOT.create({
+    restaurantId,
+    branchId: order.branchId,
+    orderId: order._id,
+    tableNumber: order.tableNumber,
+    waiterName: order.waiterName,
+    items: menuItemsOnly.map((i: any) => {
+      const menuItem = menuItemMap.get(i.menuItemId!.toString());
+      const category = menuItem?.categoryId ? categoryMap.get(menuItem.categoryId.toString()) : undefined;
+      return {
+        orderItemId: i._id,
+        menuItemId: i.menuItemId,
+        categoryId: menuItem?.categoryId || new mongoose.Types.ObjectId(),
+        station: category?.station || 'General',
+        name: i.name,
+        variantName: i.variantName,
+        quantity: i.quantity,
+        notes: i.notes,
+        status: 'PENDING',
+      };
+    }),
+  });
+
+  emitToRoom(`restaurant_${restaurantId}_branch_${order.branchId}`, 'kot_created', kot);
+  return kot;
+}
+
 export const createOrder = async (req: AuthRequest, res: Response) => {
   try {
-    const { tableId, items } = req.body;
+    const { tableId, items, sendToKitchen } = req.body;
     const restaurantId = req.user!.restaurantId;
     const branchId = getCreateBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'Branch ID is required' });
@@ -140,12 +185,14 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     const table = await Table.findOne({ _id: tableId, restaurantId, branchId });
     if (!table) return res.status(404).json({ error: 'Table not found' });
 
+    const shouldSendKOT = sendToKitchen === true;
+
     // Server-side price & GST validation from catalog
     const validatedItems = await resolveCatalogItems(
       restaurantId!,
       branchId?.toString(),
       items,
-      { allowCustomItems: false, defaultSentToKitchen: false }
+      { allowCustomItems: false, defaultSentToKitchen: shouldSendKOT }
     );
 
     const totalAmountINR = +validatedItems
@@ -167,6 +214,11 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     table.currentOrderId = order.id as any;
     table.seatedAt = new Date();
     await table.save();
+
+    if (shouldSendKOT) {
+      await dispatchKOTForOrderItems(restaurantId, order, order.items);
+    }
+
     await clearAnalyticsCache(restaurantId);
 
     emitToRoom(`restaurant_${restaurantId}_branch_${branchId}`, 'table_update', { type: 'ORDER_STARTED', table });
@@ -184,30 +236,43 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
-    const { items } = req.body;
+    const { items, sendToKitchen } = req.body;
     const query = getBaseQuery(req);
     query._id = req.params.id;
     const order = await Order.findOne(query);
     
     if (!order) return res.status(404).json({ error: 'Order not found' });
-    if (order.status === 'CANCELLED' || order.status === 'COMPLETED') {
+    if (order.status === 'CANCELLED' || order.status === 'COMPLETED' || order.status === 'PAID') {
       return res.status(400).json({ error: `Cannot add items to a ${order.status.toLowerCase()} order` });
     }
+
+    const shouldSendKOT = sendToKitchen === true;
 
     const formattedItems = await resolveCatalogItems(
       req.user!.restaurantId!,
       order.branchId?.toString(),
       items,
-      { allowCustomItems: false, defaultSentToKitchen: false }
+      { allowCustomItems: false, defaultSentToKitchen: shouldSendKOT }
     );
 
     const newItemsAmount = +formattedItems
       .reduce((sum, item) => sum + item.priceAtOrderTime * item.quantity, 0)
       .toFixed(2);
     order.totalAmountINR = +(order.totalAmountINR + newItemsAmount).toFixed(2);
+    if (order.status === 'BILLED') {
+      // Guest ordered more after provisional bill was printed — reopen running order until paid
+      order.status = 'OPEN';
+    }
+    const prevLength = order.items.length;
     order.items.push(...(formattedItems as any));
     
     await order.save();
+
+    if (shouldSendKOT) {
+      const newlyAppended = order.items.slice(prevLength);
+      await dispatchKOTForOrderItems(req.user!.restaurantId!, order, newlyAppended);
+    }
+
     await clearAnalyticsCache(req.user!.restaurantId);
 
     emitToRoom(`restaurant_${req.user!.restaurantId}_branch_${order.branchId}`, 'order_update', { type: 'ITEMS_ADDED', order });
@@ -215,6 +280,70 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
     return res.json(order);
   } catch (error) {
     if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message });
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
+export const transferOrderTable = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+    const { targetTableId } = req.body;
+    if (!targetTableId || !mongoose.Types.ObjectId.isValid(String(targetTableId))) {
+      return res.status(400).json({ error: 'Valid targetTableId is required' });
+    }
+
+    const query = getBaseQuery(req);
+    query._id = req.params.id;
+    const order = await Order.findOne(query);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (order.status === 'CANCELLED' || order.status === 'COMPLETED' || order.status === 'PAID') {
+      return res.status(400).json({ error: `Cannot transfer a ${order.status.toLowerCase()} order` });
+    }
+
+    const targetTable = await Table.findOne({
+      _id: targetTableId,
+      restaurantId: req.user!.restaurantId,
+      ...(order.branchId ? { branchId: order.branchId } : {}),
+    });
+    if (!targetTable) return res.status(404).json({ error: 'Target table not found' });
+    if (targetTable.status === 'OCCUPIED') {
+      return res.status(400).json({ error: `Table ${targetTable.number} is already occupied` });
+    }
+
+    const previousTableId = order.tableId;
+    order.tableId = targetTable._id as any;
+    order.tableNumber = targetTable.number;
+    await order.save();
+
+    await KOT.updateMany(
+      { orderId: order._id, restaurantId: req.user!.restaurantId },
+      { $set: { tableNumber: targetTable.number } }
+    );
+
+    if (previousTableId) {
+      await Table.findOneAndUpdate(
+        { _id: previousTableId, restaurantId: req.user!.restaurantId },
+        { $set: { status: 'AVAILABLE' }, $unset: { currentOrderId: '', seatedAt: '' } }
+      );
+    }
+
+    targetTable.status = 'OCCUPIED';
+    targetTable.currentOrderId = order._id as any;
+    targetTable.seatedAt = targetTable.seatedAt || (order as any).createdAt || new Date();
+    await targetTable.save();
+
+    const room = order.branchId
+      ? `restaurant_${req.user!.restaurantId}_branch_${order.branchId}`
+      : `restaurant_${req.user!.restaurantId}`;
+
+    emitToRoom(room, 'table_update', { type: 'TABLE_TRANSFERRED', targetTable, previousTableId });
+    emitToRoom(room, 'order_update', { type: 'ORDER_TRANSFERRED', order });
+
+    return res.json({ success: true, order, targetTable });
+  } catch (error) {
+    console.error('transferOrderTable error:', error);
     return res.status(500).json({ error: 'Server error' });
   }
 };

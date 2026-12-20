@@ -1179,10 +1179,8 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
 
     const order = await Order.findOne({ _id: orderId, restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found' });
-    if (order.status !== 'OPEN') return res.status(400).json({ error: 'Order is not open' });
-
-    if (!customerPhone || !customerName) {
-      return res.status(400).json({ error: 'Customer mobile number and name are required' });
+    if (order.status !== 'OPEN' && order.status !== 'BILLED') {
+      return res.status(400).json({ error: 'Order is not open' });
     }
 
     if (customerPhone) {
@@ -1217,6 +1215,8 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
       }
       
       await customer.save();
+    } else if (customerName && typeof customerName === 'string' && customerName.trim()) {
+      order.customerName = customerName.trim();
     }
 
     order.status = 'BILLED';

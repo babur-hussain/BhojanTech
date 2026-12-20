@@ -239,6 +239,7 @@ export interface Table {
   restaurantId: string;
   branchId: string;
   number: string;
+  section?: string;
   capacity: number;
   status: 'AVAILABLE' | 'OCCUPIED' | 'RESERVED';
   currentOrderId?: string;

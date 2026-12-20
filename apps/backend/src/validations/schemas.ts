@@ -41,6 +41,7 @@ export const createOrderSchema = z.object({
   body: z.object({
     tableId: z.string().min(1, 'Table ID is required'),
     items: z.array(orderItemSchema).min(1, 'At least one item required'),
+    sendToKitchen: z.boolean().optional(),
   }),
 });
 
@@ -59,6 +60,7 @@ export const createTakeawaySchema = z.object({
 export const addItemsSchema = z.object({
   body: z.object({
     items: z.array(orderItemSchema).min(1),
+    sendToKitchen: z.boolean().optional(),
   }),
 });
 
