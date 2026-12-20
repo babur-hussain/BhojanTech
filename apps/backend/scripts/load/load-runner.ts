@@ -377,6 +377,11 @@ export async function runLoadSuite(cfg = loadConfigFromEnv()): Promise<any> {
       await LoyaltySettings.create({
         restaurantId: rest._id,
         isEnabled: true,
+        couponsEnabled: true,
+        rewardsEnabled: true,
+        stampsEnabled: true,
+        milestonesEnabled: true,
+        insightsEnabled: true,
         pointsPerRupee: 0.1,
         pointsPerRupeeRedemption: 1,
         minimumRedemptionPoints: 10,
