@@ -26,9 +26,19 @@
 # VisionCamera
 -keep class com.mrousavy.camera.** { *; }
 
-# Firebase & Google Sign-In
--keepattributes Signature,InnerClasses,EnclosingMethod
+# Firebase, Google Sign-In, Play Integrity & reCAPTCHA
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 -keep class com.google.firebase.** { *; }
+-keep class io.invertase.firebase.** { *; }
+-keep class com.reactnativegooglesignin.** { *; }
 -keep class com.google.android.gms.auth.** { *; }
+-keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-keep class com.google.android.play.core.** { *; }
+-keep class com.google.android.recaptcha.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class androidx.credentials.** { *; }
+-keep class androidx.browser.** { *; }
 -dontwarn okhttp3.**
 -dontwarn okio.**
+-dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement

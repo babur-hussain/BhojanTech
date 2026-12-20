@@ -63,8 +63,9 @@ function friendlyError(err: any): string {
         case 'auth/session-expired':
             return 'Verification code expired. Request a fresh OTP.';
         case 'auth/app-not-authorized':
+            return 'Phone authentication is not authorized for this build fingerprint (check SHA-1 & SHA-256 in Firebase).';
         case 'auth/missing-client-identifier':
-            return 'Phone authentication is not authorized for this build fingerprint.';
+            return 'Device verification failed. Please update Google Play Services / Chrome and try again.';
         case 'auth/invalid-email':
             return 'Please enter a valid email address.';
         case 'auth/user-disabled':
