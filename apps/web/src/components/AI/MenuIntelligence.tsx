@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Sparkles, X, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
+import { getAccessToken, refreshWebSession } from '../../utils/authToken';
 
 interface MenuIntelligenceModalProps {
     onClose: () => void;
@@ -18,9 +19,9 @@ export default function MenuIntelligenceModal({ onClose }: MenuIntelligenceModal
         setLoading(true);
         setSuggestions('');
         try {
-            const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+            let token = getAccessToken();
             const baseUrl = api.defaults.baseURL || 'https://server.bhojantech.lfvs.in/api';
-            const res = await fetch(`${baseUrl}/ai/menu-intelligence`, {
+            let res = await fetch(`${baseUrl}/ai/menu-intelligence`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -28,6 +29,20 @@ export default function MenuIntelligenceModal({ onClose }: MenuIntelligenceModal
                 },
                 body: JSON.stringify({ ownerNote: competitorContext || 'Suggest combos and pricing optimizations' }),
             });
+            if (res.status === 401) {
+                const refreshed = await refreshWebSession().catch(() => null);
+                if (refreshed?.accessToken) {
+                    token = refreshed.accessToken;
+                    res = await fetch(`${baseUrl}/ai/menu-intelligence`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${token}`,
+                        },
+                        body: JSON.stringify({ ownerNote: competitorContext || 'Suggest combos and pricing optimizations' }),
+                    });
+                }
+            }
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
                 setSuggestions(`**Error:** ${errData.error || `Request failed (${res.status})`}`);

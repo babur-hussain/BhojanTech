@@ -174,7 +174,7 @@ export async function runLoadSuite(cfg = loadConfigFromEnv()): Promise<any> {
   });
 
   const { redis } = await import('../../src/config/redis');
-  const { generateTokens } = await import('../../src/utils/jwt');
+  const { createDeviceSessionAndTokens } = await import('../../src/services/sessionService');
   const { errorHandler } = await import('../../src/middleware/error.middleware');
   const { Restaurant } = await import('../../src/models/Restaurant');
   const { Branch } = await import('../../src/models/Branch');
@@ -355,12 +355,10 @@ export async function runLoadSuite(cfg = loadConfigFromEnv()): Promise<any> {
         isActive: true,
       } as any);
 
-      const staffToken = generateTokens({
-        userId: staff._id.toString(),
-        role: UserRole.OWNER,
-        restaurantId: rid,
-        branchId: branch._id.toString(),
-      }).accessToken;
+      const { accessToken: staffToken } = await createDeviceSessionAndTokens({
+        user: staff,
+        deviceMeta: { deviceType: 'web', deviceName: 'Load Runner Harness' },
+      });
 
       const cat = await Category.create({ restaurantId: rest._id, name: 'Load Mains' } as any);
       const item = await MenuItem.create({

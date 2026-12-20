@@ -1,11 +1,23 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { UserRole, Permission } from '@restaurant/types';
 import { auth } from '../config/firebase';
-import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
+import { signOut as firebaseSignOut } from 'firebase/auth';
 import axios from 'axios';
 import { useBranchStore } from '../store/branchStore';
+import {
+  clearInMemoryAuth,
+  ensureWebCsrfToken,
+  getAccessToken,
+  getAuthBroadcastChannel,
+  getCsrfToken,
+  refreshWebSession,
+  scrubLegacyBrowserTokens,
+  setAccessToken as setMemoryAccessToken,
+  setCsrfToken,
+  setSessionId,
+} from '../utils/authToken';
 
-interface AuthUser {
+export interface AuthUser {
   id: string;
   role: UserRole;
   restaurantId?: string;
@@ -17,30 +29,15 @@ interface AuthUser {
   permissions?: Permission[];
 }
 
-const USER_CACHE_KEY = 'authUserCache';
-
-function readCachedUser(): AuthUser | null {
-  try {
-    const raw = sessionStorage.getItem(USER_CACHE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedUser(u: AuthUser | null) {
-  try {
-    if (u) sessionStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
-    else sessionStorage.removeItem(USER_CACHE_KEY);
-  } catch { /* ignore */ }
-}
-
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   accessToken: string | null;
+  sessionId: string | null;
   login: (firebaseToken: string) => Promise<void>;
+  refreshSession: () => Promise<boolean>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -49,116 +46,222 @@ const API_BASE = import.meta.env.VITE_API_URL?.replace('/api', '') || 'https://s
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(localStorage.getItem('accessToken'));
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [sessionId, setSessionIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const applyAuthenticatedState = useCallback(
+    (nextUser: AuthUser, nextAccessToken: string, nextCsrfToken?: string, nextSessionId?: string) => {
+      setMemoryAccessToken(nextAccessToken);
+      if (nextCsrfToken) setCsrfToken(nextCsrfToken);
+      if (nextSessionId) setSessionId(nextSessionId);
+
+      setUser(nextUser);
+      setAccessToken(nextAccessToken);
+      if (nextSessionId) setSessionIdState(nextSessionId);
+
+      if (nextUser.selectedBranchId) {
+        useBranchStore.getState().initFromServer(nextUser.selectedBranchId);
+      }
+    },
+    []
+  );
+
+  const clearClientSessionState = useCallback(() => {
+    clearInMemoryAuth();
+    scrubLegacyBrowserTokens();
+    setUser(null);
+    setAccessToken(null);
+    setSessionIdState(null);
+    useBranchStore.getState().clearBranches();
+  }, []);
+
   const login = async (firebaseToken: string) => {
-    // Call the real backend to exchange Firebase ID token for a JWT
-    const response = await axios.post(`${API_BASE}/api/auth/login`, { firebaseToken });
-    const { user: backendUser, accessToken: jwt, refreshToken } = response.data;
+    const response = await axios.post(
+      `${API_BASE}/api/auth/login`,
+      { firebaseToken, clientType: 'web' },
+      {
+        withCredentials: true,
+        headers: { 'X-Client-Platform': 'web' },
+      }
+    );
+    const {
+      user: backendUser,
+      accessToken: jwt,
+      csrfToken,
+      sessionId: sid,
+    } = response.data;
 
-    setUser(backendUser);
-    writeCachedUser(backendUser);
-    setAccessToken(jwt);
-    localStorage.setItem('accessToken', jwt);
-    if (refreshToken) {
-      localStorage.setItem('refreshToken', refreshToken);
-    }
+    applyAuthenticatedState(backendUser, jwt, csrfToken, sid);
 
-    // Hydrate branch store from server — this syncs the branch across devices
-    if (backendUser.selectedBranchId) {
-      useBranchStore.getState().initFromServer(backendUser.selectedBranchId);
-    }
+    getAuthBroadcastChannel()?.postMessage({
+      type: 'TOKEN_REFRESHED',
+      accessToken: jwt,
+      csrfToken: csrfToken || getCsrfToken(),
+      sessionId: sid,
+      user: backendUser,
+    });
   };
 
-  const logout = async () => {
-    const token = localStorage.getItem('accessToken');
-    const refreshToken = localStorage.getItem('refreshToken');
-    if (token || refreshToken) {
-      try {
-        await axios.post(
-          `${API_BASE}/api/auth/logout`,
-          { refreshToken },
-          token ? { headers: { Authorization: `Bearer ${token}` } } : undefined
-        );
-      } catch {
-        // Ignore logout errors — clear state regardless
+  const refreshSession = useCallback(async (): Promise<boolean> => {
+    try {
+      const refreshed = await refreshWebSession();
+      if (!refreshed?.accessToken || !refreshed.user) {
+        clearClientSessionState();
+        return false;
       }
+      applyAuthenticatedState(
+        refreshed.user,
+        refreshed.accessToken,
+        refreshed.csrfToken,
+        refreshed.sessionId
+      );
+      return true;
+    } catch {
+      return false;
     }
-    await firebaseSignOut(auth);
-    setUser(null);
-    writeCachedUser(null);
-    setAccessToken(null);
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    useBranchStore.getState().clearBranches();
+  }, [applyAuthenticatedState, clearClientSessionState]);
+
+  const logout = async () => {
+    const token = getAccessToken();
+    try {
+      const csrf = getCsrfToken() || (await ensureWebCsrfToken());
+      await axios.post(
+        `${API_BASE}/api/auth/logout`,
+        {},
+        {
+          withCredentials: true,
+          headers: {
+            'X-Client-Platform': 'web',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
+          },
+        }
+      );
+    } catch {
+      // Clear local state regardless of network/already-revoked errors
+    }
+    try {
+      await firebaseSignOut(auth);
+    } catch {
+      // ignore
+    }
+    clearClientSessionState();
+    getAuthBroadcastChannel()?.postMessage({ type: 'LOGGED_OUT' });
+  };
+
+  const logoutAll = async () => {
+    const token = getAccessToken();
+    try {
+      const csrf = getCsrfToken() || (await ensureWebCsrfToken());
+      await axios.post(
+        `${API_BASE}/api/auth/logout-all`,
+        {},
+        {
+          withCredentials: true,
+          headers: {
+            'X-Client-Platform': 'web',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
+          },
+        }
+      );
+    } catch {
+      // Clear local state regardless
+    }
+    try {
+      await firebaseSignOut(auth);
+    } catch {
+      // ignore
+    }
+    clearClientSessionState();
+    getAuthBroadcastChannel()?.postMessage({ type: 'LOGGED_OUT' });
   };
 
   useEffect(() => {
+    let active = true;
+
+    // Remove any legacy localStorage/sessionStorage tokens on upgrade
+    scrubLegacyBrowserTokens();
+
     const onTokenRefresh = (ev: Event) => {
-      const nextToken = (ev as CustomEvent<string>).detail;
-      if (nextToken) setAccessToken(nextToken);
-    };
-    window.addEventListener('bhojantech:token_refreshed', onTokenRefresh);
-
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        try {
-          const freshToken = await firebaseUser.getIdToken();
-          const response = await axios.post(`${API_BASE}/api/auth/login`, { firebaseToken: freshToken });
-          const { user: backendUser, accessToken: jwt, refreshToken } = response.data;
-          setUser(backendUser);
-          writeCachedUser(backendUser);
-          setAccessToken(jwt);
-          localStorage.setItem('accessToken', jwt);
-          if (refreshToken) {
-            localStorage.setItem('refreshToken', refreshToken);
-          }
-
-          if (backendUser.selectedBranchId) {
-            useBranchStore.getState().initFromServer(backendUser.selectedBranchId);
-          }
-        } catch (err: any) {
-          const status = err?.response?.status;
-          if (status === 401 || status === 403) {
-            console.warn('Session restore: auth rejected, clearing session');
-            localStorage.removeItem('accessToken');
-            localStorage.removeItem('refreshToken');
-            writeCachedUser(null);
-            setAccessToken(null);
-            setUser(null);
-          } else {
-            // Transient server error (429 rate limit, 500, network) — restore cached user + token
-            console.warn('Session restore failed with transient error, preserving existing session:', status);
-            const storedToken = localStorage.getItem('accessToken');
-            const cachedUser = readCachedUser();
-            if (storedToken && cachedUser) {
-              setAccessToken(storedToken);
-              setUser(cachedUser);
-            } else {
-              setUser(null);
-              setAccessToken(null);
-            }
-          }
-        }
-      } else {
-        setUser(null);
-        writeCachedUser(null);
-        setAccessToken(null);
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('refreshToken');
+      const detail = (ev as CustomEvent<{ accessToken?: string; user?: AuthUser; sessionId?: string }>).detail;
+      if (detail?.accessToken) {
+        setAccessToken(detail.accessToken);
+        if (detail.user) setUser(detail.user);
+        if (detail.sessionId) setSessionIdState(detail.sessionId);
       }
-      setLoading(false);
-    });
+    };
+
+    const onAuthExpired = () => {
+      clearClientSessionState();
+    };
+
+    window.addEventListener('bhojantech:token_refreshed', onTokenRefresh);
+    window.addEventListener('bhojantech:auth_expired', onAuthExpired);
+
+    const channel = getAuthBroadcastChannel();
+    const onChannelMessage = (ev: MessageEvent) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'LOGGED_OUT') {
+        clearClientSessionState();
+      } else if (msg.type === 'TOKEN_REFRESHED' && msg.accessToken && msg.user) {
+        applyAuthenticatedState(msg.user, msg.accessToken, msg.csrfToken, msg.sessionId);
+      }
+    };
+    if (channel) {
+      channel.addEventListener('message', onChannelMessage);
+    }
+
+    // Restore session strictly via HttpOnly refresh cookie + backend DeviceSession (never re-call /login on reload)
+    (async () => {
+      try {
+        const refreshed = await refreshWebSession();
+        if (!active) return;
+        if (refreshed?.accessToken && refreshed.user) {
+          applyAuthenticatedState(
+            refreshed.user,
+            refreshed.accessToken,
+            refreshed.csrfToken,
+            refreshed.sessionId
+          );
+        } else {
+          clearClientSessionState();
+        }
+      } catch {
+        // Transient network/503 error during startup: do not invent a session, transition cleanly
+        if (active) {
+          clearClientSessionState();
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
 
     return () => {
+      active = false;
       window.removeEventListener('bhojantech:token_refreshed', onTokenRefresh);
-      unsubscribe();
+      window.removeEventListener('bhojantech:auth_expired', onAuthExpired);
+      if (channel) {
+        channel.removeEventListener('message', onChannelMessage);
+      }
     };
-  }, []);
+  }, [applyAuthenticatedState, clearClientSessionState]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, accessToken, login, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        accessToken,
+        sessionId,
+        login,
+        refreshSession,
+        logout,
+        logoutAll,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

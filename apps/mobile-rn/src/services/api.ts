@@ -1,4 +1,13 @@
+import { Platform } from 'react-native';
 import { API_BASE_URL, Endpoints } from '../constants/api';
+
+const CLIENT_PLATFORM = Platform?.OS === 'ios' ? 'ios' : 'android';
+const NON_REFRESHABLE_CODES = new Set([
+    'SESSION_REVOKED',
+    'USER_INACTIVE',
+    'ACCESS_REVOKED',
+    'INVALID_SESSION',
+]);
 
 let _token: string | null = null;
 let _refreshToken: string | null = null;
@@ -109,7 +118,7 @@ function buildUrl(endpoint: string, method: string): string {
     return url;
 }
 
-async function tryRefreshAccessToken(): Promise<string | null> {
+export async function tryRefreshAccessToken(): Promise<string | null> {
     if (!_refreshToken) return null;
     if (_refreshPromise) return _refreshPromise;
 
@@ -117,11 +126,16 @@ async function tryRefreshAccessToken(): Promise<string | null> {
         try {
             const res = await fetch(`${API_BASE_URL}${Endpoints.AUTH_REFRESH}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Client-Platform': CLIENT_PLATFORM,
+                },
                 body: JSON.stringify({ refreshToken: _refreshToken }),
             });
             if (!res.ok) {
                 if (res.status === 401 || res.status === 403) {
+                    _token = null;
+                    _refreshToken = null;
                     _onAuthExpired?.();
                 }
                 return null;
@@ -166,6 +180,7 @@ export async function api<T = any>(endpoint: string, options: RequestOptions = {
     const buildHeaders = (tokenOverride?: string | null) => {
         const reqHeaders: Record<string, string> = {
             'Content-Type': 'application/json',
+            'X-Client-Platform': CLIENT_PLATFORM,
             ...headers,
         };
         if (idempotencyKey && !reqHeaders['Idempotency-Key']) {
@@ -227,17 +242,35 @@ export async function api<T = any>(endpoint: string, options: RequestOptions = {
     const isAuthRoute =
         endpoint === Endpoints.AUTH_LOGIN ||
         endpoint === Endpoints.AUTH_REFRESH ||
-        endpoint === Endpoints.AUTH_LOGOUT;
+        endpoint === Endpoints.AUTH_LOGOUT ||
+        endpoint === Endpoints.AUTH_LOGOUT_ALL;
 
-    if (res.status === 401 && !isAuthRoute && _refreshToken) {
-        const nextToken = await tryRefreshAccessToken();
-        if (nextToken) {
-            res = await doFetch(nextToken);
+    let preParsedErrorBody: any = null;
+    if (res.status === 401 && !isAuthRoute) {
+        try {
+            preParsedErrorBody =
+                typeof res.clone === 'function'
+                    ? await res.clone().json().catch(() => ({}))
+                    : await res.json().catch(() => ({}));
+        } catch {
+            preParsedErrorBody = {};
+        }
+        const errCode = preParsedErrorBody?.code || preParsedErrorBody?.errorCode;
+        if (errCode && NON_REFRESHABLE_CODES.has(errCode)) {
+            _token = null;
+            _refreshToken = null;
+            _onAuthExpired?.();
+        } else if (_refreshToken) {
+            const nextToken = await tryRefreshAccessToken();
+            if (nextToken) {
+                preParsedErrorBody = null;
+                res = await doFetch(nextToken);
+            }
         }
     }
 
     if (!res.ok) {
-        const errorBody = await res.json().catch(() => ({}));
+        const errorBody = preParsedErrorBody ?? (await res.json().catch(() => ({})));
         throw new ApiError(errorBody.error || `API Error ${res.status}`, res.status, {
             code: errorBody.code || errorBody.errorCode,
             reasonCode: errorBody.reasonCode,

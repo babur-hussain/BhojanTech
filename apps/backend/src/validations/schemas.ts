@@ -5,6 +5,10 @@ import { z } from 'zod';
 export const loginSchema = z.object({
   body: z.object({
     firebaseToken: z.string().min(1, 'Firebase token is required'),
+    clientType: z.enum(['web', 'android', 'ios']).optional(),
+    deviceType: z.enum(['web', 'android', 'ios']).optional(),
+    deviceName: z.string().max(120).optional(),
+    deviceLabel: z.string().max(120).optional(),
   }),
 });
 

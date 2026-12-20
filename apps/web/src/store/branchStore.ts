@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import axios from 'axios';
+import { getAccessToken } from '../utils/authToken';
 
 export interface BranchItem {
   _id: string;
@@ -32,11 +33,12 @@ export const useBranchStore = create<BranchState>((set, get) => ({
 
     // Persist to server so it syncs across devices (fire-and-forget)
     if (id) {
-      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const token = getAccessToken();
       const baseURL = import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
       axios.put(`${baseURL}/branches/select`, { branchId: id }, {
+        withCredentials: true,
         headers: {
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           'Content-Type': 'application/json',
         },
       }).catch((err) => {
@@ -55,10 +57,11 @@ export const useBranchStore = create<BranchState>((set, get) => ({
     if (inFlightBranchesPromise) {
       return inFlightBranchesPromise;
     }
-    const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = getAccessToken();
     const baseURL = import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
     inFlightBranchesPromise = axios
       .get<BranchItem[]>(`${baseURL}/branches`, {
+        withCredentials: true,
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       })
       .then((res) => {

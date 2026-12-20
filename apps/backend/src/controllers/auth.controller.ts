@@ -1,17 +1,72 @@
 import { Request, Response } from 'express';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
 import { firebaseAdmin } from '../config/firebase';
 import { User } from '../models/User';
-import { generateTokens, verifyToken, verifyRefreshToken } from '../utils/jwt';
+import { DeviceSession } from '../models/DeviceSession';
 import { UserRole } from '@restaurant/types';
-import { redis } from '../config/redis';
-import jwt from 'jsonwebtoken';
 import { sendStaffInviteWA } from '../services/whatsappService';
 import { Customer } from '../models/Customer';
 import { applyReferralBonuses } from '../services/loyaltyService';
-import { hashToken, maskPhoneNumber } from '../utils/security';
+import { maskPhoneNumber } from '../utils/security';
 import { AuthRequest } from '../middleware/auth.middleware';
+import { writeAdminAuditLog } from '../utils/audit';
+import {
+  CSRF_COOKIE_NAME,
+  ensureCsrfTokenCookie,
+  getClearAuthCookieOptions,
+  getRefreshCookieOptions,
+  REFRESH_COOKIE_NAME,
+} from '../middleware/csrf.middleware';
+import {
+  createDeviceSessionAndTokens,
+  extractClientIp,
+  listUserSessions,
+  maskIpAddress,
+  revokeAllUserSessions,
+  revokeSessionById,
+  rotateSessionRefreshToken,
+  SessionAuthError,
+} from '../services/sessionService';
+
+function isWebCookieClient(req: Request): boolean {
+  const headerPlatform = String(req.headers['x-client-platform'] || '').toLowerCase();
+  const bodyPlatform = String(req.body?.clientType || req.body?.deviceType || '').toLowerCase();
+  if (headerPlatform === 'android' || headerPlatform === 'ios') return false;
+  if (bodyPlatform === 'android' || bodyPlatform === 'ios') return false;
+  if (headerPlatform === 'web' || bodyPlatform === 'web') return true;
+  if (req.cookies?.[REFRESH_COOKIE_NAME]) return true;
+  const ua = String(req.headers['user-agent'] || '');
+  return /mozilla|chrome|safari|firefox|edg/i.test(ua);
+}
+
+function clearAuthCookies(res: Response): void {
+  const clearOpts = getClearAuthCookieOptions();
+  res.clearCookie(REFRESH_COOKIE_NAME, clearOpts);
+  res.clearCookie(CSRF_COOKIE_NAME, clearOpts);
+}
+
+function formatUserResponse(user: any) {
+  return {
+    id: user.id || String(user._id),
+    role: user.role,
+    restaurantId: user.restaurantId,
+    branchId: user.branchId,
+    accessibleBranches: Array.isArray(user.accessibleBranches)
+      ? user.accessibleBranches.map((b: any) => b.toString())
+      : [],
+    name: user.name,
+    selectedBranchId: user.selectedBranchId || null,
+    posSendToKitchen: Boolean(user.posSendToKitchen),
+    permissions: user.permissions || [],
+  };
+}
+
+export const getCsrfToken = (req: Request, res: Response) => {
+  const csrfToken = ensureCsrfTokenCookie(req, res);
+  return res.status(200).json({ csrfToken });
+};
 
 export const login = async (req: Request, res: Response) => {
   try {
@@ -20,17 +75,46 @@ export const login = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Firebase token is required' });
     }
 
-    const decodedToken = await firebaseAdmin.auth().verifyIdToken(firebaseToken);
-    const { uid, email, phone_number } = decodedToken;
+    let decodedToken;
+    try {
+      decodedToken = await firebaseAdmin.auth().verifyIdToken(firebaseToken);
+    } catch (err: any) {
+      if (err?.code === 'auth/id-token-expired' || err?.code === 'auth/id-token-revoked') {
+        return res.status(401).json({ error: 'Firebase token expired or revoked. Please sign in again.' });
+      }
+      if (err?.code === 'auth/argument-error' || err?.code === 'auth/invalid-id-token') {
+        return res.status(401).json({ error: 'Invalid Firebase token.' });
+      }
+      throw err;
+    }
+
+    const { uid, email, email_verified, phone_number } = decodedToken;
 
     let user = await User.findOne({ firebaseUid: uid });
 
-    // Also check if a user was pre-created via phone invite but hasn't linked firebaseUid
+    // Check if a user was pre-created via phone invite (pending_<uuid>)
     if (!user && phone_number) {
       user = await User.findOne({ phoneNumber: phone_number });
       if (user) {
         user.firebaseUid = uid;
+        if (email && !user.email) user.email = email;
         await user.save();
+      }
+    }
+
+    // Safely link pre-invited pending staff via verified email if phone didn't match
+    if (!user && email && email_verified) {
+      const pendingByEmail = await User.findOne({
+        email,
+        firebaseUid: { $regex: /^pending_/ },
+      });
+      if (pendingByEmail) {
+        pendingByEmail.firebaseUid = uid;
+        if (phone_number && !pendingByEmail.phoneNumber) {
+          pendingByEmail.phoneNumber = phone_number;
+        }
+        await pendingByEmail.save();
+        user = pendingByEmail;
       }
     }
 
@@ -44,10 +128,9 @@ export const login = async (req: Request, res: Response) => {
           role: UserRole.OWNER,
         });
       } catch (createError: any) {
-        // If creation failed due to duplicate key, someone else just created it
         if (createError.code === 11000) {
           user = await User.findOne({ firebaseUid: uid });
-          if (!user) throw createError; // Should not happen
+          if (!user) throw createError;
         } else {
           throw createError;
         }
@@ -55,34 +138,32 @@ export const login = async (req: Request, res: Response) => {
     }
 
     if (!user.isActive) {
-      return res.status(403).json({ error: 'User account is deactivated' });
+      return res.status(403).json({ error: 'User account is deactivated', code: 'USER_INACTIVE' });
     }
 
-    const payload = {
-      userId: user.id,
-      name: user.name,
-      role: user.role,
-      restaurantId: user.restaurantId?.toString(),
-      branchId: user.branchId?.toString(),
-      accessibleBranches: user.accessibleBranches?.map((b: any) => b.toString()),
-      permissions: user.permissions || [],
-    };
+    const { session, accessToken, refreshToken } = await createDeviceSessionAndTokens({
+      user,
+      req,
+      bodyHint: req.body,
+    });
 
-    const tokens = generateTokens(payload);
+    const webCookieClient = isWebCookieClient(req);
+    if (webCookieClient) {
+      res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
+      const csrfToken = ensureCsrfTokenCookie(req, res);
+      return res.status(200).json({
+        user: formatUserResponse(user),
+        accessToken,
+        csrfToken,
+        sessionId: session.sessionId,
+      });
+    }
 
     return res.status(200).json({
-      user: {
-        id: user.id,
-        role: user.role,
-        restaurantId: user.restaurantId,
-        branchId: user.branchId,
-        accessibleBranches: user.accessibleBranches?.map((b: any) => b.toString()) || [],
-        name: user.name,
-        selectedBranchId: user.selectedBranchId || null,
-        posSendToKitchen: Boolean(user.posSendToKitchen),
-        permissions: user.permissions || [],
-      },
-      ...tokens,
+      user: formatUserResponse(user),
+      accessToken,
+      refreshToken,
+      sessionId: session.sessionId,
     });
   } catch (error) {
     console.error('Login error:', error);
@@ -90,41 +171,146 @@ export const login = async (req: Request, res: Response) => {
   }
 };
 
-// devLogin removed — was a security backdoor that granted SUPER_OWNER without authentication
-
-export const logout = async (req: Request, res: Response) => {
+export const logout = async (req: AuthRequest, res: Response) => {
   try {
-    const authHeader = req.headers.authorization;
-    const { refreshToken } = req.body || {};
-
-    if (!authHeader?.startsWith('Bearer ') && !refreshToken) {
-      return res.status(400).json({ error: 'No token provided' });
+    const sid = req.user?.sid;
+    const userId = req.user?.userId;
+    if (!sid || !userId) {
+      clearAuthCookies(res);
+      return res.status(401).json({ error: 'Unauthorized: Missing active session', code: 'INVALID_SESSION' });
     }
 
-    if (authHeader?.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      await redis.setex(`bl_${hashToken(token)}`, 7200, 'true').catch(() => {});
-    }
+    await revokeSessionById({
+      sessionId: sid,
+      actorUserId: userId,
+      reason: 'USER_LOGOUT',
+    });
 
-    if (refreshToken && typeof refreshToken === 'string') {
-      await redis.setex(`bl_${hashToken(refreshToken)}`, 7 * 24 * 3600, 'true').catch(() => {});
-    }
-
-    return res.status(200).json({ message: 'Logged out successfully' });
+    clearAuthCookies(res);
+    return res.status(200).json({ message: 'Logged out successfully', sessionId: sid });
   } catch (error) {
     console.error('Logout error:', error);
     return res.status(500).json({ error: 'Internal server error during logout' });
   }
 };
 
+export const logoutAll = async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      clearAuthCookies(res);
+      return res.status(401).json({ error: 'Unauthorized', code: 'INVALID_SESSION' });
+    }
+
+    const revokedCount = await revokeAllUserSessions({
+      userId,
+      actorUserId: userId,
+      reason: 'USER_LOGOUT_ALL',
+      revokeFirebase: true,
+    });
+
+    if (req.user?.restaurantId) {
+      writeAdminAuditLog({
+        restaurantId: req.user.restaurantId,
+        actorUserId: userId,
+        action: 'AUTH_LOGOUT_ALL',
+        targetType: 'User',
+        targetId: userId,
+        metadata: {
+          revokedCount,
+          currentSessionId: req.user.sid,
+          ipAddress: maskIpAddress(extractClientIp(req)),
+        },
+      }).catch(() => {});
+    }
+
+    clearAuthCookies(res);
+    return res.status(200).json({
+      message: 'Logged out from all devices',
+      revokedCount,
+    });
+  } catch (error) {
+    console.error('Logout-all error:', error);
+    return res.status(500).json({ error: 'Internal server error during logout-all' });
+  }
+};
+
+export const getSessions = async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return res.status(401).json({ error: 'Unauthorized', code: 'INVALID_SESSION' });
+    }
+    const sessions = await listUserSessions(userId, req.user?.sid);
+    return res.status(200).json({ sessions });
+  } catch (error) {
+    console.error('Get sessions error:', error);
+    return res.status(500).json({ error: 'Failed to retrieve sessions' });
+  }
+};
+
+export const revokeSession = async (req: AuthRequest, res: Response) => {
+  try {
+    const targetSessionId = String(req.params.sessionId || '').trim();
+    if (!targetSessionId || targetSessionId.length > 128) {
+      return res.status(400).json({ error: 'Invalid sessionId' });
+    }
+
+    const target = await DeviceSession.findOne({ sessionId: targetSessionId }).lean() as any;
+    if (!target) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    const callerId = String(req.user!.userId);
+    const isSelf = String(target.userId) === callerId;
+    const isRestaurantOwner =
+      (req.user!.role === UserRole.OWNER || req.user!.role === UserRole.SUPER_OWNER) &&
+      Boolean(req.user!.restaurantId) &&
+      Boolean(target.restaurantId) &&
+      String(target.restaurantId) === String(req.user!.restaurantId);
+
+    if (!isSelf && !isRestaurantOwner) {
+      return res.status(403).json({ error: 'Forbidden: Cannot revoke this session' });
+    }
+
+    await revokeSessionById({
+      sessionId: targetSessionId,
+      actorUserId: callerId,
+      reason: isSelf ? 'REMOTE_REVOKE' : 'OWNER_REVOKE',
+    });
+
+    if (req.user?.restaurantId) {
+      writeAdminAuditLog({
+        restaurantId: req.user.restaurantId,
+        actorUserId: callerId,
+        action: 'AUTH_SESSION_REVOKED',
+        targetType: 'DeviceSession',
+        metadata: {
+          revokedSessionId: targetSessionId,
+          targetUserId: String(target.userId),
+          isSelf,
+          ipAddress: maskIpAddress(extractClientIp(req)),
+        },
+      }).catch(() => {});
+    }
+
+    if (targetSessionId === req.user?.sid) {
+      clearAuthCookies(res);
+    }
+
+    return res.status(200).json({
+      success: true,
+      sessionId: targetSessionId,
+      revokedCurrentSession: targetSessionId === req.user?.sid,
+    });
+  } catch (error) {
+    console.error('Revoke session error:', error);
+    return res.status(500).json({ error: 'Failed to revoke session' });
+  }
+};
+
 /**
- * Customer Phone OTP Login
- * -------------------------
- * 1. Receives a Firebase ID token obtained after phone OTP verification on the frontend.
- * 2. Verifies it with Firebase Admin SDK to get the phone number.
- * 3. Returns a short-lived JWT (customerToken) for use in the customer-web app.
- *
- * No Customer document is created here — that happens on first order placement.
+ * Customer Phone OTP Login (Customer PWA — kept isolated from staff DeviceSession auth)
  */
 export const customerLogin = async (req: Request, res: Response) => {
   try {
@@ -140,7 +326,6 @@ export const customerLogin = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Phone number not found in token. Ensure phone auth was used.' });
     }
 
-    // Upsert minimal customer record if restaurantId is provided
     let customer = null;
     if (restaurantId) {
       if (typeof restaurantId !== 'string' || !mongoose.Types.ObjectId.isValid(restaurantId)) {
@@ -150,7 +335,7 @@ export const customerLogin = async (req: Request, res: Response) => {
       if (!customer) {
         let referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
         while (await Customer.findOne({ referralCode })) {
-            referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+          referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
         }
         customer = await Customer.create({
           restaurantId,
@@ -178,7 +363,7 @@ export const customerLogin = async (req: Request, res: Response) => {
     const token = jwt.sign(
       {
         uid,
-        customerId: customer?._id, // Add customerId for consistency with other routes
+        customerId: customer?._id,
         phone: phone_number,
         phoneNumber: phone_number,
         restaurantId,
@@ -191,17 +376,19 @@ export const customerLogin = async (req: Request, res: Response) => {
     return res.status(200).json({
       token,
       phoneNumber: phone_number,
-      customer: customer ? {
-        _id: customer._id,
-        name: customer.name,
-        phone: customer.phone,
-        tier: customer.tier,
-        loyaltyPoints: customer.loyaltyPoints,
-        referralCode: customer.referralCode,
-        dob: customer.dob,
-        favoriteItems: customer.favoriteItems,
-        totalVisits: customer.totalVisits,
-      } : null,
+      customer: customer
+        ? {
+            _id: customer._id,
+            name: customer.name,
+            phone: customer.phone,
+            tier: customer.tier,
+            loyaltyPoints: customer.loyaltyPoints,
+            referralCode: customer.referralCode,
+            dob: customer.dob,
+            favoriteItems: customer.favoriteItems,
+            totalVisits: customer.totalVisits,
+          }
+        : null,
     });
   } catch (error: any) {
     console.error('Customer login error:', error);
@@ -232,32 +419,37 @@ export const inviteStaff = async (req: Request, res: Response) => {
     if (role && (typeof role !== 'string' || !validRoles.has(role))) {
       return res.status(400).json({ error: 'Invalid staff role' });
     }
-    if (role === UserRole.SUPER_OWNER || (role === UserRole.OWNER && inviter.role !== UserRole.OWNER && inviter.role !== UserRole.SUPER_OWNER)) {
+    if (
+      role === UserRole.SUPER_OWNER ||
+      (role === UserRole.OWNER && inviter.role !== UserRole.OWNER && inviter.role !== UserRole.SUPER_OWNER)
+    ) {
       return res.status(403).json({ error: 'Forbidden: Insufficient privileges to invite this role' });
     }
 
-    // Check if user already exists
     let user = await User.findOne({ phoneNumber });
     if (user) {
       return res.status(400).json({ error: 'User with this phone number already exists' });
     }
 
     user = await User.create({
-      firebaseUid: `pending_${crypto.randomUUID()}`, // Secure unique UID until they sign up via Firebase
+      firebaseUid: `pending_${crypto.randomUUID()}`,
       phoneNumber,
       role,
       name,
       restaurantId: inviter.restaurantId,
     });
 
-    // Generate Dynamic Link (mocked here, should use Firebase REST API to create actual link)
     const dynamicLink = `https://restaurantapp.page.link/?link=https://restaurantapp.com/invite&apn=com.restaurant.mobile&ibi=com.restaurant.ios`;
 
-    // Send WhatsApp invite via LoomiFlow
-    const restaurant = await require('mongoose').model('Restaurant').findById(inviter.restaurantId).select('name').lean();
+    const restaurant = await require('mongoose')
+      .model('Restaurant')
+      .findById(inviter.restaurantId)
+      .select('name')
+      .lean();
     const restaurantName = (restaurant as any)?.name || 'your restaurant';
-    sendStaffInviteWA(phoneNumber, restaurantName, dynamicLink)
-      .catch(err => console.error(`[Staff Invite WA] Failed for ${maskPhoneNumber(phoneNumber)}: ${err.message}`));
+    sendStaffInviteWA(phoneNumber, restaurantName, dynamicLink).catch((err) =>
+      console.error(`[Staff Invite WA] Failed for ${maskPhoneNumber(phoneNumber)}: ${err.message}`)
+    );
 
     return res.status(201).json({ message: 'Staff invited successfully', dynamicLink });
   } catch (error) {
@@ -266,104 +458,54 @@ export const inviteStaff = async (req: Request, res: Response) => {
   }
 };
 
-// ─── Refresh Token ────────────────────────────────────────────────────────────
+// ─── Refresh Token (Cookie for Web, JSON body for Mobile) ─────────────────────
 
 export const refreshAccessToken = async (req: Request, res: Response) => {
+  const cookieToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const bodyToken = req.body?.refreshToken as string | undefined;
+  const refreshToken = cookieToken || bodyToken;
+  const usingCookie = Boolean(cookieToken);
+
+  if (!refreshToken || typeof refreshToken !== 'string') {
+    return res.status(401).json({
+      error: 'Refresh token is required',
+      code: 'NO_REFRESH_TOKEN',
+    });
+  }
+
   try {
-    const { refreshToken } = req.body;
-    if (!refreshToken) {
-      return res.status(400).json({ error: 'Refresh token is required' });
+    const result = await rotateSessionRefreshToken({ refreshToken, req });
+
+    if (usingCookie || (result.session.deviceType === 'web' && !bodyToken)) {
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+      const csrfToken = ensureCsrfTokenCookie(req, res);
+      return res.json({
+        accessToken: result.accessToken,
+        csrfToken,
+        sessionId: result.session.sessionId,
+        user: formatUserResponse(result.user),
+      });
     }
-
-    // Check if refresh token is blacklisted (fail CLOSED in production unless AUTH_BLACKLIST_FAIL_OPEN=true)
-    const blacklistFailOpen =
-      process.env.NODE_ENV !== 'production' || process.env.AUTH_BLACKLIST_FAIL_OPEN === 'true';
-
-    if (redis.status !== 'ready') {
-      if (!blacklistFailOpen) {
-        console.error('[refreshAccessToken] Redis unavailable in production — failing closed on blacklist check');
-        res.setHeader('Retry-After', '30');
-        return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
-      }
-    } else {
-      try {
-        const isBlacklisted = await redis.get(`bl_${hashToken(refreshToken)}`);
-        if (isBlacklisted) {
-          return res.status(401).json({ error: 'Refresh token has been revoked' });
-        }
-      } catch (redisErr) {
-        if (!blacklistFailOpen) {
-          console.error('[refreshAccessToken] Redis blacklist check failed in production — failing closed:', (redisErr as Error)?.message);
-          res.setHeader('Retry-After', '30');
-          return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
-        }
-        console.warn('[refreshAccessToken] Redis blacklist check failed (proceeding):', (redisErr as Error)?.message);
-      }
-    }
-
-    // Verify the refresh token — this IS an auth check, so 401 on failure is correct
-    let decoded: { userId: string; type: string };
-    try {
-      decoded = verifyRefreshToken(refreshToken);
-    } catch (jwtErr: any) {
-      if (jwtErr.name === 'TokenExpiredError') {
-        return res.status(401).json({ error: 'Refresh token expired. Please log in again.' });
-      }
-      return res.status(401).json({ error: 'Invalid refresh token' });
-    }
-
-    if (decoded.type !== 'refresh') {
-      return res.status(401).json({ error: 'Invalid token type' });
-    }
-
-    // Look up the user to get fresh role/branch data
-    // MongoDB failure here is a server error (500), NOT an auth failure
-    let user;
-    try {
-      user = await User.findById(decoded.userId);
-    } catch (dbErr) {
-      console.error('[refreshAccessToken] MongoDB lookup failed:', (dbErr as Error)?.message);
-      return res.status(500).json({ error: 'Server error during token refresh' });
-    }
-
-    if (!user || !user.isActive) {
-      return res.status(401).json({ error: 'User not found or deactivated' });
-    }
-
-    // Blacklist the old refresh token (one-time use / rotation)
-    // If Redis is down, skip blacklisting — the token will naturally expire
-    try {
-      await redis.setex(`bl_${hashToken(refreshToken)}`, 7 * 24 * 3600, 'true'); // 7 days TTL
-    } catch (redisErr) {
-      console.warn('[refreshAccessToken] Redis blacklist write failed (continuing):', (redisErr as Error)?.message);
-    }
-
-    // Generate new token pair
-    const payload = {
-      userId: user.id,
-      name: user.name,
-      role: user.role,
-      restaurantId: user.restaurantId?.toString(),
-      branchId: user.branchId?.toString(),
-      accessibleBranches: user.accessibleBranches?.map((b: any) => b.toString()),
-      permissions: user.permissions || [],
-    };
-
-    const tokens = generateTokens(payload);
 
     return res.json({
-      ...tokens,
-      user: {
-        id: user.id,
-        role: user.role,
-        restaurantId: user.restaurantId,
-        name: user.name,
-        selectedBranchId: user.selectedBranchId || null,
-        posSendToKitchen: Boolean(user.posSendToKitchen),
-      },
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      sessionId: result.session.sessionId,
+      user: formatUserResponse(result.user),
     });
   } catch (error: any) {
-    // Unexpected errors are server errors, not auth failures
+    if (error instanceof SessionAuthError) {
+      if (usingCookie && error.statusCode === 401) {
+        clearAuthCookies(res);
+      }
+      if (error.statusCode === 503) {
+        res.setHeader('Retry-After', '30');
+      }
+      return res.status(error.statusCode).json({
+        error: error.message,
+        code: error.code,
+      });
+    }
     console.error('[refreshAccessToken] Unexpected error:', error?.message || error);
     return res.status(500).json({ error: 'Server error during token refresh' });
   }

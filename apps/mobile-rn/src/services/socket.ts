@@ -6,7 +6,12 @@ let socket: Socket | null = null;
 let reconnectAttempts = 0;
 let currentRestaurantId: string | null = null;
 let currentBranchId: string | null = null;
+let _onSocketAuthExpired: (() => void) | null = null;
 const MAX_RECONNECT_DELAY = 30000; // 30s cap
+
+export function registerSocketAuthExpiredHandler(handler: () => void) {
+    _onSocketAuthExpired = handler;
+}
 
 type SocketHandler = (...args: any[]) => void;
 const listenerRegistry = new Map<string, Set<SocketHandler>>();
@@ -59,8 +64,23 @@ export function connectSocket(token: string, restaurantId: string, branchId?: st
         }
     });
 
-    socket.on('connect_error', () => {
+    socket.on('session_revoked', () => {
+        disconnectSocket();
+        _onSocketAuthExpired?.();
+    });
+
+    socket.on('connect_error', (err: any) => {
         reconnectAttempts++;
+        const msg = String(err?.message || '');
+        if (
+            msg.includes('SESSION_REVOKED') ||
+            msg.includes('USER_INACTIVE') ||
+            msg.includes('ACCESS_REVOKED') ||
+            msg.includes('INVALID_SESSION')
+        ) {
+            disconnectSocket();
+            _onSocketAuthExpired?.();
+        }
     });
 }
 

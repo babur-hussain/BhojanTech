@@ -22,6 +22,12 @@ import logger from './utils/logger';
 import { errorHandler } from './middleware/error.middleware';
 import { attachSocketRedisPubSub, RedisRateLimitStore } from './utils/redisCluster';
 import { setIO } from './utils/socket';
+import { ALLOWED_ORIGINS } from './utils/origins';
+import {
+  attachSessionRevokeRedisSubscriber,
+  attachSocketSessionSecurity,
+  closeSessionRevokeSubscriber,
+} from './utils/socketSession';
 
 const app: Express = express();
 app.disable('x-powered-by');
@@ -30,22 +36,6 @@ const server = http.createServer(app);
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
 server.requestTimeout = 30000;
-const PROD_ORIGINS = [
-  'https://bhojantech.com',
-  'https://pos.bhojantech.com',
-  'https://bhojan-tech-web.vercel.app',
-  'https://bhojan-tech-super-admin.vercel.app',
-  'https://restaurantos.lfvs.in',
-  'https://restaurantsos.lfvs.in',
-  'https://admin.restaurantsos.lfvs.in',
-  'https://superadmin.restaurantsos.lfvs.in',
-  'https://super-admin.restaurantsos.lfvs.in',
-  'https://customer.lfvs.in',
-  ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) : []),
-];
-const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5174', 'http://localhost:5175'];
-const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production' ? PROD_ORIGINS : DEV_ORIGINS;
-
 export const io = new Server(server, {
   cors: {
     origin: ALLOWED_ORIGINS,
@@ -65,7 +55,10 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Request-Id,x-branch-id');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type,Authorization,X-Request-Id,x-branch-id,X-XSRF-TOKEN,X-Client-Platform'
+    );
     res.setHeader('Access-Control-Max-Age', '86400'); // Cache preflight for 24h
   }
 
@@ -127,8 +120,10 @@ app.use(morgan(morganFormat, {
 }));
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 20,
-  store: new RedisRateLimitStore('rl:auth'),
+  limit: 120,
+  store: new RedisRateLimitStore('rl:auth:session'),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
   message: 'Too many auth requests',
 });
 const orderLimiter = rateLimit({
@@ -171,25 +166,8 @@ mongoose.connection.on('disconnected', () => console.warn('MongoDB disconnected 
 mongoose.connection.on('reconnected', () => console.log('MongoDB reconnected ✅'));
 mongoose.connection.on('error', (err) => console.error('MongoDB connection error:', err.message));
 
-import { verifyToken } from './utils/jwt';
-
-// Socket.io for Real-time
-io.use((socket, next) => {
-  try {
-    const token = socket.handshake.auth?.token || socket.handshake.query?.token;
-    if (!token) {
-      return next(new Error('Authentication required — no token provided'));
-    }
-    const decoded = verifyToken(token as string);
-    if (!decoded) {
-      return next(new Error('Authentication failed — invalid token'));
-    }
-    (socket as any).user = decoded;
-    next();
-  } catch (err) {
-    next(new Error('Authentication error'));
-  }
-});
+// Socket.io for Real-time (server-side DeviceSession + User verification)
+attachSocketSessionSecurity(io);
 
 io.on('connection', (socket) => {
   console.log('A user connected:', socket.id);
@@ -402,6 +380,7 @@ if (require.main === module) {
   (async () => {
     try {
       attachSocketRedisPubSub(io);
+      attachSessionRevokeRedisSubscriber(io);
       await connectDB();
       await verifyProductionInfraAtBoot();
 
@@ -432,6 +411,7 @@ if (require.main === module) {
         console.error('Error closing MongoDB:', err);
       }
       try {
+        await closeSessionRevokeSubscriber();
         const { redis: redisClient } = await import('./config/redis');
         await redisClient.quit();
         console.log('Redis connection closed.');

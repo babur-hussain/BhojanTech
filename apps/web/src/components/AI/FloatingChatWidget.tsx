@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { MessageSquare, X, Send, Mic, RefreshCw, Menu, PlusCircle, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../utils/api';
+import { getAccessToken, refreshWebSession } from '../../utils/authToken';
 import { toast } from '../../utils/feedback';
 
 interface Message {
@@ -25,7 +26,7 @@ export default function FloatingChatWidget() {
     const { user, accessToken } = useAuth();
     const API_URL = import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
     const currentRestaurantId = user?.restaurantId;
-    const token = accessToken || localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const token = accessToken || getAccessToken();
 
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<Message[]>([]);
@@ -134,11 +135,12 @@ export default function FloatingChatWidget() {
         setMessages(prev => [...prev, { id: assistantMsgId, role: 'assistant', content: '' }]);
 
         try {
-            const response = await fetch(`${API_URL}/ai/chat`, {
+            let activeToken = token || getAccessToken();
+            let response = await fetch(`${API_URL}/ai/chat`, {
                 method: 'POST',
                 headers: { 
                     'Content-Type': 'application/json',
-                    ...(token && { 'Authorization': `Bearer ${token}` })
+                    ...(activeToken && { 'Authorization': `Bearer ${activeToken}` })
                 },
                 body: JSON.stringify({
                     restaurantId: currentRestaurantId,
@@ -146,6 +148,24 @@ export default function FloatingChatWidget() {
                     sessionId: sessionId
                 }),
             });
+            if (response.status === 401) {
+                const refreshed = await refreshWebSession().catch(() => null);
+                if (refreshed?.accessToken) {
+                    activeToken = refreshed.accessToken;
+                    response = await fetch(`${API_URL}/ai/chat`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${activeToken}`,
+                        },
+                        body: JSON.stringify({
+                            restaurantId: currentRestaurantId,
+                            messages: apiMessages,
+                            sessionId: sessionId,
+                        }),
+                    });
+                }
+            }
 
             if (!response.body) throw new Error("No response body");
             const reader = response.body.getReader();

@@ -2,11 +2,10 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../utils/api';
-import { auth } from '../config/firebase';
 import { toast } from '../utils/feedback';
 
 export default function SetupRestaurant() {
-  const { user, login } = useAuth();
+  const { refreshSession } = useAuth();
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
     name: '',
@@ -21,13 +20,8 @@ export default function SetupRestaurant() {
       await api.post('/restaurant', formData);
       console.log('Restaurant created successfully');
 
-      // Refresh the JWT so the new restaurantId is embedded in the token.
-      // Without this, the routing guard sees restaurantId=undefined and loops back to /setup.
-      const firebaseUser = auth.currentUser;
-      if (firebaseUser) {
-        const freshToken = await firebaseUser.getIdToken(true); // force refresh
-        await login(freshToken);
-      }
+      // Refresh the backend session so the new restaurantId is embedded without creating a duplicate session.
+      await refreshSession();
 
       navigate('/');
     } catch (error) {

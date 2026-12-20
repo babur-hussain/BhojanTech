@@ -3,7 +3,7 @@ import * as Keychain from 'react-native-keychain';
 import { create } from 'zustand';
 import { UserRole } from '../types';
 import { registerAuthHandlers, setAuthToken, setRefreshToken } from '../services/api';
-import { connectSocket, disconnectSocket } from '../services/socket';
+import { connectSocket, disconnectSocket, registerSocketAuthExpiredHandler } from '../services/socket';
 import { useBranchStore } from './branchStore';
 import {
     clearAllLoyaltySessionState,
@@ -101,6 +101,11 @@ export const useAuthStore = create<AuthState>((set, get) => {
     registerCapabilitiesUnauthorizedHandler(() => {
         get().logout();
     });
+    if (typeof registerSocketAuthExpiredHandler === 'function') {
+        registerSocketAuthExpiredHandler(() => {
+            get().logout();
+        });
+    }
     registerAuthHandlers({
         onTokensRefreshed: (nextToken, nextRefreshToken, updatedUser) => {
             const currentUser = get().user;

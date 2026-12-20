@@ -207,10 +207,18 @@ export function useSocket() {
         joinAllRooms(globalSocket!, restaurantId, userBranchId);
       });
 
+      let sessionRevokedByServer = false;
+
+      globalSocket.on('session_revoked', () => {
+        sessionRevokedByServer = true;
+        globalSocket?.disconnect();
+        window.dispatchEvent(new CustomEvent('bhojantech:auth_expired'));
+      });
+
       globalSocket.on('disconnect', (reason) => {
         console.warn('[Socket] ⚠️ Disconnected:', reason);
-        if (reason === 'io server disconnect') {
-          // Server forcibly disconnected us — reconnect manually
+        if (reason === 'io server disconnect' && !sessionRevokedByServer) {
+          // Server forcibly disconnected us — reconnect manually unless session was revoked
           console.log('[Socket] 🔌 Server disconnected us — reconnecting');
           globalSocket?.connect();
         }
@@ -219,6 +227,17 @@ export function useSocket() {
 
       globalSocket.on('connect_error', (err) => {
         console.error('[Socket] ❌ Connection error:', err.message);
+        const msg = String(err?.message || '');
+        if (
+          msg.includes('SESSION_REVOKED') ||
+          msg.includes('USER_INACTIVE') ||
+          msg.includes('ACCESS_REVOKED') ||
+          msg.includes('INVALID_SESSION')
+        ) {
+          sessionRevokedByServer = true;
+          globalSocket?.disconnect();
+          window.dispatchEvent(new CustomEvent('bhojantech:auth_expired'));
+        }
       });
 
       // ── Forward all tracked events to registered handlers ───────────────

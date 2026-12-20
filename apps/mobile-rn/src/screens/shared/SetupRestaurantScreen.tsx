@@ -11,12 +11,11 @@ import {
     KeyboardAvoidingView,
     Platform,
 } from 'react-native';
-import auth from '@react-native-firebase/auth';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
 import { Endpoints } from '../../constants/api';
-import { api } from '../../services/api';
-import { useAuthStore, AuthUser } from '../../store/authStore';
+import { api, tryRefreshAccessToken } from '../../services/api';
+import { useAuthStore } from '../../store/authStore';
 import { useAuth } from '../../hooks/useAuth';
 
 export default function SetupRestaurantScreen() {
@@ -60,24 +59,9 @@ export default function SetupRestaurantScreen() {
                 },
             );
 
-            // Force-refresh Firebase token and re-login so JWT embeds the new restaurantId & branchId
-            const firebaseUser = auth().currentUser;
-            if (firebaseUser) {
-                const freshToken = await firebaseUser.getIdToken(true);
-                const loginRes = await api<{
-                    user: AuthUser;
-                    accessToken: string;
-                    refreshToken: string;
-                }>(Endpoints.AUTH_LOGIN, {
-                    method: 'POST',
-                    body: { firebaseToken: freshToken },
-                });
-                useAuthStore.getState().setAuth(
-                    loginRes.user,
-                    loginRes.accessToken,
-                    loginRes.refreshToken,
-                );
-            } else {
+            // Refresh current DeviceSession so JWT embeds the new restaurantId & branchId without creating a duplicate session
+            const refreshed = await tryRefreshAccessToken();
+            if (!refreshed) {
                 const current = useAuthStore.getState();
                 if (current.user && current.token) {
                     current.setAuth(

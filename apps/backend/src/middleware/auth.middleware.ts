@@ -1,12 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import { verifyToken, JwtPayload } from '../utils/jwt';
-import { redis } from '../config/redis';
 import { Branch } from '../models/Branch';
-import { hashToken } from '../utils/security';
+import { SessionAuthError, verifyActiveSession } from '../services/sessionService';
 
 export interface AuthRequest extends Request {
-  user?: JwtPayload;
+  user?: JwtPayload & { sid?: string };
 }
 
 const BRANCH_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -44,45 +43,36 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Unauthorized: No token provided' });
+      return res.status(401).json({ error: 'Unauthorized: No token provided', code: 'NO_TOKEN' });
     }
 
     const token = authHeader.split(' ')[1];
-    // Verify JWT synchronously first so invalid/expired tokens fail fast without a Redis round-trip
-    const decoded = verifyToken(token);
-
-    // Check if token is blacklisted in Redis
-    // Fail-CLOSED in production (503 + Retry-After) unless AUTH_BLACKLIST_FAIL_OPEN=true;
-    // keep fail-open in development/test so local dev without Redis keeps working.
-    const blacklistFailOpen =
-      process.env.NODE_ENV !== 'production' || process.env.AUTH_BLACKLIST_FAIL_OPEN === 'true';
-
-    if (redis.status !== 'ready') {
-      if (!blacklistFailOpen) {
-        console.error('[requireAuth] Redis unavailable in production — failing closed on token blacklist check');
-        res.setHeader('Retry-After', '30');
-        return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
+    // Verify JWT signature, algorithm (HS256), issuer, audience, and expiration first
+    let decoded: JwtPayload;
+    try {
+      decoded = verifyToken(token);
+    } catch (jwtErr: any) {
+      if (jwtErr?.name === 'TokenExpiredError') {
+        return res.status(401).json({ error: 'Unauthorized: Token expired', code: 'TOKEN_EXPIRED' });
       }
-    } else {
-      try {
-        const isBlacklisted = await redis.get(`bl_${hashToken(token)}`);
-        if (isBlacklisted) {
-          return res.status(401).json({ error: 'Unauthorized: Token is invalidated' });
-        }
-      } catch (redisErr) {
-        if (!blacklistFailOpen) {
-          console.error(
-            '[requireAuth] Redis blacklist check error in production — failing closed:',
-            (redisErr as Error)?.message
-          );
-          res.setHeader('Retry-After', '30');
-          return res.status(503).json({ error: 'Authentication service temporarily unavailable. Please retry.' });
-        }
-        console.warn('[requireAuth] Redis blacklist check failed (proceeding with JWT verification):', (redisErr as Error)?.message);
-      }
+      return res.status(401).json({ error: 'Unauthorized: Invalid token', code: 'INVALID_TOKEN' });
     }
 
-    req.user = decoded;
+    // Mandatory server-side session + user validation (never rely on JWT signature alone)
+    let activeSessionUser: JwtPayload & { sid: string };
+    try {
+      activeSessionUser = await verifyActiveSession(decoded);
+    } catch (err) {
+      if (err instanceof SessionAuthError) {
+        if (err.statusCode === 503) {
+          res.setHeader('Retry-After', '30');
+        }
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      throw err;
+    }
+
+    req.user = activeSessionUser;
 
     // Allow frontend branch selector to override branchId via header
     const headerBranchId = req.headers['x-branch-id'] as string | undefined;
@@ -90,33 +80,33 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
       if (!mongoose.Types.ObjectId.isValid(headerBranchId)) {
         return res.status(400).json({ error: 'Invalid x-branch-id header' });
       }
-      const role = decoded.role;
+      const role = activeSessionUser.role;
       // OWNER / SUPER_OWNER can access any branch belonging to their restaurant; BRANCH_MANAGER only accessible ones
       if (role === 'OWNER' || role === 'SUPER_OWNER') {
         const branchQuery: any = { _id: headerBranchId };
-        if (role !== 'SUPER_OWNER' && decoded.restaurantId) {
-          branchQuery.restaurantId = decoded.restaurantId;
+        if (role !== 'SUPER_OWNER' && activeSessionUser.restaurantId) {
+          branchQuery.restaurantId = activeSessionUser.restaurantId;
         }
         const owned = await checkBranchExistsCached(branchQuery);
         if (!owned) {
           return res.status(403).json({ error: 'Forbidden: Branch does not belong to your restaurant' });
         }
         req.user = { ...req.user!, branchId: headerBranchId };
-      } else if (role === 'BRANCH_MANAGER' && decoded.accessibleBranches?.includes(headerBranchId)) {
+      } else if (role === 'BRANCH_MANAGER' && activeSessionUser.accessibleBranches?.includes(headerBranchId)) {
         req.user = { ...req.user!, branchId: headerBranchId };
       }
-      // Staff/waiters stay scoped to their JWT branchId — header is ignored
+      // Staff/waiters stay scoped to their JWT/session branchId — header is ignored
     } else if (headerBranchId === 'all') {
-      const role = decoded.role;
+      const role = activeSessionUser.role;
       if (role === 'OWNER' || role === 'SUPER_OWNER') {
-        // Create a new object instead of mutating the decoded JWT payload
+        // Create a new object instead of mutating the session payload
         req.user = { ...req.user!, branchId: undefined };
       }
     }
 
     next();
   } catch (error) {
-    return res.status(401).json({ error: 'Unauthorized: Invalid token' });
+    return res.status(401).json({ error: 'Unauthorized: Invalid session', code: 'INVALID_SESSION' });
   }
 };
 

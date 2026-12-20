@@ -3,6 +3,7 @@ import { AuthRequest, invalidateBranchAccessCache } from '../middleware/auth.mid
 import mongoose from 'mongoose';
 import { Branch } from '../models/Branch';
 import { User } from '../models/User';
+import { revokeBranchScopedSessions } from '../services/sessionService';
 
 export const listBranches = async (req: AuthRequest, res: Response) => {
     try {
@@ -101,6 +102,14 @@ export const updateBranch = async (req: AuthRequest, res: Response) => {
 
         if (!branch) return res.status(404).json({ error: 'Branch not found' });
         invalidateBranchAccessCache(req.params.id);
+        if (isActive === false) {
+            await revokeBranchScopedSessions({
+                restaurantId: String(restaurantId),
+                branchId: String(branchId),
+                actorUserId: req.user!.userId,
+                reason: 'BRANCH_DEACTIVATED',
+            });
+        }
         return res.json(branch);
     } catch (err: any) {
         console.error('Update Branch Error:', err);

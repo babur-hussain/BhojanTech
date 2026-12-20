@@ -11,6 +11,8 @@ import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { firebaseAdmin } from '../config/firebase';
 import { runInTransaction } from '../utils/transaction';
 import { Permission } from '@restaurant/types';
+import { revokeAllUserSessions } from '../services/sessionService';
+import { writeAdminAuditLog } from '../utils/audit';
 
 const VALID_PERMISSIONS = new Set<string>(Object.values(Permission));
 const PRIVILEGED_ROLES = new Set(['OWNER', 'SUPER_OWNER']);
@@ -187,6 +189,31 @@ export const updateStaff = async (req: AuthRequest, res: Response) => {
           { $set: userUpdate }
         );
       }
+
+      if (existingUser) {
+        const shouldRevoke =
+          isActive === false ||
+          (role !== undefined && role !== existingUser.role) ||
+          (email !== undefined && email !== existingUser.email) ||
+          Boolean(password);
+        if (shouldRevoke) {
+          await revokeAllUserSessions({
+            userId: String(existingUser._id),
+            actorUserId: req.user!.userId,
+            reason: isActive === false ? 'STAFF_DEACTIVATED' : 'STAFF_ACCESS_CHANGED',
+            revokeFirebase: isActive === false || Boolean(password),
+          });
+          if (req.user?.restaurantId) {
+            writeAdminAuditLog({
+              restaurantId: req.user.restaurantId,
+              actorUserId: req.user.userId,
+              action: isActive === false ? 'STAFF_DEACTIVATED_SESSIONS_REVOKED' : 'STAFF_UPDATED_SESSIONS_REVOKED',
+              targetType: 'User',
+              targetId: String(existingUser._id),
+            }).catch(() => {});
+          }
+        }
+      }
     }
 
     return res.json(member);
@@ -210,10 +237,28 @@ export const removeStaff = async (req: AuthRequest, res: Response) => {
     );
     
     if (member && member.phone) {
-      await mongoose.model('User').findOneAndUpdate(
+      const deactivatedUser = await mongoose.model('User').findOneAndUpdate(
         { phoneNumber: member.phone, restaurantId: req.user!.restaurantId },
-        { isActive: false }
+        { isActive: false },
+        { new: true }
       );
+      if (deactivatedUser) {
+        await revokeAllUserSessions({
+          userId: String(deactivatedUser._id),
+          actorUserId: req.user!.userId,
+          reason: 'STAFF_REMOVED',
+          revokeFirebase: true,
+        });
+        if (req.user?.restaurantId) {
+          writeAdminAuditLog({
+            restaurantId: req.user.restaurantId,
+            actorUserId: req.user.userId,
+            action: 'STAFF_REMOVED_SESSIONS_REVOKED',
+            targetType: 'User',
+            targetId: String(deactivatedUser._id),
+          }).catch(() => {});
+        }
+      }
     }
     
     return res.json({ success: true });
@@ -255,15 +300,50 @@ export const updateStaffPermissions = async (req: AuthRequest, res: Response) =>
 
     const query = getBaseQuery(req);
     query._id = req.params.id;
+    const prevMember = await StaffMember.findOne(query).select('permissions phone').lean();
+    if (!prevMember) return res.status(404).json({ error: 'Staff not found' });
+
     const member = await StaffMember.findOneAndUpdate(query, { permissions }, { new: true });
     if (!member) return res.status(404).json({ error: 'Staff not found' });
     
-    // Sync to User model for JWT logic
+    // Sync to User model for JWT/session logic
     if (member.phone) {
-      await mongoose.model('User').findOneAndUpdate(
+      const prevUser = await mongoose.model('User').findOne({
+        phoneNumber: member.phone,
+        restaurantId: req.user!.restaurantId,
+      }).select('permissions').lean() as any;
+
+      const updatedUser = await mongoose.model('User').findOneAndUpdate(
         { phoneNumber: member.phone, restaurantId: req.user!.restaurantId },
-        { permissions }
+        { permissions },
+        { new: true }
       );
+
+      if (updatedUser) {
+        const oldPerms: string[] = Array.isArray(prevUser?.permissions)
+          ? prevUser.permissions
+          : Array.isArray(prevMember.permissions)
+            ? prevMember.permissions
+            : [];
+        const nextSet = new Set<string>(permissions);
+        const removedAny = oldPerms.some((p) => !nextSet.has(p));
+        if (removedAny) {
+          await revokeAllUserSessions({
+            userId: String(updatedUser._id),
+            actorUserId: req.user!.userId,
+            reason: 'PERMISSIONS_REVOKED',
+          });
+          if (req.user?.restaurantId) {
+            writeAdminAuditLog({
+              restaurantId: req.user.restaurantId,
+              actorUserId: req.user.userId,
+              action: 'STAFF_PERMISSIONS_REVOKED_SESSIONS',
+              targetType: 'User',
+              targetId: String(updatedUser._id),
+            }).catch(() => {});
+          }
+        }
+      }
     }
 
     return res.json({ success: true, permissions: member.permissions });
@@ -358,12 +438,20 @@ export const transferStaff = async (req: AuthRequest, res: Response) => {
     );
     if (!staff) return res.status(404).json({ error: 'Staff not found' });
 
-    // Sync branch change to User collection if they have a login
+    // Sync branch change to User collection and revoke sessions bound to old branch
     if (staff.phone) {
-      await mongoose.model('User').findOneAndUpdate(
+      const updatedUser = await mongoose.model('User').findOneAndUpdate(
         { phoneNumber: staff.phone, restaurantId: req.user!.restaurantId },
-        { $set: { branchId: targetBranchId } }
+        { $set: { branchId: targetBranchId } },
+        { new: true }
       );
+      if (updatedUser) {
+        await revokeAllUserSessions({
+          userId: String(updatedUser._id),
+          actorUserId: req.user!.userId,
+          reason: 'BRANCH_ACCESS_CHANGED',
+        });
+      }
     }
 
     // Remove from all future weekly schedules at old branch

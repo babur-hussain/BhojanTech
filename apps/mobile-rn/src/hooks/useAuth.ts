@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import {
     getAuth,
     onAuthStateChanged,
@@ -16,7 +17,7 @@ import {
     isSuccessResponse,
 } from '@react-native-google-signin/google-signin';
 import { AuthUser, useAuthStore } from '../store/authStore';
-import { api, ApiError } from '../services/api';
+import { api, ApiError, tryRefreshAccessToken } from '../services/api';
 import {
     getFCMToken,
     unregisterDeviceTokenFromBackend,
@@ -49,9 +50,14 @@ async function exchangeFirebaseUserForSession(
     firebaseUser: FirebaseAuthTypes.User,
 ): Promise<() => void> {
     const idToken = await getIdToken(firebaseUser);
+    const deviceType = Platform?.OS === 'ios' ? 'ios' : 'android';
     const result = await api<LoginResponse>(Endpoints.AUTH_LOGIN, {
         method: 'POST',
-        body: { firebaseToken: idToken },
+        body: {
+            firebaseToken: idToken,
+            deviceType,
+            deviceName: deviceType === 'ios' ? 'iOS Device' : 'Android Device',
+        },
     });
     const enrichedUser: AuthUser = {
         ...result.user,
@@ -81,7 +87,13 @@ export function bootstrapAuthSession(): () => void {
     const store = useAuthStore.getState();
     let initialHandled = false;
 
-    const storageReady = store.hydrateFromStorage();
+    const storageReady = store.hydrateFromStorage().then(async (cached) => {
+        if (cached?.refreshToken) {
+            // Validate & rotate existing DeviceSession on app restart without creating a duplicate session
+            await tryRefreshAccessToken();
+        }
+        return cached;
+    });
 
     const unsubscribe = onAuthStateChanged(getAuth(), async (firebaseUser) => {
         const cached = await storageReady;
@@ -94,18 +106,15 @@ export function bootstrapAuthSession(): () => void {
             return;
         }
 
-        if (firebaseUser) {
+        // Only exchange Firebase user when there is no cached Keychain backend session yet
+        if (!cached && firebaseUser) {
             try {
                 await authenticateWithBackend(firebaseUser);
             } catch (err) {
                 if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
                     useAuthStore.getState().logout();
-                } else if (!cached) {
-                    useAuthStore.getState().logout();
                 }
             }
-        } else if (cached) {
-            useAuthStore.getState().logout();
         }
 
         if (!initialHandled) {
@@ -247,9 +256,9 @@ export function useAuth() {
         }
     };
 
-    // ─── Logout ─────────────────────────────────────────────────────────────
-    const handleLogout = async () => {
-        const { refreshToken, user: currentUser } = useAuthStore.getState();
+    // ─── Logout / Logout-All ────────────────────────────────────────────────
+    const performLogout = async (endpoint: string) => {
+        const { user: currentUser } = useAuthStore.getState();
         try {
             const fcmToken = await getFCMToken();
             if (fcmToken) {
@@ -262,10 +271,7 @@ export function useAuth() {
             // Non-fatal push cleanup
         }
         try {
-            await api(Endpoints.AUTH_LOGOUT, {
-                method: 'POST',
-                body: refreshToken ? { refreshToken } : undefined,
-            });
+            await api(endpoint, { method: 'POST' });
         } catch {
             // Still clear local session if backend logout fails
         }
@@ -277,6 +283,9 @@ export function useAuth() {
         } catch { }
         storeLogout();
     };
+
+    const handleLogout = () => performLogout(Endpoints.AUTH_LOGOUT);
+    const handleLogoutAll = () => performLogout(Endpoints.AUTH_LOGOUT_ALL);
 
     return {
         user,
@@ -290,5 +299,6 @@ export function useAuth() {
         resetPassword,
         loginWithGoogle,
         logout: handleLogout,
+        logoutAll: handleLogoutAll,
     };
 }

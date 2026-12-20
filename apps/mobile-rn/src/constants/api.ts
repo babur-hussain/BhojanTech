@@ -19,7 +19,10 @@ export const Endpoints = {
     // Auth
     AUTH_LOGIN: '/api/auth/login',
     AUTH_LOGOUT: '/api/auth/logout',
+    AUTH_LOGOUT_ALL: '/api/auth/logout-all',
     AUTH_REFRESH: '/api/auth/refresh',
+    AUTH_SESSIONS: '/api/auth/sessions',
+    AUTH_REVOKE_SESSION: (sessionId: string) => `/api/auth/sessions/${encodeURIComponent(sessionId)}`,
     AUTH_PREFERENCES: '/api/auth/preferences',
     AUTH_INVITE_STAFF: '/api/auth/invite-staff',
     PUSH_REGISTER: '/api/push/register-token',
