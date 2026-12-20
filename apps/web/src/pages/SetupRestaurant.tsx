@@ -16,6 +16,7 @@ import {
   BasicsFormState,
   LoyaltyFormState,
   ONBOARDING_STEPS,
+  OnboardingStepId,
   OperationsFormState,
 } from '../components/onboarding/types';
 
@@ -28,6 +29,7 @@ interface PersistedDraft {
   loyalty: LoyaltyFormState;
   operations: OperationsFormState;
   loyaltyDirty?: boolean;
+  completedSteps?: OnboardingStepId[];
 }
 
 const INITIAL_BASICS: BasicsFormState = {
@@ -117,6 +119,9 @@ export default function SetupRestaurant() {
     ...(initialDraft?.loyalty || {}),
   }));
   const [loyaltyDirty, setLoyaltyDirty] = useState<boolean>(Boolean(initialDraft?.loyaltyDirty));
+  const [completedSteps, setCompletedSteps] = useState<OnboardingStepId[]>(
+    () => (Array.isArray(initialDraft?.completedSteps) ? initialDraft!.completedSteps : [])
+  );
   const [integrations, setIntegrations] = useState<OnboardingIntegration[]>([]);
   const [operations, setOperations] = useState<OperationsFormState>(() => ({
     ...INITIAL_OPERATIONS,
@@ -146,6 +151,7 @@ export default function SetupRestaurant() {
     if (saved.loyalty) setLoyalty((prev) => ({ ...prev, ...saved.loyalty }));
     if (saved.operations) setOperations((prev) => ({ ...prev, ...saved.operations }));
     if (typeof saved.loyaltyDirty === 'boolean') setLoyaltyDirty(saved.loyaltyDirty);
+    if (Array.isArray(saved.completedSteps)) setCompletedSteps(saved.completedSteps);
   }, [user?.id]);
 
   // Sync draft continuously to localStorage after initial restoration so refreshes never lose progress
@@ -158,8 +164,9 @@ export default function SetupRestaurant() {
       loyalty,
       operations,
       loyaltyDirty,
+      completedSteps,
     });
-  }, [user?.id, stepIndex, inProgress, basics, loyalty, operations, loyaltyDirty]);
+  }, [user?.id, stepIndex, inProgress, basics, loyalty, operations, loyaltyDirty, completedSteps]);
 
   useEffect(() => {
     if (user?.restaurantId) {
@@ -322,6 +329,7 @@ export default function SetupRestaurant() {
           }
         }
         basicsDirtyRef.current = false;
+        markStepCompleted('basics');
         setSaveState('saved');
         return true;
       } catch (err: any) {
@@ -356,6 +364,7 @@ export default function SetupRestaurant() {
 
         await api.put('/wallet/settings', { isEnabled: loyalty.walletEnabled }).catch(() => {});
         setLoyaltyDirty(false);
+        markStepCompleted('loyalty');
         setSaveState('saved');
         return true;
       } catch (err: any) {
@@ -387,6 +396,7 @@ export default function SetupRestaurant() {
           },
         });
         operationsDirtyRef.current = false;
+        markStepCompleted('operations');
         setSaveState('saved');
         return true;
       } catch (err: any) {
@@ -436,6 +446,55 @@ export default function SetupRestaurant() {
   const currentStep = ONBOARDING_STEPS[stepIndex];
   const isLastStep = stepIndex === ONBOARDING_STEPS.length - 1;
 
+  const markStepCompleted = useCallback((id: OnboardingStepId) => {
+    setCompletedSteps((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const isStepCompleted = useCallback(
+    (id: OnboardingStepId): boolean => {
+      switch (id) {
+        case 'basics':
+          return restaurantReady && Boolean(basics.name.trim());
+        case 'tables':
+          return tables.length > 0 || completedSteps.includes('tables');
+        case 'menu':
+          return categories.length > 0 || menuItems.length > 0 || completedSteps.includes('menu');
+        case 'loyalty':
+          return (
+            loyalty.isEnabled ||
+            loyalty.couponsEnabled ||
+            loyalty.rewardsEnabled ||
+            loyalty.stampsEnabled ||
+            loyalty.milestonesEnabled ||
+            loyalty.insightsEnabled ||
+            loyalty.walletEnabled ||
+            completedSteps.includes('loyalty')
+          );
+        case 'integrations':
+          return integrations.length > 0 || completedSteps.includes('integrations');
+        case 'operations':
+          return (
+            Boolean(operations.upiId.trim() || operations.printerName.trim()) ||
+            completedSteps.includes('operations')
+          );
+        default:
+          return false;
+      }
+    },
+    [
+      restaurantReady,
+      basics.name,
+      tables.length,
+      categories.length,
+      menuItems.length,
+      loyalty,
+      integrations.length,
+      operations.upiId,
+      operations.printerName,
+      completedSteps,
+    ]
+  );
+
   const flushCurrentStepBeforeNav = async () => {
     if (!restaurantReady) return;
     if (currentStep.id === 'basics' && basicsDirtyRef.current && basics.name.trim()) {
@@ -455,6 +514,10 @@ export default function SetupRestaurant() {
       await flushCurrentStepBeforeNav();
     }
     setInProgress(false);
+    const finalCompleted: OnboardingStepId[] = Array.from(
+      new Set<OnboardingStepId>([...completedSteps, 'basics', 'operations'])
+    );
+    setCompletedSteps(finalCompleted);
     if (user?.id) {
       writeDraft(user.id, {
         stepIndex: ONBOARDING_STEPS.length - 1,
@@ -463,6 +526,7 @@ export default function SetupRestaurant() {
         loyalty,
         operations,
         loyaltyDirty: false,
+        completedSteps: finalCompleted,
       });
     }
     toast.success('Workspace setup complete');
@@ -479,6 +543,8 @@ export default function SetupRestaurant() {
     } else if (currentStep.id === 'operations') {
       await finishAndOpenDashboard(true);
       return;
+    } else {
+      markStepCompleted(currentStep.id);
     }
 
     setStepIndex((idx) => Math.min(ONBOARDING_STEPS.length - 1, idx + 1));
@@ -585,7 +651,7 @@ export default function SetupRestaurant() {
             </div>
             {ONBOARDING_STEPS.map((st, idx) => {
               const isActive = idx === stepIndex;
-              const isDone = idx < stepIndex && restaurantReady;
+              const isDone = isStepCompleted(st.id);
               const disabled = !restaurantReady && idx > 0;
               return (
                 <button
@@ -610,16 +676,18 @@ export default function SetupRestaurant() {
                         : 'bg-white text-gray-600 border-gray-300'
                     }`}
                   >
-                    {isDone ? <Check size={13} /> : idx + 1}
+                    {isDone && !isActive ? <Check size={13} /> : idx + 1}
                   </span>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className={`text-sm font-medium ${isActive ? 'text-maroon' : 'text-gray-900'}`}>
                         {st.title}
                       </span>
-                      {st.optional && (
+                      {isDone ? (
+                        <span className="text-[10px] font-semibold text-emerald-700">Saved</span>
+                      ) : st.optional ? (
                         <span className="text-[10px] font-medium text-gray-400">Optional</span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="text-xs text-gray-500 truncate mt-0.5">{st.subtitle}</div>
                   </div>
