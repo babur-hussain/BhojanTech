@@ -32,10 +32,14 @@ const CANVAS = '#F6F6F4';
 const HAIRLINE = 'rgba(17, 24, 39, 0.08)';
 
 function haptic(type: 'selection' | 'impactLight' | 'notificationSuccess' = 'selection') {
-    ReactNativeHapticFeedback.trigger(type, {
-        enableVibrateFallback: false,
-        ignoreAndroidSystemSettings: false,
-    });
+    try {
+        ReactNativeHapticFeedback.trigger(type, {
+            enableVibrateFallback: false,
+            ignoreAndroidSystemSettings: false,
+        });
+    } catch {
+        // Ignore haptic failures on devices without compatible vibration hardware
+    }
 }
 
 /** Maps Firebase Auth & Google Sign-In error codes to concise user-friendly messages. */

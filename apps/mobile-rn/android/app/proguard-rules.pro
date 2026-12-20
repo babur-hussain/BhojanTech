@@ -12,15 +12,24 @@
 -keep class com.facebook.hermes.unicode.** { *; }
 -keep class com.facebook.jni.** { *; }
 
-# Reanimated & Gesture Handler
+# Reanimated, Screens, SafeArea & Gesture Handler
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 -keep class com.swmansion.gesturehandler.** { *; }
+-keep class com.swmansion.rnscreens.** { *; }
+-keep class com.th3rdwave.safeareacontext.** { *; }
 
-# MMKV & FastImage
+# MMKV, Keychain (Conceal), NetInfo, AsyncStorage, Haptics & FastImage/Glide
 -keep class com.tencent.mmkv.** { *; }
+-keep class com.oblador.keychain.** { *; }
+-keep class com.facebook.crypto.** { *; }
+-keep class com.reactnativecommunity.netinfo.** { *; }
+-keep class com.reactnativecommunity.asyncstorage.** { *; }
+-keep class com.mkuczera.** { *; }
 -keep class com.dylanvann.fastimage.** { *; }
+-keep class com.bumptech.glide.** { *; }
 -keep public class * implements com.bumptech.glide.module.GlideModule
+-keep public class * extends com.bumptech.glide.module.AppGlideModule
 -keep public enum com.bumptech.glide.load.ImageHeaderParser$** { **[] $VALUES; public *; }
 
 # VisionCamera

@@ -10,7 +10,31 @@
 import NetInfo from '@react-native-community/netinfo';
 import { MMKV } from 'react-native-mmkv';
 
-const storage = new MMKV();
+interface SafeKVStore {
+    getString: (key: string) => string | undefined;
+    set: (key: string, value: string) => void;
+    delete: (key: string) => void;
+}
+
+function createSafeStorage(): SafeKVStore {
+    try {
+        return new MMKV();
+    } catch (err) {
+        console.warn('[Offline] MMKV init failed; falling back to in-memory store:', err);
+        const mem = new Map<string, string>();
+        return {
+            getString: (k) => mem.get(k),
+            set: (k, v) => {
+                mem.set(k, v);
+            },
+            delete: (k) => {
+                mem.delete(k);
+            },
+        };
+    }
+}
+
+const storage = createSafeStorage();
 
 const OFFLINE_QUEUE_KEY = 'offline_action_queue';
 
