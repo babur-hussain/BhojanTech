@@ -61,6 +61,9 @@
       "socket.io-parser@^4.2.0": "^4.2.8",
       "joi@^17.13.0": "^17.13.9",
       "cross-spawn@^7.0.0": "^7.1.2"
+    },
+    "patchedDependencies": {
+      "react-native-screens@3.31.1": "patches/react-native-screens@3.31.1.patch"
     }
   }
 }
