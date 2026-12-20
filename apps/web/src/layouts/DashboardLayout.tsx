@@ -89,8 +89,19 @@ export default function DashboardLayout() {
     return <Navigate to="/login" />;
   }
 
-  const needsSetup =
-    (user.role === UserRole.SUPER_OWNER || user.role === UserRole.OWNER) && !user.restaurantId;
+  const isOwnerRole = user.role === UserRole.SUPER_OWNER || user.role === UserRole.OWNER;
+  let onboardingInProgress = false;
+  if (isOwnerRole && user.id) {
+    try {
+      const rawDraft = localStorage.getItem(`resto_onboarding_v1_${user.id}`);
+      if (rawDraft) {
+        onboardingInProgress = Boolean(JSON.parse(rawDraft)?.inProgress);
+      }
+    } catch {
+      onboardingInProgress = false;
+    }
+  }
+  const needsSetup = isOwnerRole && (!user.restaurantId || onboardingInProgress);
   if (needsSetup) {
     return <Navigate to="/setup" />;
   }

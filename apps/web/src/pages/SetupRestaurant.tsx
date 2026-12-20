@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, Loader2, LogOut } from 'lucide-react';
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useBranchStore } from '../store/branchStore';
 import { api } from '../utils/api';
@@ -18,6 +18,17 @@ import {
   ONBOARDING_STEPS,
   OperationsFormState,
 } from '../components/onboarding/types';
+
+export const onboardingStorageKey = (userId: string) => `resto_onboarding_v1_${userId}`;
+
+interface PersistedDraft {
+  stepIndex: number;
+  inProgress: boolean;
+  basics: BasicsFormState;
+  loyalty: LoyaltyFormState;
+  operations: OperationsFormState;
+  loyaltyDirty?: boolean;
+}
 
 const INITIAL_BASICS: BasicsFormState = {
   name: '',
@@ -56,22 +67,99 @@ const INITIAL_OPERATIONS: OperationsFormState = {
   finalSweepTime: '03:00',
 };
 
+function readDraft(userId?: string): PersistedDraft | null {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(onboardingStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') return parsed as PersistedDraft;
+  } catch {
+    // Ignore malformed local draft
+  }
+  return null;
+}
+
+function writeDraft(userId: string | undefined, draft: PersistedDraft): void {
+  if (!userId) return;
+  try {
+    localStorage.setItem(onboardingStorageKey(userId), JSON.stringify(draft));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export default function SetupRestaurant() {
   const { user, loading: authLoading, refreshSession, logout } = useAuth();
   const navigate = useNavigate();
 
-  const [stepIndex, setStepIndex] = useState(0);
+  const initialDraft = readDraft(user?.id);
+  const [stepIndex, setStepIndex] = useState<number>(() => {
+    const idx = initialDraft?.stepIndex ?? 0;
+    return Number.isInteger(idx) && idx >= 0 && idx < ONBOARDING_STEPS.length ? idx : 0;
+  });
+  const [inProgress, setInProgress] = useState<boolean>(initialDraft?.inProgress ?? true);
   const [hydrating, setHydrating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [restaurantReady, setRestaurantReady] = useState(Boolean(user?.restaurantId));
+  const [primaryBranchId, setPrimaryBranchId] = useState<string | null>(null);
 
-  const [basics, setBasics] = useState<BasicsFormState>(INITIAL_BASICS);
+  const [basics, setBasics] = useState<BasicsFormState>(() => ({
+    ...INITIAL_BASICS,
+    ...(initialDraft?.basics || {}),
+  }));
   const [tables, setTables] = useState<OnboardingTableItem[]>([]);
   const [categories, setCategories] = useState<OnboardingCategory[]>([]);
   const [menuItems, setMenuItems] = useState<OnboardingMenuItem[]>([]);
-  const [loyalty, setLoyalty] = useState<LoyaltyFormState>(INITIAL_LOYALTY);
+  const [loyalty, setLoyalty] = useState<LoyaltyFormState>(() => ({
+    ...INITIAL_LOYALTY,
+    ...(initialDraft?.loyalty || {}),
+  }));
+  const [loyaltyDirty, setLoyaltyDirty] = useState<boolean>(Boolean(initialDraft?.loyaltyDirty));
   const [integrations, setIntegrations] = useState<OnboardingIntegration[]>([]);
-  const [operations, setOperations] = useState<OperationsFormState>(INITIAL_OPERATIONS);
+  const [operations, setOperations] = useState<OperationsFormState>(() => ({
+    ...INITIAL_OPERATIONS,
+    ...(initialDraft?.operations || {}),
+  }));
+
+  const hydratedFromServerRef = useRef(false);
+  const loadedDraftForUserRef = useRef<string | null>(null);
+  const basicsDirtyRef = useRef(false);
+  const operationsDirtyRef = useRef(false);
+
+  // Restore local draft first when user session becomes available (never overwrite before reading)
+  useEffect(() => {
+    if (!user?.id || loadedDraftForUserRef.current === user.id) return;
+    loadedDraftForUserRef.current = user.id;
+    const saved = readDraft(user.id);
+    if (!saved) return;
+    if (
+      Number.isInteger(saved.stepIndex) &&
+      saved.stepIndex >= 0 &&
+      saved.stepIndex < ONBOARDING_STEPS.length
+    ) {
+      setStepIndex(saved.stepIndex);
+    }
+    if (typeof saved.inProgress === 'boolean') setInProgress(saved.inProgress);
+    if (saved.basics) setBasics((prev) => ({ ...prev, ...saved.basics }));
+    if (saved.loyalty) setLoyalty((prev) => ({ ...prev, ...saved.loyalty }));
+    if (saved.operations) setOperations((prev) => ({ ...prev, ...saved.operations }));
+    if (typeof saved.loyaltyDirty === 'boolean') setLoyaltyDirty(saved.loyaltyDirty);
+  }, [user?.id]);
+
+  // Sync draft continuously to localStorage after initial restoration so refreshes never lose progress
+  useEffect(() => {
+    if (!user?.id || loadedDraftForUserRef.current !== user.id) return;
+    writeDraft(user.id, {
+      stepIndex,
+      inProgress,
+      basics,
+      loyalty,
+      operations,
+      loyaltyDirty,
+    });
+  }, [user?.id, stepIndex, inProgress, basics, loyalty, operations, loyaltyDirty]);
 
   useEffect(() => {
     if (user?.restaurantId) {
@@ -79,25 +167,30 @@ export default function SetupRestaurant() {
     }
   }, [user?.restaurantId]);
 
-  // If the user already created the restaurant record (e.g. mid-onboarding refresh), hydrate existing state
+  // Hydrate all saved server state whenever user has an active restaurant
   useEffect(() => {
-    if (!user?.restaurantId) return;
+    if (!user?.restaurantId || hydratedFromServerRef.current) return;
     let cancelled = false;
     setHydrating(true);
 
     (async () => {
       try {
         await useBranchStore.getState().fetchBranches();
-        const [restRes, tablesRes, catRes, itemsRes, loyaltyRes, walletRes, intgRes] = await Promise.all([
-          api.get('/restaurant/info').catch(() => null),
-          api.get('/tables').catch(() => null),
-          api.get('/menu/categories').catch(() => null),
-          api.get('/menu/items').catch(() => null),
-          api.get('/loyalty/settings').catch(() => null),
-          api.get('/wallet/settings').catch(() => null),
-          api.get('/integrations').catch(() => null),
-        ]);
+        const [restRes, branchesRes, tablesRes, catRes, itemsRes, loyaltyRes, walletRes, intgRes] =
+          await Promise.all([
+            api.get('/restaurant/info').catch(() => null),
+            api.get('/branches').catch(() => null),
+            api.get('/tables').catch(() => null),
+            api.get('/menu/categories').catch(() => null),
+            api.get('/menu/items').catch(() => null),
+            api.get('/loyalty/settings').catch(() => null),
+            api.get('/wallet/settings').catch(() => null),
+            api.get('/integrations').catch(() => null),
+          ]);
         if (cancelled) return;
+
+        const firstBranch = Array.isArray(branchesRes?.data) ? branchesRes.data[0] : null;
+        if (firstBranch?._id) setPrimaryBranchId(firstBranch._id);
 
         if (restRes?.data) {
           const r = restRes.data;
@@ -105,21 +198,33 @@ export default function SetupRestaurant() {
             ...prev,
             name: r.name || prev.name,
             businessType: r.businessType || prev.businessType,
-            address: r.address || '',
-            phone: r.contactNumber || '',
-            gstin: r.gstin || '',
-            fssaiNumber: r.fssaiNumber || '',
-            logoUrl: r.logoUrl || '',
+            address: r.address ?? prev.address,
+            city:
+              firstBranch?.city && firstBranch.city !== 'City'
+                ? firstBranch.city
+                : prev.city,
+            pincode:
+              firstBranch?.pincode && firstBranch.pincode !== '000000'
+                ? firstBranch.pincode
+                : prev.pincode,
+            phone:
+              r.contactNumber ||
+              (firstBranch?.phone && firstBranch.phone !== '0000000000' ? firstBranch.phone : prev.phone),
+            gstin: r.gstin ?? prev.gstin,
+            fssaiNumber: r.fssaiNumber ?? prev.fssaiNumber,
+            logoUrl: r.logoUrl ?? prev.logoUrl,
           }));
-          setOperations({
-            upiId: r.upiId || '',
-            printerName: r.printerName || '',
+          setOperations((prev) => ({
+            ...prev,
+            upiId: r.upiId ?? prev.upiId,
+            printerName: r.printerName ?? prev.printerName,
             gstLineLevelDiscountAllocation: Boolean(r.gstLineLevelDiscountAllocation),
-            autoCloseEnabled: r.autoCloseSettings?.autoCloseEnabled ?? true,
-            storeCloseTime: r.autoCloseSettings?.storeCloseTime || '00:00',
-            firstSweepMinAgeHours: r.autoCloseSettings?.firstSweepMinAgeHours ?? 2,
-            finalSweepTime: r.autoCloseSettings?.finalSweepTime || '03:00',
-          });
+            autoCloseEnabled: r.autoCloseSettings?.autoCloseEnabled ?? prev.autoCloseEnabled,
+            storeCloseTime: r.autoCloseSettings?.storeCloseTime || prev.storeCloseTime,
+            firstSweepMinAgeHours:
+              r.autoCloseSettings?.firstSweepMinAgeHours ?? prev.firstSweepMinAgeHours,
+            finalSweepTime: r.autoCloseSettings?.finalSweepTime || prev.finalSweepTime,
+          }));
         }
 
         if (Array.isArray(tablesRes?.data)) setTables(tablesRes.data);
@@ -145,6 +250,7 @@ export default function SetupRestaurant() {
         }
 
         if (Array.isArray(intgRes?.data)) setIntegrations(intgRes.data);
+        hydratedFromServerRef.current = true;
       } finally {
         if (!cancelled) setHydrating(false);
       }
@@ -154,6 +260,170 @@ export default function SetupRestaurant() {
       cancelled = true;
     };
   }, [user?.restaurantId]);
+
+  const saveBasics = useCallback(
+    async (silent = false): Promise<boolean> => {
+      const trimmedName = basics.name.trim();
+      if (!trimmedName) {
+        if (!silent) toast.warning('Please enter your restaurant name to continue.');
+        return false;
+      }
+
+      if (!silent) setSaving(true);
+      setSaveState('saving');
+      try {
+        if (!restaurantReady) {
+          const res = await api.post('/restaurant', {
+            name: trimmedName,
+            address: basics.address.trim() || undefined,
+            city: basics.city.trim() || undefined,
+            pincode: basics.pincode.trim() || undefined,
+            phone: basics.phone.trim() || undefined,
+            gstin: basics.gstin.trim() || undefined,
+            fssaiNumber: basics.fssaiNumber.trim() || undefined,
+          });
+          if (res.data?.branch?._id) setPrimaryBranchId(res.data.branch._id);
+          await refreshSession();
+          await useBranchStore.getState().fetchBranches();
+          setRestaurantReady(true);
+          hydratedFromServerRef.current = true;
+
+          if (basics.businessType || basics.phone.trim()) {
+            await api
+              .patch('/restaurant/info', {
+                businessType: basics.businessType,
+                contactNumber: basics.phone.trim() || undefined,
+              })
+              .catch(() => {});
+          }
+        } else {
+          await api.patch('/restaurant/info', {
+            name: trimmedName,
+            businessType: basics.businessType,
+            address: basics.address.trim(),
+            contactNumber: basics.phone.trim(),
+            gstin: basics.gstin.trim(),
+            fssaiNumber: basics.fssaiNumber.trim(),
+            logoUrl: basics.logoUrl,
+          });
+          const branchIdToSync =
+            primaryBranchId || useBranchStore.getState().branches[0]?._id;
+          if (branchIdToSync) {
+            await api
+              .put(`/branches/${branchIdToSync}`, {
+                address: basics.address.trim() || undefined,
+                city: basics.city.trim() || undefined,
+                pincode: basics.pincode.trim() || undefined,
+                phone: basics.phone.trim() || undefined,
+                gstin: basics.gstin.trim() || undefined,
+                fssaiNumber: basics.fssaiNumber.trim() || undefined,
+              })
+              .catch(() => {});
+          }
+        }
+        basicsDirtyRef.current = false;
+        setSaveState('saved');
+        return true;
+      } catch (err: any) {
+        if (!silent) toast.error(err?.response?.data?.error || 'Could not save restaurant details');
+        setSaveState('idle');
+        return false;
+      } finally {
+        if (!silent) setSaving(false);
+      }
+    },
+    [basics, restaurantReady, primaryBranchId, refreshSession]
+  );
+
+  const saveLoyalty = useCallback(
+    async (silent = false): Promise<boolean> => {
+      if (!restaurantReady) return true;
+      if (!silent) setSaving(true);
+      setSaveState('saving');
+      try {
+        await api.put('/loyalty/settings', {
+          isEnabled: loyalty.isEnabled,
+          programName: loyalty.programName.trim() || 'Loyalty Club',
+          pointsPerRupee: loyalty.pointsPerRupee,
+          pointsPerRupeeRedemption: loyalty.pointsPerRupeeRedemption,
+          tierMode: loyalty.tierMode,
+          couponsEnabled: loyalty.couponsEnabled,
+          rewardsEnabled: loyalty.rewardsEnabled,
+          stampsEnabled: loyalty.stampsEnabled,
+          milestonesEnabled: loyalty.milestonesEnabled,
+          insightsEnabled: loyalty.insightsEnabled,
+        });
+
+        await api.put('/wallet/settings', { isEnabled: loyalty.walletEnabled }).catch(() => {});
+        setLoyaltyDirty(false);
+        setSaveState('saved');
+        return true;
+      } catch (err: any) {
+        if (!silent) toast.error(err?.response?.data?.error || 'Could not save Loyalty Club settings');
+        setSaveState('idle');
+        return false;
+      } finally {
+        if (!silent) setSaving(false);
+      }
+    },
+    [loyalty, restaurantReady]
+  );
+
+  const saveOperations = useCallback(
+    async (silent = false): Promise<boolean> => {
+      if (!restaurantReady) return true;
+      if (!silent) setSaving(true);
+      setSaveState('saving');
+      try {
+        await api.patch('/restaurant/info', {
+          upiId: operations.upiId.trim(),
+          printerName: operations.printerName.trim(),
+          gstLineLevelDiscountAllocation: operations.gstLineLevelDiscountAllocation,
+          autoCloseSettings: {
+            autoCloseEnabled: operations.autoCloseEnabled,
+            storeCloseTime: operations.storeCloseTime,
+            firstSweepMinAgeHours: operations.firstSweepMinAgeHours,
+            finalSweepTime: operations.finalSweepTime,
+          },
+        });
+        operationsDirtyRef.current = false;
+        setSaveState('saved');
+        return true;
+      } catch (err: any) {
+        if (!silent) toast.error(err?.response?.data?.error || 'Could not save billing settings');
+        setSaveState('idle');
+        return false;
+      } finally {
+        if (!silent) setSaving(false);
+      }
+    },
+    [operations, restaurantReady]
+  );
+
+  // Debounced auto-save to backend when editing Basics / Loyalty / Operations once restaurant exists
+  useEffect(() => {
+    if (!restaurantReady || !basicsDirtyRef.current || !basics.name.trim()) return;
+    const t = setTimeout(() => {
+      void saveBasics(true);
+    }, 900);
+    return () => clearTimeout(t);
+  }, [basics, restaurantReady, saveBasics]);
+
+  useEffect(() => {
+    if (!restaurantReady || !loyaltyDirty) return;
+    const t = setTimeout(() => {
+      void saveLoyalty(true);
+    }, 700);
+    return () => clearTimeout(t);
+  }, [loyalty, loyaltyDirty, restaurantReady, saveLoyalty]);
+
+  useEffect(() => {
+    if (!restaurantReady || !operationsDirtyRef.current) return;
+    const t = setTimeout(() => {
+      void saveOperations(true);
+    }, 900);
+    return () => clearTimeout(t);
+  }, [operations, restaurantReady, saveOperations]);
 
   if (authLoading || hydrating) {
     return <PageLoader />;
@@ -166,143 +436,70 @@ export default function SetupRestaurant() {
   const currentStep = ONBOARDING_STEPS[stepIndex];
   const isLastStep = stepIndex === ONBOARDING_STEPS.length - 1;
 
-  const saveBasics = async (): Promise<boolean> => {
-    const trimmedName = basics.name.trim();
-    if (!trimmedName) {
-      toast.warning('Please enter your restaurant name to continue.');
-      return false;
-    }
-
-    setSaving(true);
-    try {
-      if (!restaurantReady) {
-        await api.post('/restaurant', {
-          name: trimmedName,
-          address: basics.address.trim() || undefined,
-          city: basics.city.trim() || undefined,
-          pincode: basics.pincode.trim() || undefined,
-          phone: basics.phone.trim() || undefined,
-          gstin: basics.gstin.trim() || undefined,
-          fssaiNumber: basics.fssaiNumber.trim() || undefined,
-        });
-        await refreshSession();
-        await useBranchStore.getState().fetchBranches();
-        setRestaurantReady(true);
-
-        if (basics.businessType || basics.phone.trim()) {
-          await api
-            .patch('/restaurant/info', {
-              businessType: basics.businessType,
-              contactNumber: basics.phone.trim() || undefined,
-            })
-            .catch(() => {});
-        }
-      } else {
-        await api.patch('/restaurant/info', {
-          name: trimmedName,
-          businessType: basics.businessType,
-          address: basics.address.trim(),
-          contactNumber: basics.phone.trim(),
-          gstin: basics.gstin.trim(),
-          fssaiNumber: basics.fssaiNumber.trim(),
-          logoUrl: basics.logoUrl,
-        });
-      }
-      return true;
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Could not save restaurant details');
-      return false;
-    } finally {
-      setSaving(false);
+  const flushCurrentStepBeforeNav = async () => {
+    if (!restaurantReady) return;
+    if (currentStep.id === 'basics' && basicsDirtyRef.current && basics.name.trim()) {
+      await saveBasics(true);
+    } else if (currentStep.id === 'loyalty' && loyaltyDirty) {
+      await saveLoyalty(true);
+    } else if (currentStep.id === 'operations' && operationsDirtyRef.current) {
+      await saveOperations(true);
     }
   };
 
-  const saveLoyalty = async (): Promise<boolean> => {
-    setSaving(true);
-    try {
-      await api.put('/loyalty/settings', {
-        isEnabled: loyalty.isEnabled,
-        programName: loyalty.programName.trim() || 'Loyalty Club',
-        pointsPerRupee: loyalty.pointsPerRupee,
-        pointsPerRupeeRedemption: loyalty.pointsPerRupeeRedemption,
-        tierMode: loyalty.tierMode,
-        couponsEnabled: loyalty.couponsEnabled,
-        rewardsEnabled: loyalty.rewardsEnabled,
-        stampsEnabled: loyalty.stampsEnabled,
-        milestonesEnabled: loyalty.milestonesEnabled,
-        insightsEnabled: loyalty.insightsEnabled,
-      });
-
-      if (loyalty.walletEnabled) {
-        await api.put('/wallet/settings', { isEnabled: true });
-      } else {
-        // Leave wallet untouched unless explicitly turned off after being queried
-        await api.put('/wallet/settings', { isEnabled: false }).catch(() => {});
-      }
-      return true;
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Could not save Loyalty Club settings');
-      return false;
-    } finally {
-      setSaving(false);
+  const finishAndOpenDashboard = async (saveOps = false) => {
+    if (saveOps) {
+      const ok = await saveOperations(false);
+      if (!ok) return;
+    } else {
+      await flushCurrentStepBeforeNav();
     }
-  };
-
-  const saveOperations = async (): Promise<boolean> => {
-    setSaving(true);
-    try {
-      await api.patch('/restaurant/info', {
-        upiId: operations.upiId.trim(),
-        printerName: operations.printerName.trim(),
-        gstLineLevelDiscountAllocation: operations.gstLineLevelDiscountAllocation,
-        autoCloseSettings: {
-          autoCloseEnabled: operations.autoCloseEnabled,
-          storeCloseTime: operations.storeCloseTime,
-          firstSweepMinAgeHours: operations.firstSweepMinAgeHours,
-          finalSweepTime: operations.finalSweepTime,
-        },
+    setInProgress(false);
+    if (user?.id) {
+      writeDraft(user.id, {
+        stepIndex: ONBOARDING_STEPS.length - 1,
+        inProgress: false,
+        basics,
+        loyalty,
+        operations,
+        loyaltyDirty: false,
       });
-      return true;
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Could not save billing settings');
-      return false;
-    } finally {
-      setSaving(false);
     }
+    toast.success('Workspace setup complete');
+    navigate('/');
   };
 
   const handleNext = async () => {
     if (currentStep.id === 'basics') {
-      const ok = await saveBasics();
+      const ok = await saveBasics(false);
       if (!ok) return;
     } else if (currentStep.id === 'loyalty') {
-      const ok = await saveLoyalty();
+      const ok = await saveLoyalty(false);
       if (!ok) return;
     } else if (currentStep.id === 'operations') {
-      const ok = await saveOperations();
-      if (!ok) return;
-      toast.success('Workspace setup complete');
-      navigate('/');
+      await finishAndOpenDashboard(true);
       return;
     }
 
     setStepIndex((idx) => Math.min(ONBOARDING_STEPS.length - 1, idx + 1));
   };
 
-  const handleSkip = () => {
+  const handleSkip = async () => {
     if (isLastStep) {
-      navigate('/');
+      await finishAndOpenDashboard(false);
       return;
     }
+    await flushCurrentStepBeforeNav();
     setStepIndex((idx) => Math.min(ONBOARDING_STEPS.length - 1, idx + 1));
   };
 
-  const handleStepSelect = (idx: number) => {
+  const handleStepSelect = async (idx: number) => {
     if (idx === stepIndex) return;
     if (!restaurantReady && idx > 0) {
       toast.info('Save your restaurant name first to unlock the remaining steps.');
       return;
     }
+    await flushCurrentStepBeforeNav();
     setStepIndex(idx);
   };
 
@@ -315,8 +512,19 @@ export default function SetupRestaurant() {
             R
           </div>
           <div>
-            <div className="text-sm font-semibold text-[#1D1D1F] leading-tight">
-              RestoOS Onboarding
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-[#1D1D1F] leading-tight">
+                RestoOS Onboarding
+              </span>
+              {saveState === 'saving' ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-gray-500">
+                  <Loader2 size={11} className="animate-spin" /> Saving...
+                </span>
+              ) : saveState === 'saved' ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700">
+                  <CheckCircle2 size={11} /> Saved
+                </span>
+              ) : null}
             </div>
             <div className="text-xs text-gray-500">
               {basics.name.trim() || user.name || 'New Workspace Setup'}
@@ -328,10 +536,10 @@ export default function SetupRestaurant() {
           {restaurantReady && (
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => finishAndOpenDashboard(false)}
               className="text-xs font-medium text-gray-600 hover:text-gray-900 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 transition-colors"
             >
-              Exit to Dashboard
+              Finish & Go to Dashboard
             </button>
           )}
           <button
@@ -426,7 +634,10 @@ export default function SetupRestaurant() {
               {currentStep.id === 'basics' && (
                 <StepBasics
                   value={basics}
-                  onChange={setBasics}
+                  onChange={(next) => {
+                    basicsDirtyRef.current = true;
+                    setBasics(next);
+                  }}
                   hasRestaurant={restaurantReady}
                 />
               )}
@@ -442,7 +653,13 @@ export default function SetupRestaurant() {
                 />
               )}
               {currentStep.id === 'loyalty' && (
-                <StepLoyalty value={loyalty} onChange={setLoyalty} />
+                <StepLoyalty
+                  value={loyalty}
+                  onChange={(next) => {
+                    setLoyaltyDirty(true);
+                    setLoyalty(next);
+                  }}
+                />
               )}
               {currentStep.id === 'integrations' && (
                 <StepIntegrations
@@ -453,7 +670,10 @@ export default function SetupRestaurant() {
               {currentStep.id === 'operations' && (
                 <StepOperations
                   value={operations}
-                  onChange={setOperations}
+                  onChange={(next) => {
+                    operationsDirtyRef.current = true;
+                    setOperations(next);
+                  }}
                   summary={{
                     basics,
                     tablesCount: tables.length,
@@ -473,7 +693,10 @@ export default function SetupRestaurant() {
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => setStepIndex((idx) => Math.max(0, idx - 1))}
+                    onClick={async () => {
+                      await flushCurrentStepBeforeNav();
+                      setStepIndex((idx) => Math.max(0, idx - 1));
+                    }}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg transition-colors"
                   >
                     <ChevronLeft size={16} />
