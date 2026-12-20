@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io';
 import { redis } from '../config/redis';
 import { verifyToken } from './jwt';
+import { verifyTableSessionToken, verifyOrderSessionToken } from './security';
 import {
   registerSessionRevokeHook,
   SESSION_REVOKE_CHANNEL,
@@ -90,14 +91,41 @@ export function attachSocketSessionSecurity(io: Server): void {
   io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth?.token || socket.handshake.query?.token;
-      if (!token || typeof token !== 'string') {
-        return next(new Error('Authentication required — no token provided'));
+      if (token && typeof token === 'string') {
+        const decoded = verifyToken(token);
+        const activeUser = await verifyActiveSession(decoded);
+        (socket as any).user = activeUser;
+        (socket as any).rawJwt = decoded;
+        return next();
       }
-      const decoded = verifyToken(token);
-      const activeUser = await verifyActiveSession(decoded);
-      (socket as any).user = activeUser;
-      (socket as any).rawJwt = decoded;
-      return next();
+
+      const tableToken = socket.handshake.auth?.tableToken;
+      if (tableToken && typeof tableToken === 'string') {
+        const decodedTable = verifyTableSessionToken(tableToken);
+        if (decodedTable) {
+          (socket as any).customerScope = {
+            tableId: decodedTable.tableId,
+            restaurantId: decodedTable.restaurantId,
+            qrVersion: decodedTable.qrVersion,
+          };
+          return next();
+        }
+      }
+
+      const orderToken = socket.handshake.auth?.orderToken;
+      if (orderToken && typeof orderToken === 'string') {
+        const decodedOrder = verifyOrderSessionToken(orderToken);
+        if (decodedOrder) {
+          (socket as any).customerScope = {
+            orderId: decodedOrder.orderId,
+            restaurantId: decodedOrder.restaurantId,
+            tableId: decodedOrder.tableId,
+          };
+          return next();
+        }
+      }
+
+      return next(new Error('Authentication required — no token provided'));
     } catch (err: any) {
       if (err instanceof SessionAuthError) {
         return next(new Error(`Authentication failed — ${err.code}`));

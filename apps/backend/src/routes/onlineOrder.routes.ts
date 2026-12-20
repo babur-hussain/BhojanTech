@@ -2,7 +2,17 @@ import express, { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { validate } from '../middleware/validate.middleware';
 import { createOnlineOrderSchema } from '../validations/schemas';
-import { createOnlineOrder, verifyPaymentWebhook, getLiveTableOrder, requestBill, payOnlineOrder, getTableInfo, lookupCustomerForOnlineOrder, getOrderStatus } from '../controllers/onlineOrder.controller';
+import {
+    createOnlineOrder,
+    verifyPaymentWebhook,
+    getLiveTableOrder,
+    requestBill,
+    payOnlineOrder,
+    getTableInfo,
+    lookupCustomerForOnlineOrder,
+    getOrderStatus,
+    verifyTableQrSession,
+} from '../controllers/onlineOrder.controller';
 
 const router: Router = express.Router();
 
@@ -15,14 +25,17 @@ const orderCreationLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-// Rate limit customer lookup to prevent mass enumeration
+// Rate limit customer lookup / QR verify to prevent mass enumeration
 const lookupLimiter = rateLimit({
     windowMs: 1 * 60 * 1000,
-    limit: 20,
+    limit: 30,
     message: { error: 'Too many lookup requests.' },
 });
 
-// Public endpoints (customer-facing, no JWT required but rate-limited)
+// QR table session verification (issues signed x-table-token)
+router.post('/table-session/verify', lookupLimiter, verifyTableQrSession);
+
+// Public / session-scoped customer endpoints
 router.get('/:restaurantId/customer/:phone', lookupLimiter, lookupCustomerForOnlineOrder);
 router.post('/create', orderCreationLimiter, validate(createOnlineOrderSchema), createOnlineOrder);
 router.get('/table-info/:tableId', lookupLimiter, getTableInfo);
@@ -32,8 +45,7 @@ router.get('/:orderId/status', lookupLimiter, getOrderStatus);
 // Webhook — authenticated via HMAC signature (no JWT)
 router.post('/webhook', verifyPaymentWebhook);
 
-// Order actions — these modify order state, need at least the orderId match
-// (Customer identifies via orderId which they received at order creation)
+// Order actions — protected via x-table-token, x-order-token, or customer JWT
 router.post('/:orderId/request-bill', orderCreationLimiter, requestBill);
 router.post('/:orderId/pay', orderCreationLimiter, payOnlineOrder);
 

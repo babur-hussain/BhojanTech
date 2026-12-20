@@ -9,6 +9,7 @@ export interface ITable extends Document {
   status: 'AVAILABLE' | 'OCCUPIED' | 'RESERVED';
   currentOrderId?: mongoose.Types.ObjectId;
   seatedAt?: Date;
+  qrVersion?: number;
 }
 
 const TableSchema: Schema = new Schema(
@@ -21,6 +22,7 @@ const TableSchema: Schema = new Schema(
     status: { type: String, enum: ['AVAILABLE', 'OCCUPIED', 'RESERVED'], default: 'AVAILABLE' },
     currentOrderId: { type: Schema.Types.ObjectId, ref: 'Order' },
     seatedAt: { type: Date },
+    qrVersion: { type: Number, default: 1 },
   },
   { timestamps: true }
 );

@@ -13,14 +13,30 @@ export interface CartItem {
     gstSlab?: 0 | 5 | 12 | 18; // actual GST slab from menu item
 }
 
+interface VerifiedTableSessionInput {
+    restaurantId: string;
+    branchId?: string | null;
+    tableId: string;
+    tableDisplayNumber?: string | null;
+    tableSessionToken: string;
+}
+
 interface CartState {
     restaurantId: string | null;
-    tableNumber: string | null;
+    branchId: string | null;
+    tableNumber: string | null; // Mongo Table ID for dine-in QR orders
+    tableDisplayNumber: string | null;
+    tableSessionToken: string | null;
+    orderTokens: Record<string, string>;
     items: CartItem[];
     customerName: string;
     customerPhone: string;
 
-    setRestaurantContext: (resId: string, tableNum?: string) => void;
+    setVerifiedTableSession: (input: VerifiedTableSessionInput) => void;
+    setTakeawayContext: (resId: string) => void;
+    clearTableSession: () => void;
+    setOrderToken: (orderId: string, token: string) => void;
+    getOrderToken: (orderId: string) => string | null;
     setCustomerDetails: (name: string, phone: string) => void;
     addItem: (item: Omit<CartItem, 'id'>) => void;
     removeItem: (id: string) => void;
@@ -36,12 +52,66 @@ export const useCartStore = create<CartState>()(
     persist(
         (set, get) => ({
             restaurantId: null,
+            branchId: null,
             tableNumber: null,
+            tableDisplayNumber: null,
+            tableSessionToken: null,
+            orderTokens: {},
             items: [],
             customerName: '',
             customerPhone: '',
 
-            setRestaurantContext: (restaurantId, tableNumber) => set({ restaurantId, tableNumber: tableNumber || null }),
+            setVerifiedTableSession: ({
+                restaurantId,
+                branchId,
+                tableId,
+                tableDisplayNumber,
+                tableSessionToken,
+            }) =>
+                set((state) => {
+                    const contextChanged =
+                        state.restaurantId !== restaurantId || state.tableNumber !== tableId;
+                    return {
+                        restaurantId,
+                        branchId: branchId || null,
+                        tableNumber: tableId,
+                        tableDisplayNumber: tableDisplayNumber || null,
+                        tableSessionToken,
+                        items: contextChanged ? [] : state.items,
+                    };
+                }),
+
+            setTakeawayContext: (restaurantId) =>
+                set((state) => ({
+                    restaurantId,
+                    branchId: null,
+                    tableNumber: null,
+                    tableDisplayNumber: null,
+                    tableSessionToken: null,
+                    items: state.restaurantId !== restaurantId || state.tableNumber ? [] : state.items,
+                })),
+
+            clearTableSession: () =>
+                set({
+                    branchId: null,
+                    tableNumber: null,
+                    tableDisplayNumber: null,
+                    tableSessionToken: null,
+                    items: [],
+                }),
+
+            setOrderToken: (orderId, token) =>
+                set((state) => {
+                    const entries = Object.entries(state.orderTokens).slice(-19);
+                    return {
+                        orderTokens: {
+                            ...Object.fromEntries(entries),
+                            [orderId]: token,
+                        },
+                    };
+                }),
+
+            getOrderToken: (orderId) => get().orderTokens[orderId] || null,
 
             setCustomerDetails: (customerName, customerPhone) => set({ customerName, customerPhone }),
 

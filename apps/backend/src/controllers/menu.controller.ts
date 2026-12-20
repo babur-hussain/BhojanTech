@@ -8,6 +8,8 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { scheduleMenuSync } from '../services/menuSync.service';
 import { redis } from '../config/redis';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { verifyTableSessionToken } from '../utils/security';
+import { Table } from '../models/Table';
 
 const clearMenuCache = async (restaurantId?: string, branchId?: string | null) => {
   if (!restaurantId) return;
@@ -466,9 +468,55 @@ export const getPublicMenu = async (req: Request, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
       return res.status(400).json({ error: 'Invalid restaurant ID' });
     }
-    const branchId = typeof req.query.branchId === 'string' ? req.query.branchId : 'all';
+    let branchId = typeof req.query.branchId === 'string' ? req.query.branchId : 'all';
     if (branchId !== 'all' && !mongoose.Types.ObjectId.isValid(branchId)) {
       return res.status(400).json({ error: 'Invalid branch ID' });
+    }
+
+    // If a customer is in a table QR session, strictly lock menu access to their verified table's restaurant & branch
+    const rawTableHeader = req.headers['x-table-token'];
+    const rawTableToken =
+      typeof rawTableHeader === 'string'
+        ? rawTableHeader
+        : Array.isArray(rawTableHeader)
+          ? rawTableHeader[0]
+          : undefined;
+    if (rawTableToken) {
+      const decodedTable = verifyTableSessionToken(rawTableToken);
+      if (!decodedTable) {
+        return res.status(403).json({
+          error: 'Table session expired or invalid. Please re-scan the table QR code.',
+          code: 'TABLE_SESSION_REQUIRED',
+        });
+      }
+      if (String(decodedTable.restaurantId) !== String(restaurantId)) {
+        return res.status(403).json({
+          error: 'Cannot view menu of another restaurant from this table session.',
+          code: 'TABLE_MENU_MISMATCH',
+        });
+      }
+      const tableDoc = await Table.findOne({
+        _id: decodedTable.tableId,
+        restaurantId: decodedTable.restaurantId,
+      })
+        .select('branchId qrVersion')
+        .lean();
+      if (!tableDoc || (tableDoc.qrVersion ?? 1) !== decodedTable.qrVersion) {
+        return res.status(403).json({
+          error: 'Table QR has been rotated or removed. Please re-scan your table QR.',
+          code: 'TABLE_SESSION_REQUIRED',
+        });
+      }
+      if (tableDoc.branchId) {
+        const lockedBranch = String(tableDoc.branchId);
+        if (branchId !== 'all' && branchId !== lockedBranch) {
+          return res.status(403).json({
+            error: 'Cannot switch branch menu from a table session.',
+            code: 'TABLE_BRANCH_MISMATCH',
+          });
+        }
+        branchId = lockedBranch;
+      }
     }
     
     // We could use cache here as well, but for simplicity we fetch direct, or reuse the cache

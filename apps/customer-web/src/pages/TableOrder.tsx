@@ -7,28 +7,35 @@ import { getSocket } from '../services/socket';
 
 export const TableOrder = () => {
     const navigate = useNavigate();
-    const { tableNumber } = useCartStore();
+    const { tableNumber, tableSessionToken, clearTableSession, clearCart } = useCartStore();
     const [order, setOrder] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [processing, setProcessing] = useState(false);
     const [sessionClosed, setSessionClosed] = useState(false);
     const [error, setError] = useState('');
     const [countdown, setCountdown] = useState<number | null>(null);
-    const { clearCart } = useCartStore();
 
     const fetchOrder = async () => {
-        if (!tableNumber) { navigate('/menu'); return; }
+        if (!tableNumber || !tableSessionToken) {
+            clearTableSession();
+            navigate('/menu', { replace: true });
+            return;
+        }
         try {
             const data = await getLiveTableOrder(tableNumber);
             setOrder(data);
             if (data?._id) {
-                const socket = getSocket();
+                const socket = getSocket(data._id);
                 socket.emit('join_order', data._id);
             }
             if (data?.status === 'PAID') setSessionClosed(true);
-        } catch (error) {
-            console.error(error);
-            navigate('/menu');
+        } catch (err: any) {
+            console.error(err);
+            const status = err?.response?.status;
+            if (status === 401 || status === 403) {
+                clearTableSession();
+            }
+            navigate('/menu', { replace: true });
         } finally {
             setLoading(false);
         }
@@ -90,9 +97,14 @@ export const TableOrder = () => {
         try {
             await requestBill(order._id);
             fetchOrder();
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
-            setError('Failed to request bill. Please call a waiter.');
+            if (err?.response?.status === 401 || err?.response?.status === 403) {
+                clearTableSession();
+                setError('Table session invalid or expired. Please scan the QR code on your table again.');
+            } else {
+                setError('Failed to request bill. Please call a waiter.');
+            }
         } finally {
             setProcessing(false);
         }
@@ -117,9 +129,14 @@ export const TableOrder = () => {
                 theme: { color: '#B91C1C' }
             };
             new (window as any).Razorpay(options).open();
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
-            setError('Payment failed. Please ask the waiter.');
+            if (err?.response?.status === 401 || err?.response?.status === 403) {
+                clearTableSession();
+                setError('Table session invalid or expired. Please scan the QR code on your table again.');
+            } else {
+                setError('Payment failed. Please ask the waiter.');
+            }
         } finally {
             setProcessing(false);
         }

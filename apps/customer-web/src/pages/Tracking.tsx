@@ -16,7 +16,7 @@ export const Tracking = () => {
             return;
         }
 
-        const socket = getSocket();
+        const socket = getSocket(orderId);
 
         // Join the order room to listen for real-time updates from POS/Kitchen
         socket.emit('join_order', orderId);

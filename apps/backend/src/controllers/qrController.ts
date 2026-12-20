@@ -2,8 +2,31 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import QRCode from 'qrcode';
 import { Table } from '../models/Table';
+import { buildSignedTableQrUrl } from '../utils/security';
+import { getIO } from '../utils/socket';
 
-// Generate raw SVG string
+function getTableQrLabel(tableNumber: string | number | undefined | null): string {
+    const raw = String(tableNumber ?? '').trim();
+    if (!raw) return 'Table';
+    if (/^\d+$/.test(raw)) return `Table ${raw}`;
+    if (/^table\b/i.test(raw)) return raw;
+    return raw;
+}
+
+function isUserAllowedForTableBranch(user: any, branchId: any): boolean {
+    if (!user) return false;
+    if (user.role === 'SUPER_OWNER' || user.role === 'OWNER') return true;
+    const targetBranch = branchId ? String(branchId) : '';
+    if (user.role === 'BRANCH_MANAGER') {
+        return Array.isArray(user.accessibleBranches) && user.accessibleBranches.map(String).includes(targetBranch);
+    }
+    if (user.branchId) {
+        return String(user.branchId) === targetBranch;
+    }
+    return true;
+}
+
+// Generate raw SVG string (authenticated staff only)
 export const generateTableQrCodeSVG = async (req: Request, res: Response) => {
     try {
         const { tableId } = req.params;
@@ -17,19 +40,27 @@ export const generateTableQrCodeSVG = async (req: Request, res: Response) => {
         }
 
         const user = (req as any).user;
-        if (user && user.role !== 'SUPER_OWNER' && String(user.restaurantId) !== String(table.restaurantId)) {
+        if (!user || (user.role !== 'SUPER_OWNER' && String(user.restaurantId) !== String(table.restaurantId))) {
             return res.status(403).json({ error: 'Forbidden: Cannot access QR code for another restaurant' });
+        }
+        if (!isUserAllowedForTableBranch(user, table.branchId)) {
+            return res.status(403).json({ error: 'Forbidden: Cannot access QR code for this branch' });
         }
 
         const baseUrl = process.env.CUSTOMER_APP_URL || 'https://customer.lfvs.in';
-        const orderUrl = `${baseUrl}/table/${table.restaurantId}/${tableId}`;
+        const orderUrl = buildSignedTableQrUrl(
+            baseUrl,
+            String(table.restaurantId),
+            String(tableId),
+            table.qrVersion ?? 1
+        );
 
         // Generate high resolution SVG
         const svgString = await QRCode.toString(orderUrl, {
             type: 'svg',
             color: {
-                dark: '#000000',  // Dark pixels
-                light: '#ffffff' // Light pixels
+                dark: '#000000',
+                light: '#ffffff'
             },
             margin: 1,
         });
@@ -44,11 +75,50 @@ export const generateTableQrCodeSVG = async (req: Request, res: Response) => {
     }
 };
 
+// Rotate a table's QR version to immediately revoke all previously printed/copied QR links & active table tokens
+export const rotateTableQr = async (req: Request, res: Response) => {
+    try {
+        const { tableId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(tableId)) {
+            return res.status(400).json({ error: 'Invalid table ID' });
+        }
+        const user = (req as any).user;
+        const table = await Table.findById(tableId);
+        if (!table) {
+            return res.status(404).json({ error: 'Table not found' });
+        }
+        if (!user || (user.role !== 'SUPER_OWNER' && String(user.restaurantId) !== String(table.restaurantId))) {
+            return res.status(403).json({ error: 'Forbidden: Cannot rotate QR code for another restaurant' });
+        }
+        if (!isUserAllowedForTableBranch(user, table.branchId)) {
+            return res.status(403).json({ error: 'Forbidden: Cannot rotate QR code for this branch' });
+        }
+
+        const nextVersion = Math.max(1, Number(table.qrVersion ?? 1)) + 1;
+        table.qrVersion = nextVersion;
+        await table.save();
+
+        getIO()?.to(`restaurant_${table.restaurantId}_branch_${table.branchId}`).emit('table_update', {
+            type: 'TABLE_QR_ROTATED',
+            tableId: table._id,
+            qrVersion: nextVersion,
+        });
+
+        return res.json({
+            success: true,
+            tableId: table._id,
+            qrVersion: nextVersion,
+            message: `QR regenerated for ${getTableQrLabel(table.number)}. Previous QR links are now invalid.`,
+        });
+    } catch (error) {
+        console.error('QR Rotate Error:', error);
+        return res.status(500).json({ error: 'Failed to rotate QR code' });
+    }
+};
+
 // Generate a full PDF grid of all tables for a restaurant
 export const downloadAllTableQRsPDF = async (req: Request, res: Response) => {
     try {
-        // PDFKit requires importing dynamically or having an active stream.
-        // We already have pdfkit in dependencies from earlier.
         const PDFDocument = require('pdfkit');
         const { restaurantId } = req.params;
         if (!mongoose.Types.ObjectId.isValid(restaurantId)) {
@@ -60,7 +130,23 @@ export const downloadAllTableQRsPDF = async (req: Request, res: Response) => {
             return res.status(403).json({ error: 'Forbidden: Cannot access QR codes for another restaurant' });
         }
 
-        const tables = await Table.find({ restaurantId }).sort({ number: 1 }).lean();
+        const query: Record<string, any> = { restaurantId };
+        const requestedBranch = typeof req.query.branchId === 'string' ? req.query.branchId : undefined;
+        if (requestedBranch && requestedBranch !== 'all') {
+            if (!mongoose.Types.ObjectId.isValid(requestedBranch)) {
+                return res.status(400).json({ error: 'Invalid branch ID' });
+            }
+            if (!isUserAllowedForTableBranch(user, requestedBranch)) {
+                return res.status(403).json({ error: 'Forbidden: Branch access denied' });
+            }
+            query.branchId = requestedBranch;
+        } else if (user.role === 'BRANCH_MANAGER') {
+            query.branchId = { $in: Array.isArray(user.accessibleBranches) ? user.accessibleBranches : [] };
+        } else if (user.role !== 'SUPER_OWNER' && user.role !== 'OWNER' && user.branchId) {
+            query.branchId = user.branchId;
+        }
+
+        const tables = await Table.find(query).sort({ section: 1, number: 1 }).lean();
 
         if (tables.length === 0) {
             return res.status(404).json({ error: 'No tables found for this restaurant' });
@@ -88,30 +174,29 @@ export const downloadAllTableQRsPDF = async (req: Request, res: Response) => {
 
         for (let i = 0; i < tables.length; i++) {
             const table = tables[i];
-            const url = `${baseUrl}/table/${table.restaurantId}/${table._id}`;
+            const url = buildSignedTableQrUrl(
+                baseUrl,
+                String(table.restaurantId),
+                String(table._id),
+                table.qrVersion ?? 1
+            );
 
-            // Use toDataURL for image embedded inside PDF
             const qrDataUrl = await QRCode.toDataURL(url, { margin: 1, width: qrSize });
 
-            // Draw Border
             doc.rect(x - 10, y - 10, qrSize + 20, qrSize + 60).stroke();
 
-            // Logo/Header placeholder
-            doc.fontSize(14).text('Scan to Order', x, y + qrSize + 10, { width: qrSize, align: 'center' });
-            doc.fontSize(18).text(`Table ${table.number}`, x, y + qrSize + 30, { width: qrSize, align: 'center' });
+            doc.fontSize(12).text(table.section ? `${table.section} · Scan to Order` : 'Scan to Order', x, y + qrSize + 8, { width: qrSize, align: 'center' });
+            doc.fontSize(16).text(getTableQrLabel(table.number), x, y + qrSize + 28, { width: qrSize, align: 'center' });
 
-            // Embed Image
             doc.image(qrDataUrl, x, y, { width: qrSize });
 
             x += qrSize + spacing + 20;
 
-            // Wrap to next row
             if (x + qrSize > 595 - margin) {
                 x = startX;
                 y += qrSize + spacing + 60;
             }
 
-            // New page if out of space
             if (y + qrSize + 60 > 842 - margin) {
                 doc.addPage();
                 x = startX;
@@ -123,8 +208,6 @@ export const downloadAllTableQRsPDF = async (req: Request, res: Response) => {
 
     } catch (error) {
         console.error('PDF Generate Error:', error);
-        // Already piped response means we can't easily send JSON if it fails mid-way,
-        // but if it fails before piping we can.
         if (!res.headersSent) {
             res.status(500).json({ error: 'Failed to generate PDF' });
         }

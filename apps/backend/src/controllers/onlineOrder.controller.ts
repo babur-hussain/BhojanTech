@@ -10,7 +10,15 @@ import { MenuItem } from '../models/MenuItem';
 import { razorpay } from '../config/razorpay';
 import { sendOrderConfirmationWA } from '../services/whatsappService';
 import { emitToRoom } from '../utils/socket';
-import { verifyHmacSignature } from '../utils/security';
+import {
+    verifyHmacSignature,
+    verifyTableQrSignature,
+    mintTableSessionToken,
+    verifyTableSessionToken,
+    mintOrderSessionToken,
+    verifyOrderSessionToken,
+    TableSessionTokenPayload,
+} from '../utils/security';
 import { webhookDuration, webhookOutcomesCounter } from '../utils/metrics';
 import {
     handleRazorpayRefundOrDisputeWebhook,
@@ -64,6 +72,177 @@ import {
     topupFailFromWebhook,
     WALLET_HOLD_TTL_MS,
 } from '../services/walletService';
+
+async function verifyActiveTableSessionFromRequest(
+    req: Request,
+    expectedTableId?: string,
+    expectedRestaurantId?: string
+): Promise<{ decoded: TableSessionTokenPayload; table: any } | null> {
+    const rawHeader = req.headers['x-table-token'];
+    const rawToken =
+        typeof rawHeader === 'string'
+            ? rawHeader
+            : Array.isArray(rawHeader)
+              ? rawHeader[0]
+              : typeof req.body?.tableSessionToken === 'string'
+                ? req.body.tableSessionToken
+                : undefined;
+
+    const decoded = verifyTableSessionToken(rawToken);
+    if (!decoded) return null;
+    if (expectedTableId && String(decoded.tableId) !== String(expectedTableId)) return null;
+    if (expectedRestaurantId && String(decoded.restaurantId) !== String(expectedRestaurantId)) return null;
+
+    if (!mongoose.Types.ObjectId.isValid(decoded.tableId) || !mongoose.Types.ObjectId.isValid(decoded.restaurantId)) {
+        return null;
+    }
+
+    const table = await Table.findOne({
+        _id: decoded.tableId,
+        restaurantId: decoded.restaurantId,
+    })
+        .select('_id restaurantId branchId number section capacity status qrVersion')
+        .lean();
+
+    if (!table) return null;
+    if ((table.qrVersion ?? 1) !== decoded.qrVersion) return null;
+    return { decoded, table };
+}
+
+async function authorizeOrderCustomerAccess(req: Request, order: any): Promise<boolean> {
+    if (!order) return false;
+    const orderIdStr = String(order._id);
+    const restIdStr = String(order.restaurantId);
+
+    // 1. Dine-in verified table session token matching this order's table
+    if (order.tableId) {
+        const tableSession = await verifyActiveTableSessionFromRequest(
+            req,
+            String(order.tableId),
+            restIdStr
+        );
+        if (tableSession) return true;
+    }
+
+    // 2. Signed order capability token returned on order creation
+    const rawOrderHeader = req.headers['x-order-token'];
+    const rawOrderToken =
+        typeof rawOrderHeader === 'string'
+            ? rawOrderHeader
+            : Array.isArray(rawOrderHeader)
+              ? rawOrderHeader[0]
+              : typeof req.query?.orderToken === 'string'
+                ? req.query.orderToken
+                : undefined;
+    const decodedOrder = verifyOrderSessionToken(rawOrderToken);
+    if (
+        decodedOrder &&
+        String(decodedOrder.orderId) === orderIdStr &&
+        String(decodedOrder.restaurantId) === restIdStr
+    ) {
+        return true;
+    }
+
+    // 3. Authenticated customer JWT matching the customer phone/id on the order
+    const authHeader = req.headers?.authorization?.split(' ')[1];
+    const JWT_SECRET = process.env.JWT_SECRET;
+    if (authHeader && JWT_SECRET) {
+        try {
+            const decoded: any = jwt.verify(authHeader, JWT_SECRET);
+            if (decoded?.customerId && String(decoded.restaurantId) === restIdStr) {
+                const customer = await Customer.findOne({
+                    _id: decoded.customerId,
+                    restaurantId: order.restaurantId,
+                });
+                if (
+                    customer &&
+                    order.customerPhone &&
+                    customer.phone &&
+                    String(customer.phone) === String(order.customerPhone)
+                ) {
+                    return true;
+                }
+            }
+        } catch {
+            // ignore invalid customer bearer token here
+        }
+    }
+
+    return false;
+}
+
+export const verifyTableQrSession = async (req: Request, res: Response) => {
+    try {
+        const { restaurantId, tableId, v, sig } = req.body || {};
+        if (
+            typeof restaurantId !== 'string' ||
+            typeof tableId !== 'string' ||
+            !mongoose.Types.ObjectId.isValid(restaurantId) ||
+            !mongoose.Types.ObjectId.isValid(tableId)
+        ) {
+            return res.status(400).json({
+                error: 'Invalid restaurant or table link.',
+                code: 'INVALID_TABLE_QR',
+            });
+        }
+
+        const table = await Table.findOne({ _id: tableId, restaurantId })
+            .select('_id restaurantId branchId number section capacity status qrVersion')
+            .lean();
+        if (!table) {
+            return res.status(404).json({
+                error: 'Table not found for this restaurant.',
+                code: 'INVALID_TABLE_QR',
+            });
+        }
+
+        const currentVersion = table.qrVersion ?? 1;
+        const providedVersion = Number(v);
+        if (
+            !Number.isInteger(providedVersion) ||
+            providedVersion !== currentVersion ||
+            typeof sig !== 'string' ||
+            !verifyTableQrSignature(restaurantId, tableId, providedVersion, sig)
+        ) {
+            return res.status(403).json({
+                error: 'Invalid or tampered table QR link. Please scan the QR code on your table.',
+                code: 'INVALID_TABLE_QR',
+            });
+        }
+
+        const Restaurant = mongoose.model('Restaurant');
+        const restaurant: any = await Restaurant.findById(restaurantId)
+            .select('_id name logoUrl')
+            .lean();
+
+        const tableSessionToken = mintTableSessionToken({
+            restaurantId: String(table.restaurantId),
+            branchId: table.branchId ? String(table.branchId) : undefined,
+            tableId: String(table._id),
+            tableNumber: String(table.number),
+            qrVersion: currentVersion,
+        });
+
+        return res.json({
+            tableSessionToken,
+            table: {
+                _id: table._id,
+                restaurantId: table.restaurantId,
+                branchId: table.branchId,
+                number: table.number,
+                section: table.section || 'Main Hall',
+                capacity: table.capacity,
+                status: table.status,
+            },
+            restaurant: restaurant
+                ? { _id: restaurant._id, name: restaurant.name, logoUrl: restaurant.logoUrl }
+                : null,
+        });
+    } catch (error) {
+        console.error('verifyTableQrSession Error:', error);
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+};
 
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
@@ -142,12 +321,19 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             if (!mongoose.Types.ObjectId.isValid(tableId)) {
                 return res.status(400).json({ error: 'Invalid tableId' });
             }
-            const table = await Table.findOne({ _id: tableId, restaurantId });
-            if (!table) {
-                return res.status(404).json({ error: 'Table not found for this restaurant' });
+            const verifiedSession = await verifyActiveTableSessionFromRequest(
+                req,
+                String(tableId),
+                String(restaurantId)
+            );
+            if (!verifiedSession) {
+                return res.status(403).json({
+                    error: 'Table session is invalid or expired. Please scan the QR code on your table again.',
+                    code: 'TABLE_SESSION_REQUIRED',
+                });
             }
-            resolvedTableNumber = table.number;
-            branchId = table.branchId;
+            resolvedTableNumber = verifiedSession.table.number;
+            branchId = verifiedSession.table.branchId;
         }
 
         // If no tableId or table has no branchId, fallback to the first branch of the restaurant
@@ -171,7 +357,16 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 await createKOTForOnlineOrder(existingOrder, newlyAddedItems);
                 await clearAnalyticsCache(restaurantId);
 
-                return res.status(200).json({ orderId: existingOrder._id, message: 'Added to existing table order.' });
+                const orderSessionToken = mintOrderSessionToken({
+                    orderId: existingOrder._id.toString(),
+                    restaurantId: String(restaurantId),
+                    tableId: String(tableId),
+                });
+                return res.status(200).json({
+                    orderId: existingOrder._id,
+                    orderSessionToken,
+                    message: 'Added to existing table order.',
+                });
             }
         }
 
@@ -749,8 +944,14 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             if (customerPhone) {
                 await sendOrderConfirmationWA(customerPhone, newOrder._id.toString(), 30).catch(() => {});
             }
+            const orderSessionToken = mintOrderSessionToken({
+                orderId: newOrder._id.toString(),
+                restaurantId: String(restaurantId),
+                tableId: tableId ? String(tableId) : undefined,
+            });
             return res.status(200).json({
                 orderId: newOrder._id,
+                orderSessionToken,
                 paymentMode: 'WALLET',
                 walletPaidINR: paiseToInr(walletPayFullPaise),
                 loyaltyDiscountINR,
@@ -779,8 +980,14 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             };
             const rpOrder = await razorpay.orders.create(options);
 
+            const orderSessionToken = mintOrderSessionToken({
+                orderId: newOrder._id.toString(),
+                restaurantId: String(restaurantId),
+                tableId: tableId ? String(tableId) : undefined,
+            });
             return res.status(200).json({
                 orderId: newOrder._id,
+                orderSessionToken,
                 razorpayOrderId: rpOrder.id,
                 amount: options.amount,
                 walletPaidINR: paiseToInr(walletHoldPaise),
@@ -795,7 +1002,16 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         if (paymentMode === 'PAY_AT_COUNTER') {
             // Create KOT instantly
             await createKOTForOnlineOrder(newOrder);
-            return res.status(200).json({ orderId: newOrder._id, message: 'Order created, pay at counter.' });
+            const orderSessionToken = mintOrderSessionToken({
+                orderId: newOrder._id.toString(),
+                restaurantId: String(restaurantId),
+                tableId: tableId ? String(tableId) : undefined,
+            });
+            return res.status(200).json({
+                orderId: newOrder._id,
+                orderSessionToken,
+                message: 'Order created, pay at counter.',
+            });
         }
 
         return res.status(500).json({ error: 'Invalid payment mode or Razorpay not configured' });
@@ -1106,8 +1322,19 @@ export const getLiveTableOrder = async (req: Request, res: Response) => {
         if (!mongoose.Types.ObjectId.isValid(tableId)) {
             return res.status(400).json({ error: 'Invalid tableId' });
         }
-        // Exclude customer PII from unauthenticated table status lookups
-        const order = await Order.findOne({ tableId, status: { $in: ['OPEN', 'BILLED'] } })
+        const verifiedSession = await verifyActiveTableSessionFromRequest(req, tableId);
+        if (!verifiedSession) {
+            return res.status(403).json({
+                error: 'Unauthorized table access. Please scan the QR code on your table.',
+                code: 'TABLE_SESSION_REQUIRED',
+            });
+        }
+        // Exclude customer PII from table status lookups
+        const order = await Order.findOne({
+            tableId,
+            restaurantId: verifiedSession.table.restaurantId,
+            status: { $in: ['OPEN', 'BILLED'] },
+        })
             .select('_id restaurantId branchId tableId tableNumber items status totalAmountINR paymentStatus createdAt updatedAt')
             .populate('items.menuItemId', 'name variants');
         if (!order) {
@@ -1126,11 +1353,23 @@ export const getTableInfo = async (req: Request, res: Response) => {
         if (!mongoose.Types.ObjectId.isValid(tableId)) {
             return res.status(400).json({ error: 'Invalid tableId' });
         }
-        const table = await Table.findById(tableId).select('_id restaurantId branchId number capacity status');
-        if (!table) {
-            return res.status(404).json({ message: 'Table not found' });
+        const verifiedSession = await verifyActiveTableSessionFromRequest(req, tableId);
+        if (!verifiedSession) {
+            return res.status(403).json({
+                error: 'Unauthorized table access. Please scan the QR code on your table.',
+                code: 'TABLE_SESSION_REQUIRED',
+            });
         }
-        res.status(200).json(table);
+        const table = verifiedSession.table;
+        res.status(200).json({
+            _id: table._id,
+            restaurantId: table.restaurantId,
+            branchId: table.branchId,
+            number: table.number,
+            section: table.section || 'Main Hall',
+            capacity: table.capacity,
+            status: table.status,
+        });
     } catch (error) {
         console.error('getTableInfo Error:', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -1145,6 +1384,13 @@ export const requestBill = async (req: Request, res: Response) => {
         }
         const order = await Order.findById(orderId);
         if (!order) return res.status(404).json({ error: 'Order not found' });
+        const allowed = await authorizeOrderCustomerAccess(req, order);
+        if (!allowed) {
+            return res.status(403).json({
+                error: 'Forbidden: Scan the matching table QR code to manage this order.',
+                code: 'ORDER_ACCESS_DENIED',
+            });
+        }
         if (order.status !== 'OPEN') {
             return res.status(400).json({ error: `Cannot request bill for order in ${order.status} state` });
         }
@@ -1173,6 +1419,13 @@ export const payOnlineOrder = async (req: Request, res: Response) => {
         }
         const order = await Order.findById(orderId);
         if (!order) return res.status(404).json({ error: 'Order not found' });
+        const allowed = await authorizeOrderCustomerAccess(req, order);
+        if (!allowed) {
+            return res.status(403).json({
+                error: 'Forbidden: Scan the matching table QR code to pay for this order.',
+                code: 'ORDER_ACCESS_DENIED',
+            });
+        }
         if (!['OPEN', 'BILLED'].includes(order.status) || order.paymentStatus === 'PAID') {
             return res.status(400).json({ error: 'Order is already paid or closed' });
         }
@@ -1207,10 +1460,17 @@ export const getOrderStatus = async (req: Request, res: Response) => {
         if (!mongoose.Types.ObjectId.isValid(orderId)) {
             return res.status(400).json({ error: 'Invalid orderId' });
         }
-        const order = await Order.findById(orderId).select('status paymentStatus restaurantId');
+        const order = await Order.findById(orderId).select('status paymentStatus restaurantId tableId customerPhone');
         
         if (!order) {
             return res.status(404).json({ error: 'Order not found' });
+        }
+        const allowed = await authorizeOrderCustomerAccess(req, order);
+        if (!allowed) {
+            return res.status(403).json({
+                error: 'Forbidden: Unauthorized order status access.',
+                code: 'ORDER_ACCESS_DENIED',
+            });
         }
 
         let loyaltyPointsEarned = 0;

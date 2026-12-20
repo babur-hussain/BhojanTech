@@ -10,7 +10,22 @@ import { RecaptchaVerifier, signInWithPhoneNumber, signOut } from 'firebase/auth
 import type { ConfirmationResult } from 'firebase/auth';
 
 export const Checkout = () => {
-    const { items, getTotal, getGST, customerName, customerPhone, setCustomerDetails, addItem, updateQuantity, removeItem, clearCart, restaurantId, tableNumber } = useCartStore();
+    const {
+        items,
+        getTotal,
+        getGST,
+        customerName,
+        customerPhone,
+        setCustomerDetails,
+        addItem,
+        updateQuantity,
+        removeItem,
+        clearCart,
+        clearTableSession,
+        restaurantId,
+        tableNumber,
+        tableSessionToken,
+    } = useCartStore();
     const { isAuthenticated, user, setUser } = useAuthStore();
     const [isProcessing, setIsProcessing] = useState(false);
     
@@ -227,6 +242,12 @@ export const Checkout = () => {
             }
         }
 
+        if (tableNumber && !tableSessionToken) {
+            clearTableSession();
+            setCheckoutError('Your table session is invalid or expired. Please scan the QR code on your table again.');
+            return;
+        }
+
         if (payOnline && hasRazorpayMinViolation) {
             setCheckoutError(S.wallet.minRazorpayHint);
             return;
@@ -301,9 +322,17 @@ export const Checkout = () => {
                     navigate(`/tracking/${res.orderId}`);
                 }
             }
-        } catch (e) {
+        } catch (e: any) {
             console.error(e);
-            setCheckoutError('Order failed. Please try again.');
+            if (e?.response?.status === 403 && e?.response?.data?.code === 'TABLE_SESSION_REQUIRED') {
+                clearTableSession();
+                setCheckoutError(
+                    e?.response?.data?.error ||
+                    'Table session expired or invalid. Please re-scan the QR code on your table.'
+                );
+            } else {
+                setCheckoutError(e?.response?.data?.error || 'Order failed. Please try again.');
+            }
             setIsProcessing(false);
         }
     };

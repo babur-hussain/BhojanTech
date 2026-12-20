@@ -3,16 +3,25 @@ import { useCartStore } from '../store/cartStore';
 import { MenuItemCard } from '../components/MenuItemCard';
 import { CartBottomSheet } from '../components/CartBottomSheet';
 import { useNavigate } from 'react-router-dom';
-import { UserCircle } from 'lucide-react';
+import { UserCircle, ShieldAlert } from 'lucide-react';
 import { getTableInfo, getLiveTableOrder, fetchMenu, getMediaUrl } from '../services/api';
 
 export const Menu = () => {
-    const { tableNumber, restaurantId, items } = useCartStore();
+    const {
+        tableNumber,
+        branchId,
+        restaurantId,
+        tableSessionToken,
+        tableDisplayNumber,
+        clearTableSession,
+        items,
+    } = useCartStore();
     const navigate = useNavigate();
 
-    const [tableName, setTableName] = useState<string | null>(null);
+    const [tableName, setTableName] = useState<string | null>(tableDisplayNumber || null);
     const [hasLiveOrder, setHasLiveOrder] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
+    const [sessionBlockedError, setSessionBlockedError] = useState<string | null>(null);
 
     useEffect(() => {
         const handleScroll = () => {
@@ -25,10 +34,28 @@ export const Menu = () => {
     useEffect(() => {
         let cleanupFn: (() => void) | null = null;
 
-        if (tableNumber) {
-            getTableInfo(tableNumber).then(data => {
-                setTableName(data.number || null);
-            }).catch(console.error);
+        if (tableNumber && !tableSessionToken) {
+            clearTableSession();
+            setSessionBlockedError('Your table QR session is invalid or expired. Please scan the QR code on your table.');
+            return;
+        }
+
+        if (tableNumber && tableSessionToken) {
+            setSessionBlockedError(null);
+            getTableInfo(tableNumber)
+                .then(data => {
+                    setTableName(data.number || null);
+                })
+                .catch((err) => {
+                    const status = err?.response?.status;
+                    if (status === 401 || status === 403 || status === 404) {
+                        clearTableSession();
+                        setSessionBlockedError(
+                            err?.response?.data?.error ||
+                            'Your table session has expired or is invalid. Please re-scan your table QR code.'
+                        );
+                    }
+                });
 
             getLiveTableOrder(tableNumber).then(order => {
                 if (order && (order.status === 'OPEN' || order.status === 'BILLED')) {
@@ -36,7 +63,7 @@ export const Menu = () => {
                     
                     // Listen to real-time updates for this order so banner disappears
                     import('../services/socket').then(({ getSocket, joinOrderRoom }) => {
-                        const socket = getSocket();
+                        const socket = getSocket(order._id);
                         joinOrderRoom(order._id);
                         
                         const handleOrderUpdate = (data: any) => {
@@ -60,7 +87,7 @@ export const Menu = () => {
         return () => {
             if (cleanupFn) cleanupFn();
         };
-    }, [tableNumber]);
+    }, [tableNumber, tableSessionToken, clearTableSession]);
 
     const handleProfileClick = () => {
         if (localStorage.getItem('customer_token')) {
@@ -78,8 +105,8 @@ export const Menu = () => {
     const [restaurantName, setRestaurantName] = useState<string>('Restaurant Menu');
 
     useEffect(() => {
-        if (restaurantId) {
-            fetchMenu(restaurantId).then(data => {
+        if (restaurantId && (!tableNumber || tableSessionToken)) {
+            fetchMenu(restaurantId, branchId).then(data => {
                 const fetchedCategories = data.categories || [];
                 const fetchedItems = data.items || [];
 
@@ -91,11 +118,19 @@ export const Menu = () => {
                 setMenuItems(fetchedItems);
                 setLoading(false);
             }).catch(e => {
+                const status = e?.response?.status;
+                if (status === 401 || status === 403) {
+                    clearTableSession();
+                    setSessionBlockedError(
+                        e?.response?.data?.error ||
+                        'Table session invalid. Please re-scan your table QR code.'
+                    );
+                }
                 console.error('Error fetching menu:', e);
                 setLoading(false);
             });
         }
-    }, [restaurantId]);
+    }, [restaurantId, branchId, tableNumber, tableSessionToken, clearTableSession]);
 
     const filteredItems = useMemo(() => {
         return menuItems.filter(item => {
@@ -104,6 +139,18 @@ export const Menu = () => {
             return true;
         });
     }, [isVegOnly, activeCategory, menuItems]);
+
+    if (sessionBlockedError) {
+        return (
+            <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
+                <div className="w-16 h-16 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mb-4">
+                    <ShieldAlert size={32} />
+                </div>
+                <h2 className="text-xl font-bold text-gray-900 mb-2">Table Session Required</h2>
+                <p className="text-sm text-gray-600 max-w-xs leading-relaxed">{sessionBlockedError}</p>
+            </div>
+        );
+    }
 
     if (!restaurantId) {
         return (

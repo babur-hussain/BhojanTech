@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 
 /**
  * Constant-time HMAC-SHA256 verification that guards against missing secrets,
@@ -91,6 +92,137 @@ export function verifyInvoicePdfToken(
   const providedBuf = Buffer.from(token, 'utf8');
   if (expectedBuf.length !== providedBuf.length) return false;
   return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+const TABLE_SESSION_AUDIENCE = 'bhojantech-customer-table';
+const ORDER_SESSION_AUDIENCE = 'bhojantech-customer-order';
+const CUSTOMER_TOKEN_ISSUER = 'bhojantech-api';
+
+export interface TableSessionTokenPayload {
+  typ: 'TABLE_SESSION';
+  restaurantId: string;
+  branchId?: string;
+  tableId: string;
+  tableNumber: string;
+  qrVersion: number;
+}
+
+export interface OrderSessionTokenPayload {
+  typ: 'ORDER_SESSION';
+  orderId: string;
+  restaurantId: string;
+  tableId?: string;
+}
+
+function getCustomerSessionSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('FATAL: JWT_SECRET environment variable must be set');
+  }
+  return secret;
+}
+
+export function signTableQr(restaurantId: string, tableId: string, qrVersion = 1): string {
+  return crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`qr_table:${restaurantId}:${tableId}:${qrVersion}`)
+    .digest('base64url');
+}
+
+export function verifyTableQrSignature(
+  restaurantId: string,
+  tableId: string,
+  qrVersion: number,
+  sig: string | undefined
+): boolean {
+  if (!sig || typeof sig !== 'string' || !Number.isInteger(qrVersion) || qrVersion < 1) {
+    return false;
+  }
+  const expected = signTableQr(restaurantId, tableId, qrVersion);
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(sig.trim(), 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+export function buildSignedTableQrUrl(
+  baseUrl: string,
+  restaurantId: string,
+  tableId: string,
+  qrVersion = 1
+): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  const sig = signTableQr(restaurantId, tableId, qrVersion);
+  return `${base}/table/${restaurantId}/${tableId}?v=${qrVersion}&sig=${sig}`;
+}
+
+export function mintTableSessionToken(payload: Omit<TableSessionTokenPayload, 'typ'>): string {
+  return jwt.sign(
+    { typ: 'TABLE_SESSION', ...payload },
+    getCustomerSessionSecret(),
+    {
+      algorithm: 'HS256',
+      expiresIn: '6h',
+      issuer: CUSTOMER_TOKEN_ISSUER,
+      audience: TABLE_SESSION_AUDIENCE,
+    }
+  );
+}
+
+export function verifyTableSessionToken(token: string | undefined): TableSessionTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const decoded = jwt.verify(token.trim(), getCustomerSessionSecret(), {
+      algorithms: ['HS256'],
+      issuer: CUSTOMER_TOKEN_ISSUER,
+      audience: TABLE_SESSION_AUDIENCE,
+    }) as Partial<TableSessionTokenPayload>;
+    if (
+      decoded?.typ !== 'TABLE_SESSION' ||
+      typeof decoded.restaurantId !== 'string' ||
+      typeof decoded.tableId !== 'string' ||
+      typeof decoded.qrVersion !== 'number'
+    ) {
+      return null;
+    }
+    return decoded as TableSessionTokenPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function mintOrderSessionToken(payload: Omit<OrderSessionTokenPayload, 'typ'>): string {
+  return jwt.sign(
+    { typ: 'ORDER_SESSION', ...payload },
+    getCustomerSessionSecret(),
+    {
+      algorithm: 'HS256',
+      expiresIn: '12h',
+      issuer: CUSTOMER_TOKEN_ISSUER,
+      audience: ORDER_SESSION_AUDIENCE,
+    }
+  );
+}
+
+export function verifyOrderSessionToken(token: string | undefined): OrderSessionTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const decoded = jwt.verify(token.trim(), getCustomerSessionSecret(), {
+      algorithms: ['HS256'],
+      issuer: CUSTOMER_TOKEN_ISSUER,
+      audience: ORDER_SESSION_AUDIENCE,
+    }) as Partial<OrderSessionTokenPayload>;
+    if (
+      decoded?.typ !== 'ORDER_SESSION' ||
+      typeof decoded.orderId !== 'string' ||
+      typeof decoded.restaurantId !== 'string'
+    ) {
+      return null;
+    }
+    return decoded as OrderSessionTokenPayload;
+  } catch {
+    return null;
+  }
 }
 
 /**

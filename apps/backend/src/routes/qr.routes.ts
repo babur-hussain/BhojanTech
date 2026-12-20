@@ -1,13 +1,19 @@
 import express, { Router } from 'express';
-import { generateTableQrCodeSVG, downloadAllTableQRsPDF } from '../controllers/qrController';
-import { requireAuth as authenticate } from '../middleware/auth.middleware';
+import {
+  generateTableQrCodeSVG,
+  downloadAllTableQRsPDF,
+  rotateTableQr,
+} from '../controllers/qrController';
+import { requireAuth, requirePermission } from '../middleware/auth.middleware';
+import { Permission } from '@restaurant/types';
 
 const router: Router = express.Router();
 
-// Public: Fetch specific QR as SVG image
-router.get('/table-sv/:tableId', generateTableQrCodeSVG);
+// All QR endpoints generate/rotate table credentials and require authenticated staff access
+router.use(requireAuth);
 
-// Protected: Owner downloads all QR codes as a PDF grid
-router.get('/download/restaurant/:restaurantId', authenticate, downloadAllTableQRsPDF);
+router.get('/table-sv/:tableId', requirePermission(Permission.TABLE_MANAGE), generateTableQrCodeSVG);
+router.post('/table/:tableId/rotate', requirePermission(Permission.TABLE_MANAGE), rotateTableQr);
+router.get('/download/restaurant/:restaurantId', requirePermission(Permission.TABLE_MANAGE), downloadAllTableQRsPDF);
 
 export default router;

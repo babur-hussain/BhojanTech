@@ -4,6 +4,7 @@ import axios from 'axios';
 const API_URL = import.meta.env.VITE_API_URL || 'https://server.bhojantech.lfvs.in/api';
 
 import { useAuthStore } from '../store/authStore';
+import { useCartStore } from '../store/cartStore';
 
 export const api = axios.create({
     baseURL: API_URL,
@@ -44,21 +45,42 @@ api.interceptors.request.use((config) => {
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
     }
+    const tableSessionToken = useCartStore.getState().tableSessionToken;
+    if (tableSessionToken) {
+        config.headers['x-table-token'] = tableSessionToken;
+    }
     return config;
 });
 
-export const fetchMenu = async (restaurantId: string) => {
-    const { data } = await api.get(`/menu/public/${restaurantId}`);
+export const verifyTableQrSession = async (params: {
+    restaurantId: string;
+    tableId: string;
+    v: string | number;
+    sig: string;
+}) => {
+    const { data } = await api.post('/online-orders/table-session/verify', params);
+    return data;
+};
+
+export const fetchMenu = async (restaurantId: string, branchId?: string | null) => {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    const { data } = await api.get(`/menu/public/${restaurantId}${query}`);
     return data;
 };
 
 export const createOrder = async (orderData: any) => {
     const res = await api.post('/online-orders/create', orderData);
+    if (res.data?.orderId && res.data?.orderSessionToken) {
+        useCartStore.getState().setOrderToken(String(res.data.orderId), res.data.orderSessionToken);
+    }
     return res.data;
 };
 
 export const getOrderStatus = async (orderId: string) => {
-    const res = await api.get(`/online-orders/${orderId}/status`);
+    const orderToken = useCartStore.getState().getOrderToken(orderId);
+    const res = await api.get(`/online-orders/${orderId}/status`, {
+        headers: orderToken ? { 'x-order-token': orderToken } : undefined,
+    });
     return res.data;
 };
 
@@ -93,12 +115,18 @@ export const getMyOrders = async () => {
 };
 
 export const payOnlineOrder = async (orderId: string) => {
-    const { data } = await api.post(`/online-orders/${orderId}/pay`);
+    const orderToken = useCartStore.getState().getOrderToken(orderId);
+    const { data } = await api.post(`/online-orders/${orderId}/pay`, undefined, {
+        headers: orderToken ? { 'x-order-token': orderToken } : undefined,
+    });
     return data;
 };
 
 export const requestBill = async (orderId: string) => {
-    const { data } = await api.post(`/online-orders/${orderId}/request-bill`);
+    const orderToken = useCartStore.getState().getOrderToken(orderId);
+    const { data } = await api.post(`/online-orders/${orderId}/request-bill`, undefined, {
+        headers: orderToken ? { 'x-order-token': orderToken } : undefined,
+    });
     return data;
 };
 

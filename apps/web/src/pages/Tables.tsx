@@ -148,9 +148,14 @@ export default function Tables() {
     if (!user?.restaurantId) return;
     try {
       setIsDownloading(true);
-      const response = await api.get(`/qr/download/restaurant/${user.restaurantId}`, {
-        responseType: 'blob',
-      });
+      const branchQuery =
+        selectedBranchId && selectedBranchId !== 'all' ? `?branchId=${selectedBranchId}` : '';
+      const response = await api.get(
+        `/qr/download/restaurant/${user.restaurantId}${branchQuery}`,
+        {
+          responseType: 'blob',
+        }
+      );
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
@@ -163,6 +168,50 @@ export default function Tables() {
       toast.error('Failed to download QR PDF. Please ensure you have the correct permissions.');
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleDownloadSingleTableQR = async () => {
+    if (!editingTable) return;
+    const tId = editingTable._id || editingTable.id;
+    if (!tId) return;
+    try {
+      const response = await api.get(`/qr/table-sv/${tId}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'image/svg+xml' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `QR_${formatTableLabel(editingTable.number).replace(/\s+/g, '_')}.svg`);
+      document.body.appendChild(link);
+      link.click();
+      if (link.parentNode) link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Failed to download table QR');
+    }
+  };
+
+  const handleRotateTableQR = async () => {
+    if (!editingTable) return;
+    const tId = editingTable._id || editingTable.id;
+    if (!tId) return;
+    const ok = await confirmDialog(
+      `Regenerate QR for ${formatTableLabel(editingTable.number)}? Any previously printed or saved QR links for this table will stop working immediately.`,
+      {
+        title: 'Regenerate Table QR',
+        confirmText: 'Regenerate QR',
+        destructive: true,
+      }
+    );
+    if (!ok) return;
+    try {
+      setIsSubmitting(true);
+      await api.post(`/qr/table/${tId}/rotate`);
+      toast.success(`QR regenerated for ${formatTableLabel(editingTable.number)}. Download fresh QR before printing.`);
+      await fetchTables();
+    } catch {
+      toast.error('Failed to regenerate table QR');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1204,6 +1253,28 @@ export default function Tables() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="rounded-xl bg-[#F5F5F7] border border-black/[0.06] p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] text-[#6E6E73]">
+                  <span className="font-semibold text-[#1D1D1F]">Signed QR Code</span> · Tamper-proof link
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadSingleTableQR}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/[0.08] text-[11px] font-semibold text-[#1D1D1F] hover:bg-gray-50"
+                  >
+                    <QrCode size={12} /> SVG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRotateTableQR}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/[0.08] text-[11px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                  >
+                    Regenerate QR
+                  </button>
+                </div>
               </div>
               <div className="flex justify-between items-center pt-2">
                 <button

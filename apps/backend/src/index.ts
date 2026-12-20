@@ -57,7 +57,7 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type,Authorization,X-Request-Id,x-branch-id,X-XSRF-TOKEN,X-Client-Platform'
+      'Content-Type,Authorization,X-Request-Id,x-branch-id,X-XSRF-TOKEN,X-Client-Platform,x-table-token,x-order-token'
     );
     res.setHeader('Access-Control-Max-Age', '86400'); // Cache preflight for 24h
   }
@@ -230,7 +230,11 @@ io.on('connection', (socket) => {
 
   socket.on('join_order', async (orderId: unknown) => {
     const user = (socket as any).user;
-    if (!user) {
+    const customerScope = (socket as any).customerScope as
+      | { tableId?: string; orderId?: string; restaurantId: string; qrVersion?: number }
+      | undefined;
+
+    if (!user && !customerScope) {
       return socket.emit('error', 'Unauthorized');
     }
     // Validate orderId is a valid MongoDB ObjectId string
@@ -239,9 +243,37 @@ io.on('connection', (socket) => {
     }
     try {
       const { Order } = await import('./models/Order');
-      const allowed = user.role === 'SUPER_OWNER'
-        ? await Order.exists({ _id: orderId })
-        : await Order.exists({ _id: orderId, restaurantId: user.restaurantId });
+      let allowed = false;
+      if (user) {
+        allowed = Boolean(
+          user.role === 'SUPER_OWNER'
+            ? await Order.exists({ _id: orderId })
+            : await Order.exists({ _id: orderId, restaurantId: user.restaurantId })
+        );
+      } else if (customerScope) {
+        if (customerScope.orderId && customerScope.orderId === orderId) {
+          allowed = Boolean(
+            await Order.exists({ _id: orderId, restaurantId: customerScope.restaurantId })
+          );
+        } else if (customerScope.tableId) {
+          const { Table } = await import('./models/Table');
+          const tbl: any = await Table.findOne({
+            _id: customerScope.tableId,
+            restaurantId: customerScope.restaurantId,
+          })
+            .select('qrVersion')
+            .lean();
+          if (tbl && (tbl.qrVersion ?? 1) === customerScope.qrVersion) {
+            allowed = Boolean(
+              await Order.exists({
+                _id: orderId,
+                restaurantId: customerScope.restaurantId,
+                tableId: customerScope.tableId,
+              })
+            );
+          }
+        }
+      }
       if (!allowed) {
         return socket.emit('error', 'Unauthorized to join this order room');
       }
