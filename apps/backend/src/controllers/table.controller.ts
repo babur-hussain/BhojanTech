@@ -83,7 +83,10 @@ export const updateTable = async (req: AuthRequest, res: Response) => {
     }
     const query = getBaseQuery(req);
     query._id = req.params.id;
-    const updateFields: Record<string, any> = { number, capacity, branchId };
+    const updateFields: Record<string, any> = {};
+    if (number !== undefined) updateFields.number = number;
+    if (capacity !== undefined) updateFields.capacity = capacity;
+    if (branchId !== undefined) updateFields.branchId = branchId;
     if (typeof section === 'string') {
       updateFields.section = section.trim().slice(0, 60) || 'Main Hall';
     }
@@ -116,6 +119,59 @@ export const deleteTable = async (req: AuthRequest, res: Response) => {
 
     getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'TABLE_DELETED', tableId: table._id });
     return res.json({ success: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
+
+export const bulkUpdateTableSection = async (req: AuthRequest, res: Response) => {
+  try {
+    const { tableIds, renameFrom, section } = req.body || {};
+    if (typeof section !== 'string' || !section.trim()) {
+      return res.status(400).json({ error: 'Target group name is required' });
+    }
+    const targetSection = section.trim().slice(0, 60);
+    const query = getBaseQuery(req);
+
+    if (Array.isArray(tableIds) && tableIds.length > 0) {
+      const validIds = tableIds.filter((id) => typeof id === 'string' && mongoose.Types.ObjectId.isValid(id));
+      if (validIds.length === 0) {
+        return res.status(400).json({ error: 'No valid table IDs provided' });
+      }
+      query._id = { $in: validIds };
+    } else if (typeof renameFrom === 'string' && renameFrom.trim()) {
+      const fromName = renameFrom.trim();
+      if (fromName === 'Main Hall') {
+        query.$or = [
+          { section: 'Main Hall' },
+          { section: { $exists: false } },
+          { section: null },
+          { section: '' },
+        ];
+      } else {
+        query.section = fromName;
+      }
+    } else {
+      return res.status(400).json({ error: 'Provide tableIds or renameFrom' });
+    }
+
+    const affected = await Table.find(query).select('_id branchId').lean();
+    const result = await Table.updateMany(query, { $set: { section: targetSection } });
+
+    const branchIds = Array.from(new Set(affected.map((t) => String(t.branchId)).filter(Boolean)));
+    const io = getIO();
+    for (const bId of branchIds) {
+      io?.to(`restaurant_${req.user!.restaurantId}_branch_${bId}`).emit('table_update', {
+        type: 'TABLE_GROUP_UPDATED',
+        section: targetSection,
+      });
+    }
+
+    return res.json({
+      success: true,
+      updatedCount: result.modifiedCount ?? affected.length,
+      section: targetSection,
+    });
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
   }

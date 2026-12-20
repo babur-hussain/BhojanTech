@@ -15,6 +15,10 @@ import {
   ShoppingBag,
   QrCode,
   Users,
+  Layers,
+  ChevronDown,
+  Pencil,
+  Check,
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { useBranchStore } from '../store/branchStore';
@@ -22,7 +26,18 @@ import { useSocket } from '../hooks/useSocket';
 import { toast, confirmDialog } from '../utils/feedback';
 import TablePosDrawer, { TableWithOrder } from '../components/tables/TablePosDrawer';
 
-const SECTION_PRESETS = ['Main Hall', 'AC', 'Non-AC', 'Terrace', 'Bar', 'VIP'];
+const SECTION_PRESETS = [
+  'Hall',
+  'Main Hall',
+  'Interior Hall',
+  'AC Hall',
+  'Non-AC Hall',
+  'First Floor',
+  'Second Floor',
+  'Terrace',
+  'Family Room',
+  'VIP Cabin',
+];
 
 type StatusFilter = 'ALL' | 'AVAILABLE' | 'RUNNING' | 'BILLED' | 'RESERVED';
 
@@ -64,6 +79,15 @@ export default function Tables() {
   const [newTable, setNewTable] = useState({ number: '', capacity: 4, section: 'Main Hall' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingTable, setEditingTable] = useState<TableWithOrder | null>(null);
+
+  // Table Grouping State
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
+  const [selectedGroupTableIds, setSelectedGroupTableIds] = useState<string[]>([]);
+  const [targetGroupName, setTargetGroupName] = useState('AC Hall');
+  const [renamingGroup, setRenamingGroup] = useState<{ from: string; to: string } | null>(null);
+  const [groupModalSourceFilter, setGroupModalSourceFilter] = useState<string>('ALL');
+  const [isSavingGroup, setIsSavingGroup] = useState(false);
 
   const fetchTables = useCallback(async () => {
     try {
@@ -301,6 +325,129 @@ export default function Tables() {
     return Array.from(set);
   }, [tables]);
 
+  const sectionStats = useMemo(() => {
+    const stats = new Map<string, { total: number; active: number; seats: number }>();
+    for (const t of tables) {
+      const sec = (t.section || 'Main Hall').trim() || 'Main Hall';
+      const cur = stats.get(sec) || { total: 0, active: 0, seats: 0 };
+      cur.total += 1;
+      cur.seats += Number(t.capacity || 0);
+      const st = getVisualState(t);
+      if (st === 'RUNNING' || st === 'BILLED') cur.active += 1;
+      stats.set(sec, cur);
+    }
+    return stats;
+  }, [tables]);
+
+  const toggleSectionCollapse = (secName: string) => {
+    setCollapsedSections((prev) => ({ ...prev, [secName]: !prev[secName] }));
+  };
+
+  const openGroupModal = (initialTarget?: string) => {
+    setSelectedGroupTableIds([]);
+    setRenamingGroup(null);
+    setGroupModalSourceFilter('ALL');
+    if (initialTarget) {
+      setTargetGroupName(initialTarget);
+    } else {
+      const nextPreset =
+        SECTION_PRESETS.find((p) => !sections.includes(p)) || sections[0] || 'AC Hall';
+      setTargetGroupName(nextPreset);
+    }
+    setIsGroupModalOpen(true);
+  };
+
+  const handleBulkAssignGroup = async () => {
+    const cleanTarget = targetGroupName.trim();
+    if (!cleanTarget) {
+      toast.warning('Enter or choose a group name');
+      return;
+    }
+    if (selectedGroupTableIds.length === 0) {
+      toast.warning('Select at least one table to assign');
+      return;
+    }
+    try {
+      setIsSavingGroup(true);
+      try {
+        await api.patch('/tables/bulk-section', {
+          tableIds: selectedGroupTableIds,
+          section: cleanTarget,
+        });
+      } catch (err: any) {
+        if (err?.response?.status === 404) {
+          const byId = new Map(tables.map((t) => [t._id || t.id || '', t]));
+          await Promise.all(
+            selectedGroupTableIds.map((id) => {
+              const t = byId.get(id);
+              return api.put(`/tables/${id}`, {
+                number: t?.number,
+                capacity: t?.capacity,
+                branchId: t?.branchId,
+                section: cleanTarget,
+              });
+            })
+          );
+        } else {
+          throw err;
+        }
+      }
+      toast.success(
+        `Moved ${selectedGroupTableIds.length} table${selectedGroupTableIds.length !== 1 ? 's' : ''} to ${cleanTarget}`
+      );
+      setSelectedGroupTableIds([]);
+      await fetchTables();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Failed to update table group');
+    } finally {
+      setIsSavingGroup(false);
+    }
+  };
+
+  const handleRenameGroup = async (fromName: string, toName: string) => {
+    const cleanTo = toName.trim();
+    if (!cleanTo || cleanTo === fromName) {
+      setRenamingGroup(null);
+      return;
+    }
+    try {
+      setIsSavingGroup(true);
+      try {
+        await api.patch('/tables/bulk-section', {
+          renameFrom: fromName,
+          section: cleanTo,
+        });
+      } catch (err: any) {
+        if (err?.response?.status === 404) {
+          const matching = tables.filter(
+            (t) => ((t.section || 'Main Hall').trim() || 'Main Hall') === fromName
+          );
+          await Promise.all(
+            matching.map((t) =>
+              api.put(`/tables/${t._id || t.id}`, {
+                number: t.number,
+                capacity: t.capacity,
+                branchId: t.branchId,
+                section: cleanTo,
+              })
+            )
+          );
+        } else {
+          throw err;
+        }
+      }
+      if (sectionFilter === fromName) setSectionFilter(cleanTo);
+      if (targetGroupName === fromName) setTargetGroupName(cleanTo);
+      setRenamingGroup(null);
+      toast.success(`Renamed group "${fromName}" → "${cleanTo}"`);
+      await fetchTables();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Failed to rename group');
+    } finally {
+      setIsSavingGroup(false);
+    }
+  };
+
   const filteredTables = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tables.filter((t) => {
@@ -393,7 +540,25 @@ export default function Tables() {
 
           <button
             type="button"
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() => openGroupModal()}
+            disabled={tables.length === 0 || isAllBranches}
+            title={isAllBranches ? 'Select a specific branch to organise table groups' : ''}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1D1D1F] bg-white hover:bg-gray-50 border border-black/[0.08] rounded-xl transition-all shadow-apple-sm disabled:opacity-45"
+          >
+            <Layers size={14} className="text-maroon" />
+            Table Groups
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNewTable({
+                number: '',
+                capacity: 4,
+                section: sectionFilter !== 'ALL' ? sectionFilter : sections[0] || 'Main Hall',
+              });
+              setIsAddModalOpen(true);
+            }}
             disabled={isAllBranches}
             title={isAllBranches ? 'Select a specific branch to add tables' : ''}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-xl transition-all shadow-apple-sm ${
@@ -439,59 +604,44 @@ export default function Tables() {
         </div>
       )}
 
-      {/* Segmented Status Filter + Section Filter + Search */}
-      <div className="bg-white rounded-2xl border border-black/[0.06] shadow-apple-sm p-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="bg-[#F2F2F4] p-1 rounded-xl flex flex-wrap items-center gap-0.5">
-          {(
-            [
-              { id: 'ALL', label: 'All', dot: 'bg-gray-400' },
-              { id: 'AVAILABLE', label: 'Available', dot: 'bg-emerald-500' },
-              { id: 'RUNNING', label: 'Running', dot: 'bg-sky-500' },
-              { id: 'BILLED', label: 'Billed', dot: 'bg-emerald-600' },
-              { id: 'RESERVED', label: 'Reserved', dot: 'bg-amber-500' },
-            ] as const
-          ).map((pill) => {
-            const active = statusFilter === pill.id;
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setStatusFilter(pill.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all ${
-                  active
-                    ? 'bg-white text-[#1D1D1F] font-semibold shadow-sm'
-                    : 'text-[#6E6E73] hover:text-[#1D1D1F] font-medium'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${pill.dot}`} />
-                <span>{pill.label}</span>
-                <span
-                  className={`tabular-nums text-[11px] ${
-                    active ? 'text-[#6E6E73]' : 'text-gray-400'
+      {/* Segmented Status Filter + Floor Group Strip + Search */}
+      <div className="bg-white rounded-2xl border border-black/[0.06] shadow-apple-sm p-2.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#F2F2F4] p-1 rounded-xl flex flex-wrap items-center gap-0.5">
+            {(
+              [
+                { id: 'ALL', label: 'All', dot: 'bg-gray-400' },
+                { id: 'AVAILABLE', label: 'Available', dot: 'bg-emerald-500' },
+                { id: 'RUNNING', label: 'Running', dot: 'bg-sky-500' },
+                { id: 'BILLED', label: 'Billed', dot: 'bg-emerald-600' },
+                { id: 'RESERVED', label: 'Reserved', dot: 'bg-amber-500' },
+              ] as const
+            ).map((pill) => {
+              const active = statusFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all ${
+                    active
+                      ? 'bg-white text-[#1D1D1F] font-semibold shadow-sm'
+                      : 'text-[#6E6E73] hover:text-[#1D1D1F] font-medium'
                   }`}
                 >
-                  {counts[pill.id]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {sections.length > 1 && (
-            <select
-              value={sectionFilter}
-              onChange={(e) => setSectionFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs font-medium text-[#1D1D1F] bg-[#F5F5F7] border border-black/[0.06] rounded-xl focus:outline-none focus:bg-white focus:border-maroon/40"
-            >
-              <option value="ALL">All Floor Sections</option>
-              {sections.map((sec) => (
-                <option key={sec} value={sec}>
-                  {sec}
-                </option>
-              ))}
-            </select>
-          )}
+                  <span className={`w-1.5 h-1.5 rounded-full ${pill.dot}`} />
+                  <span>{pill.label}</span>
+                  <span
+                    className={`tabular-nums text-[11px] ${
+                      active ? 'text-[#6E6E73]' : 'text-gray-400'
+                    }`}
+                  >
+                    {counts[pill.id]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
           <div className="relative">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -500,7 +650,7 @@ export default function Tables() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Find table or guest..."
-              className="pl-8 pr-7 py-1.5 text-xs text-[#1D1D1F] bg-[#F5F5F7] border border-black/[0.06] rounded-xl focus:outline-none focus:bg-white focus:border-maroon/40 focus:ring-2 focus:ring-maroon/10 w-48 transition-all"
+              className="pl-8 pr-7 py-1.5 text-xs text-[#1D1D1F] bg-[#F5F5F7] border border-black/[0.06] rounded-xl focus:outline-none focus:bg-white focus:border-maroon/40 focus:ring-2 focus:ring-maroon/10 w-52 transition-all"
             />
             {searchQuery && (
               <button
@@ -514,6 +664,66 @@ export default function Tables() {
             )}
           </div>
         </div>
+
+        {tables.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/[0.05]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6E6E73] mr-1">
+                <Layers size={12} className="text-maroon/80" />
+                Groups:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSectionFilter('ALL')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
+                  sectionFilter === 'ALL'
+                    ? 'bg-[#1D1D1F] text-white border-[#1D1D1F]'
+                    : 'bg-[#F5F5F7] text-[#1D1D1F] border-transparent hover:bg-black/[0.06]'
+                }`}
+              >
+                <span>All Groups</span>
+                <span className={`text-[10px] tabular-nums ${sectionFilter === 'ALL' ? 'text-white/75' : 'text-[#6E6E73]'}`}>
+                  {tables.length}
+                </span>
+              </button>
+              {sections.map((sec) => {
+                const st = sectionStats.get(sec);
+                const active = sectionFilter === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setSectionFilter(sec)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
+                      active
+                        ? 'bg-maroon text-white border-maroon shadow-xs'
+                        : 'bg-[#F5F5F7] text-[#1D1D1F] border-transparent hover:bg-black/[0.06]'
+                    }`}
+                  >
+                    {st && st.active > 0 && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : 'bg-sky-500'}`} />
+                    )}
+                    <span>{sec}</span>
+                    <span className={`text-[10px] tabular-nums ${active ? 'text-white/80' : 'text-[#6E6E73]'}`}>
+                      {st?.total ?? 0}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {!isAllBranches && (
+              <button
+                type="button"
+                onClick={() => openGroupModal()}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-maroon hover:text-maroon/80 px-2.5 py-1 rounded-lg hover:bg-maroon/[0.06] transition-colors"
+              >
+                <Pencil size={11} />
+                Organise Groups
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Floor Grid */}
@@ -546,27 +756,61 @@ export default function Tables() {
               const s = getVisualState(t);
               return s === 'RUNNING' || s === 'BILLED';
             }).length;
+            const secSeats = secTables.reduce((sum, t) => sum + Number(t.capacity || 0), 0);
+            const isCollapsed = !!collapsedSections[secName];
 
             return (
               <section key={secName} className="space-y-3.5">
-                <div className="flex items-center gap-3 px-0.5">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3 px-0.5 group/sec">
+                  <button
+                    type="button"
+                    onClick={() => toggleSectionCollapse(secName)}
+                    className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity"
+                  >
+                    <ChevronDown
+                      size={15}
+                      className={`text-[#6E6E73] transition-transform duration-150 ${
+                        isCollapsed ? '-rotate-90' : ''
+                      }`}
+                    />
                     <h2 className="text-[13px] font-semibold text-[#1D1D1F] tracking-tight">
                       {secName}
                     </h2>
                     <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-black/[0.05] text-[#6E6E73] tabular-nums">
-                      {secTables.length}
+                      {secTables.length} · {secSeats} seats
                     </span>
                     {secActiveCount > 0 && (
                       <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-sky-50 text-sky-700 border border-sky-200/70 tabular-nums">
                         {secActiveCount} active
                       </span>
                     )}
-                  </div>
+                  </button>
                   <div className="h-px flex-1 bg-black/[0.06]" />
+                  {!isAllBranches && (
+                    <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/sec:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewTable({ number: '', capacity: 4, section: secName });
+                          setIsAddModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] bg-white border border-black/[0.06] rounded-lg shadow-xs"
+                      >
+                        <Plus size={11} /> Add to group
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openGroupModal(secName)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#6E6E73] hover:text-maroon bg-white border border-black/[0.06] rounded-lg shadow-xs"
+                      >
+                        <Layers size={11} /> Assign
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
+                {!isCollapsed && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
                   {secTables.map((table) => {
                     const tId = table._id || table.id;
                     const label = formatTableLabel(table.number);
@@ -737,7 +981,8 @@ export default function Tables() {
                       </div>
                     );
                   })}
-                </div>
+                  </div>
+                )}
               </section>
             );
           })}
@@ -987,6 +1232,272 @@ export default function Tables() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Organise Table Groups Modal */}
+      {isGroupModalOpen && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-apple-float border border-black/[0.08] overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-black/[0.06]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-maroon/10 flex items-center justify-center">
+                  <Layers size={18} className="text-maroon" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#1D1D1F]">Organise Table Groups</h2>
+                  <p className="text-xs text-[#6E6E73]">
+                    Group tables by hall, floor, AC zone, or cabin — move multiple tables in one click.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsGroupModalOpen(false)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 overflow-y-auto">
+              {/* Current Groups with inline rename */}
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73] mb-2">
+                  Current Groups ({sections.length})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {sections.map((sec) => {
+                    const count = sectionStats.get(sec)?.total ?? 0;
+                    const isRenaming = renamingGroup?.from === sec;
+                    if (isRenaming) {
+                      return (
+                        <div
+                          key={sec}
+                          className="inline-flex items-center gap-1 bg-white border border-maroon rounded-xl px-2 py-1 shadow-xs"
+                        >
+                          <input
+                            autoFocus
+                            type="text"
+                            value={renamingGroup.to}
+                            onChange={(e) =>
+                              setRenamingGroup({ from: sec, to: e.target.value })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleRenameGroup(sec, renamingGroup.to);
+                              } else if (e.key === 'Escape') {
+                                setRenamingGroup(null);
+                              }
+                            }}
+                            className="text-xs font-medium text-[#1D1D1F] w-32 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingGroup}
+                            onClick={() => handleRenameGroup(sec, renamingGroup.to)}
+                            className="p-1 rounded-md bg-maroon text-white hover:bg-maroon/90"
+                            title="Save group name"
+                          >
+                            <Check size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingGroup(null)}
+                            className="p-1 rounded-md text-gray-400 hover:text-gray-700"
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        key={sec}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs border transition-colors ${
+                          targetGroupName === sec
+                            ? 'bg-maroon/10 border-maroon/30 text-maroon font-semibold'
+                            : 'bg-[#F5F5F7] border-black/[0.05] text-[#1D1D1F]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setTargetGroupName(sec)}
+                          className="hover:underline text-left"
+                        >
+                          {sec} <span className="opacity-65 tabular-nums">({count})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenamingGroup({ from: sec, to: sec })}
+                          className="p-0.5 text-gray-400 hover:text-maroon rounded transition-colors"
+                          title={`Rename ${sec}`}
+                        >
+                          <Pencil size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 1: Target Group Name */}
+              <div className="bg-[#F5F5F7]/70 rounded-2xl p-4 border border-black/[0.05] space-y-3">
+                <label className="block text-xs font-semibold text-[#1D1D1F]">
+                  1. Target Group Name
+                </label>
+                <input
+                  type="text"
+                  value={targetGroupName}
+                  onChange={(e) => setTargetGroupName(e.target.value)}
+                  placeholder="e.g. AC Hall, Interior Hall, First Floor, Second Floor"
+                  className="w-full bg-white border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-maroon/15 focus:border-maroon"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {SECTION_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setTargetGroupName(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                        targetGroupName === preset
+                          ? 'bg-maroon text-white border-maroon font-semibold'
+                          : 'bg-white border-black/[0.08] text-[#6E6E73] hover:text-[#1D1D1F]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Step 2: Select Tables */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#1D1D1F]">
+                    2. Select Tables to Move ({selectedGroupTableIds.length} selected)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {sections.length > 1 && (
+                      <select
+                        value={groupModalSourceFilter}
+                        onChange={(e) => setGroupModalSourceFilter(e.target.value)}
+                        className="px-2.5 py-1 text-[11px] font-medium bg-[#F5F5F7] border border-black/[0.06] rounded-lg focus:outline-none"
+                      >
+                        <option value="ALL">From All Groups</option>
+                        {sections.map((s) => (
+                          <option key={s} value={s}>
+                            From: {s}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const visibleIds = tables
+                          .filter(
+                            (t) =>
+                              groupModalSourceFilter === 'ALL' ||
+                              ((t.section || 'Main Hall').trim() || 'Main Hall') ===
+                                groupModalSourceFilter
+                          )
+                          .map((t) => t._id || t.id || '')
+                          .filter(Boolean);
+                        setSelectedGroupTableIds(visibleIds);
+                      }}
+                      className="text-[11px] font-semibold text-maroon hover:underline"
+                    >
+                      Select All
+                    </button>
+                    {selectedGroupTableIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupTableIds([])}
+                        className="text-[11px] font-medium text-[#6E6E73] hover:text-[#1D1D1F]"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                  {tables
+                    .filter(
+                      (t) =>
+                        groupModalSourceFilter === 'ALL' ||
+                        ((t.section || 'Main Hall').trim() || 'Main Hall') ===
+                          groupModalSourceFilter
+                    )
+                    .map((t) => {
+                      const tId = t._id || t.id || '';
+                      const selected = selectedGroupTableIds.includes(tId);
+                      const curSec = (t.section || 'Main Hall').trim() || 'Main Hall';
+                      return (
+                        <button
+                          key={tId}
+                          type="button"
+                          onClick={() =>
+                            setSelectedGroupTableIds((prev) =>
+                              prev.includes(tId)
+                                ? prev.filter((id) => id !== tId)
+                                : [...prev, tId]
+                            )
+                          }
+                          className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                            selected
+                              ? 'bg-maroon/[0.06] border-maroon text-[#1D1D1F] shadow-xs'
+                              : 'bg-white border-black/[0.08] hover:border-black/20 text-[#1D1D1F]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">
+                              {formatTableLabel(t.number)}
+                            </div>
+                            <div className="text-[10px] text-[#6E6E73] truncate">
+                              {t.capacity} seats · {curSec}
+                            </div>
+                          </div>
+                          <div
+                            className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 border ${
+                              selected
+                                ? 'bg-maroon border-maroon text-white'
+                                : 'border-gray-300 bg-white'
+                            }`}
+                          >
+                            {selected && <Check size={11} strokeWidth={3} />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-black/[0.06] bg-[#FAFAFB] flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setIsGroupModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[#1D1D1F] border border-black/[0.1] bg-white hover:bg-gray-50"
+              >
+                Done
+              </button>
+              <button
+                type="button"
+                disabled={isSavingGroup || selectedGroupTableIds.length === 0 || !targetGroupName.trim()}
+                onClick={handleBulkAssignGroup}
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-maroon text-white hover:bg-maroon/90 disabled:opacity-45 shadow-apple-sm transition-all"
+              >
+                {isSavingGroup
+                  ? 'Updating...'
+                  : `Move ${selectedGroupTableIds.length || ''} Table${
+                      selectedGroupTableIds.length === 1 ? '' : 's'
+                    } → ${targetGroupName.trim() || 'Group'}`}
+              </button>
+            </div>
           </div>
         </div>
       )}
