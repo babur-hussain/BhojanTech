@@ -435,17 +435,6 @@ export default function SetupRestaurant() {
     return () => clearTimeout(t);
   }, [operations, restaurantReady, saveOperations]);
 
-  if (authLoading || hydrating) {
-    return <PageLoader />;
-  }
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  const currentStep = ONBOARDING_STEPS[stepIndex];
-  const isLastStep = stepIndex === ONBOARDING_STEPS.length - 1;
-
   const markStepCompleted = useCallback((id: OnboardingStepId) => {
     setCompletedSteps((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
@@ -494,6 +483,17 @@ export default function SetupRestaurant() {
       completedSteps,
     ]
   );
+
+  if (authLoading || hydrating) {
+    return <PageLoader />;
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const currentStep = ONBOARDING_STEPS[stepIndex];
+  const isLastStep = stepIndex === ONBOARDING_STEPS.length - 1;
 
   const flushCurrentStepBeforeNav = async () => {
     if (!restaurantReady) return;
