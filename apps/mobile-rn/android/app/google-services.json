@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "546344163655-qsatg69tqvdfd8kom6p68cg3chvcd4ii.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.restaurantsos.app",
+            "certificate_hash": "974c016cd6edbc1018e44ec449244256f906ae11"
+          }
+        },
+        {
           "client_id": "546344163655-o5b9645chs8s0tubd087046djrspb1cf.apps.googleusercontent.com",
           "client_type": 3
         }
