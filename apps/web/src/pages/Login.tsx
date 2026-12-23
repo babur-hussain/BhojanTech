@@ -262,7 +262,7 @@ export default function Login() {
               </div>
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-saffron">RestoOS</p>
-                <h1 className="text-lg font-extrabold text-maroon leading-tight">Indian Restaurant OS</h1>
+                <h1 className="text-lg font-extrabold text-maroon leading-tight">Restaurant OS</h1>
               </div>
             </div>
 
@@ -322,7 +322,7 @@ export default function Login() {
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-widest text-saffron">RestoOS</p>
-              <h1 className="text-xl font-extrabold text-maroon leading-tight">Indian Restaurant OS</h1>
+              <h1 className="text-xl font-extrabold text-maroon leading-tight">Restaurant OS</h1>
             </div>
           </div>
 

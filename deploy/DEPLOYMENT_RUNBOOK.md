@@ -1,5 +1,5 @@
 # AWS Production Deployment Runbook
-This runbook details the end-to-end process for deploying the Indian Restaurant Management System on AWS.
+This runbook details the end-to-end process for deploying Restaurant OS on AWS.
 
 ## Architecture 
 - **EC2:** t3.medium running Nginx and Node.js (PM2 Cluster Mode, 4 workers)

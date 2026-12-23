@@ -2,7 +2,7 @@
   "name": "indian-restaurant-system",
   "version": "1.0.0",
   "private": true,
-  "description": "Production-grade multi-tenant Indian Restaurant Management System",
+  "description": "Production-grade multi-tenant Restaurant OS",
   "packageManager": "pnpm@9.12.0",
   "engines": {
     "node": ">=20.0.0",

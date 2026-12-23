@@ -1,6 +1,6 @@
-# Indian Restaurant Management System
+# Restaurant OS
 
-A production-grade, multi-tenant monorepo for managing an Indian Restaurant.
+A production-grade, multi-tenant monorepo for managing a modern restaurant.
 
 ## Tech Stack
 - **Monorepo:** pnpm + Turborepo
