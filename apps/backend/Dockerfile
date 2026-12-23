@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY apps/backend/package.json ./apps/backend/package.json
 COPY packages ./packages
+COPY patches ./patches
 RUN pnpm install --no-frozen-lockfile --filter @restaurant/backend...
 
 COPY apps/backend ./apps/backend
