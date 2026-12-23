@@ -10,6 +10,7 @@ import { redis } from '../config/redis';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { verifyTableSessionToken } from '../utils/security';
 import { Table } from '../models/Table';
+import { resolveOutletContext } from '../utils/outletContext';
 
 const clearMenuCache = async (restaurantId?: string, branchId?: string | null) => {
   if (!restaurantId) return;
@@ -533,10 +534,22 @@ export const getPublicMenu = async (req: Request, res: Response) => {
     const items = await MenuItem.find(queryParams).lean();
     
     const Restaurant = mongoose.model('Restaurant');
-    const restaurant = await Restaurant.findById(restaurantId).lean();
+    const [restaurant, outletContext] = await Promise.all([
+      Restaurant.findById(restaurantId).lean(),
+      resolveOutletContext(restaurantId, branchId !== 'all' ? branchId : null),
+    ]);
 
     const result = {
       restaurant,
+      outletContext: {
+        currencyCode: outletContext.currencyCode,
+        currencySymbol: outletContext.currencySymbol,
+        locale: outletContext.locale,
+        timezone: outletContext.timezone,
+        countryCode: outletContext.countryCode,
+        decimals: outletContext.decimals,
+        taxConfig: outletContext.taxConfig,
+      },
       categories,
       items
     };

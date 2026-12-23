@@ -16,6 +16,7 @@ import { api, ApiError } from '../services/api';
 import { safeLogger } from './safeLogger';
 import { DEFAULT_PROGRAM_NAME, formatProgramTitle } from './strings';
 import type { CapabilitiesResponse, CapabilityFlags } from './types';
+import { setMobileCurrencyFormat } from '../utils/formatters';
 
 export type CapabilityStatus = 'IDLE' | 'LEGACY' | 'LOADED' | 'UNKNOWN' | 'AUTH_ERROR';
 
@@ -131,6 +132,13 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set, get) => ({
             const data = await api<CapabilitiesResponse>(Endpoints.ME_CAPABILITIES, {
                 timeoutMs: 10_000,
             });
+            if (data.outletContext?.currencyCode) {
+                setMobileCurrencyFormat({
+                    currencyCode: data.outletContext.currencyCode,
+                    locale: data.outletContext.locale,
+                    decimals: data.outletContext.decimals,
+                });
+            }
             set({
                 status: 'LOADED',
                 loaded: true,

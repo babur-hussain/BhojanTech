@@ -15,6 +15,7 @@ export const Menu = () => {
         tableDisplayNumber,
         clearTableSession,
         items,
+        setOutletContext,
     } = useCartStore();
     const navigate = useNavigate();
 
@@ -112,6 +113,17 @@ export const Menu = () => {
 
                 if (data.restaurant?.name) {
                     setRestaurantName(data.restaurant.name);
+                }
+                if (data.outletContext) {
+                    setOutletContext(data.outletContext);
+                } else if (data.restaurant) {
+                    setOutletContext({
+                        currencyCode: data.restaurant.currencyCode || 'INR',
+                        locale: data.restaurant.locale || 'en-IN',
+                        timezone: data.restaurant.timezone || 'Asia/Kolkata',
+                        countryCode: data.restaurant.countryCode || 'IN',
+                        taxConfig: data.restaurant.taxConfig,
+                    });
                 }
 
                 setCategories([{ _id: 'all', name: 'All' }, ...fetchedCategories]);

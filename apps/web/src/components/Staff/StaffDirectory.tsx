@@ -543,7 +543,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                 <>
                   <FormField label="Full Name" type="text" placeholder="Ravi Sharma" value={form.name}
                     onChange={v => setForm(p => ({ ...p, name: v }))} required />
-                  <FormField label="Phone (+91)" type="tel" placeholder="9XXXXXXXXX" value={form.phone}
+                  <FormField label="Phone" type="tel" placeholder="+1 415 555 0192 or 9876543210" value={form.phone}
                     onChange={v => setForm(p => ({ ...p, phone: v }))} required />
                   <FormField label="Email" type="email" placeholder="staff@restaurant.com" value={form.email}
                     onChange={v => setForm(p => ({ ...p, email: v }))} />

@@ -19,7 +19,8 @@ import {
   Loader2,
   StickyNote,
 } from 'lucide-react';
-import { formatMoney } from '../../utils/format';
+import { formatMoney, formatOutletDateTime } from '../../utils/format';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export interface OrderDetailsData {
   order: any;
@@ -50,13 +51,7 @@ const formatINR = (val: number | undefined | null) =>
 
 const formatDateTime = (d?: string | Date | null) => {
   if (!d) return '—';
-  return new Date(d).toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatOutletDateTime(d);
 };
 
 const KOT_STATUS_STYLE: Record<string, string> = {
@@ -75,6 +70,8 @@ export default function OrderDetailsPanel({
   printingId,
   sendingWaId,
 }: Props) {
+  const { taxConfig } = useCurrency();
+  const taxLabel = taxConfig.taxLabel || 'Tax';
   const [copiedId, setCopiedId] = useState(false);
 
   const detailedOrder = detailsState?.data?.order || listOrder;
@@ -315,7 +312,7 @@ export default function OrderDetailsPanel({
                           )}
                           {(item.gstSlab ?? invLine?.gstSlab ?? 0) > 0 && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
-                              GST {item.gstSlab ?? invLine?.gstSlab}%
+                              {taxLabel} {item.gstSlab ?? invLine?.gstSlab}%
                             </span>
                           )}
                           {invLine?.hsnCode && (
@@ -503,7 +500,30 @@ export default function OrderDetailsPanel({
                   </div>
                 )}
 
-                {Array.isArray(invoice.gstBreakup) &&
+                {Array.isArray(invoice.taxBreakup) && invoice.taxBreakup.length > 0 ? (
+                    <div className="border-t border-dashed border-gray-200 pt-2 space-y-1">
+                      {invoice.taxBreakup.map((tb: any, i: number) => (
+                        <div
+                          key={i}
+                          className="flex justify-between text-xs text-gray-500"
+                        >
+                          <span>
+                            {tb.label || `${taxLabel} ${tb.rate}%`}
+                            {Array.isArray(tb.components) && tb.components.length > 0
+                              ? ` (${tb.components.map((c: any) => `${c.name} ${formatINR(c.amount)}`).join(' + ')})`
+                              : ''}
+                          </span>
+                          <span className="font-semibold text-gray-700">
+                            {formatINR(tb.total)}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-xs font-semibold text-gray-700 pt-0.5">
+                        <span>Total {taxLabel}</span>
+                        <span>{formatINR(invoice.totalGSTINR)}</span>
+                      </div>
+                    </div>
+                  ) : Array.isArray(invoice.gstBreakup) &&
                   invoice.gstBreakup.length > 0 && (
                     <div className="border-t border-dashed border-gray-200 pt-2 space-y-1">
                       {invoice.gstBreakup.map((g: any, i: number) => (
@@ -512,7 +532,7 @@ export default function OrderDetailsPanel({
                           className="flex justify-between text-xs text-gray-500"
                         >
                           <span>
-                            GST {g.slab}% (CGST {formatINR(g.cgst)} + SGST{' '}
+                            {taxLabel} {g.slab}% (CGST {formatINR(g.cgst)} + SGST{' '}
                             {formatINR(g.sgst)})
                           </span>
                           <span className="font-semibold text-gray-700">
@@ -521,7 +541,7 @@ export default function OrderDetailsPanel({
                         </div>
                       ))}
                       <div className="flex justify-between text-xs font-semibold text-gray-700 pt-0.5">
-                        <span>Total GST</span>
+                        <span>Total {taxLabel}</span>
                         <span>{formatINR(invoice.totalGSTINR)}</span>
                       </div>
                     </div>

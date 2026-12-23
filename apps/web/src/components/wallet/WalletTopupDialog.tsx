@@ -83,7 +83,7 @@ export const WalletTopupDialog: React.FC<WalletTopupDialogProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="text-xs bg-gray-50 border rounded-lg px-3 py-2 text-gray-700">
-            Customer: <b>{customerName || 'Guest'}</b> (+91 {customerPhone})
+            Customer: <b>{customerName || 'Guest'}</b> ({customerPhone?.startsWith('+') ? customerPhone : customerPhone})
           </div>
 
           {plans.length > 0 && (

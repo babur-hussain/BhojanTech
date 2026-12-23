@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useCartStore } from '../store/cartStore';
 import { useNavigate } from 'react-router-dom';
 import { getMediaUrl } from '../services/api';
+import { formatMoney } from '../utils/currency';
 
 export const MenuItemCard = ({ item }: { item: any }) => {
     const [showVariants, setShowVariants] = useState(false);
     const addItem = useCartStore(s => s.addItem);
+    const outletContext = useCartStore(s => s.outletContext);
     const navigate = useNavigate();
 
     const handleAdd = (e: React.MouseEvent, variant?: any) => {
@@ -48,8 +50,8 @@ export const MenuItemCard = ({ item }: { item: any }) => {
                     {item.hindiName && <p className="text-sm text-gray-400 mb-1">{item.hindiName}</p>}
 
                     <div className="flex items-center gap-1.5 mt-1 mb-1">
-                        <p className="text-brand-600 font-semibold">₹{displayPrice}</p>
-                        {hasDiscount && <p className="text-gray-400 text-xs line-through">₹{mainPrice}</p>}
+                        <p className="text-brand-600 font-semibold">{formatMoney(displayPrice, outletContext)}</p>
+                        {hasDiscount && <p className="text-gray-400 text-xs line-through">{formatMoney(mainPrice, outletContext)}</p>}
                     </div>
                     {item.description && <p className="text-xs text-gray-500 line-clamp-2">{item.description}</p>}
                 </div>
@@ -93,9 +95,9 @@ export const MenuItemCard = ({ item }: { item: any }) => {
                                     <div>
                                         <p className="font-semibold">{v.name}</p>
                                         <div className="flex items-center gap-1.5">
-                                            <p className="text-brand-600">₹{v.specialPriceINR || v.priceINR}</p>
+                                            <p className="text-brand-600">{formatMoney(v.specialPriceINR || v.priceINR, outletContext)}</p>
                                             {v.specialPriceINR && v.specialPriceINR < v.priceINR && (
-                                                <p className="text-gray-400 text-xs line-through">₹{v.priceINR}</p>
+                                                <p className="text-gray-400 text-xs line-through">{formatMoney(v.priceINR, outletContext)}</p>
                                             )}
                                         </div>
                                     </div>

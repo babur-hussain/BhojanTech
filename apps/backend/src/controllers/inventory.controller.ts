@@ -8,6 +8,7 @@ import { PurchaseLog } from '../models/PurchaseLog';
 import { WastageLog } from '../models/WastageLog';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { runInTransaction } from '../utils/transaction';
+import { resolveOutletContext } from '../utils/outletContext';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -292,7 +293,17 @@ export const exportPurchaseReport = async (req: AuthRequest, res: Response) => {
   try {
     const query = getBaseQuery(req);
     query.createdAt = dateRange(1);
-    const logs = await PurchaseLog.find(query).sort('-purchaseDate');
+    const branchId = req.user!.branchId?.toString() || null;
+    const [logs, outletCtx] = await Promise.all([
+      PurchaseLog.find(query).sort('-purchaseDate'),
+      resolveOutletContext(req.user!.restaurantId!, branchId),
+    ]);
+
+    const cur = outletCtx.currencyCode;
+    const sym = outletCtx.currencySymbol;
+    const numFmt = outletCtx.decimals === 0
+      ? `"${sym}"#,##0`
+      : `"${sym}"#,##0.${'0'.repeat(outletCtx.decimals)}`;
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Purchase Report');
@@ -303,8 +314,8 @@ export const exportPurchaseReport = async (req: AuthRequest, res: Response) => {
       { header: 'Supplier', key: 'supplier', width: 20 },
       { header: 'Qty Added', key: 'qty', width: 12 },
       { header: 'Unit', key: 'unit', width: 10 },
-      { header: 'Cost/Unit (₹)', key: 'cpu', width: 14 },
-      { header: 'Total Cost (₹)', key: 'total', width: 16 },
+      { header: `Cost/Unit (${cur})`, key: 'cpu', width: 16 },
+      { header: `Total Cost (${cur})`, key: 'total', width: 16 },
       { header: 'Invoice #', key: 'inv', width: 16 },
     ];
 
@@ -313,7 +324,7 @@ export const exportPurchaseReport = async (req: AuthRequest, res: Response) => {
 
     for (const l of logs) {
       ws.addRow({
-        date: l.purchaseDate.toLocaleDateString('en-IN'),
+        date: l.purchaseDate.toLocaleDateString(outletCtx.locale, { timeZone: outletCtx.timezone }),
         item: l.itemName,
         supplier: l.supplierName || '',
         qty: l.quantityAdded,
@@ -326,7 +337,7 @@ export const exportPurchaseReport = async (req: AuthRequest, res: Response) => {
 
     const totals = ws.addRow({ item: 'TOTAL', total: logs.reduce((s, l) => s + l.totalCost, 0) });
     totals.font = { bold: true };
-    totals.getCell('total').numFmt = '₹#,##0.00';
+    totals.getCell('total').numFmt = numFmt;
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="purchase-report-${new Date().toISOString().slice(0, 10)}.xlsx"`);
@@ -339,7 +350,13 @@ export const exportWastageReport = async (req: AuthRequest, res: Response) => {
   try {
     const query = getBaseQuery(req);
     query.createdAt = dateRange(1);
-    const logs = await WastageLog.find(query).sort('-createdAt');
+    const branchId = req.user!.branchId?.toString() || null;
+    const [logs, outletCtx] = await Promise.all([
+      WastageLog.find(query).sort('-createdAt'),
+      resolveOutletContext(req.user!.restaurantId!, branchId),
+    ]);
+
+    const cur = outletCtx.currencyCode;
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Wastage Report');
@@ -351,7 +368,7 @@ export const exportWastageReport = async (req: AuthRequest, res: Response) => {
       { header: 'Unit', key: 'unit', width: 10 },
       { header: 'Reason', key: 'reason', width: 14 },
       { header: 'Notes', key: 'notes', width: 28 },
-      { header: 'Est. Cost (₹)', key: 'cost', width: 14 },
+      { header: `Est. Cost (${cur})`, key: 'cost', width: 16 },
       { header: 'Recorded By', key: 'by', width: 18 },
     ];
 
@@ -360,7 +377,7 @@ export const exportWastageReport = async (req: AuthRequest, res: Response) => {
 
     for (const l of logs) {
       ws.addRow({
-        date: ((l as any).createdAt as Date).toLocaleDateString('en-IN'),
+        date: ((l as any).createdAt as Date).toLocaleDateString(outletCtx.locale, { timeZone: outletCtx.timezone }),
         item: l.itemName,
         qty: l.quantity,
         unit: l.unit,

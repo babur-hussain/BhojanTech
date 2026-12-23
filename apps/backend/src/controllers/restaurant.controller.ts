@@ -11,6 +11,7 @@ import {
   normalizeTaxConfig,
 } from '@restaurant/types';
 import { sanitizeTimezone } from '../utils/timezoneDate';
+import { redis } from '../config/redis';
 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -323,6 +324,15 @@ export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
       { new: true, runValidators: true }
     ).lean();
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
+    if (redis.status === 'ready') {
+      void (async () => {
+        try {
+          const ridStr = String(req.user!.restaurantId);
+          const keys = await redis.keys(`menu_public:${ridStr}:*`);
+          if (keys.length > 0) await redis.unlink(...keys);
+        } catch { /* ignore */ }
+      })();
+    }
     return res.json({
       message: 'Restaurant updated successfully',
       restaurant: {

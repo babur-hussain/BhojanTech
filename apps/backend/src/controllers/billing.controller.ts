@@ -177,7 +177,7 @@ async function validateAndResolveWalletPayment(params: {
         : grandTotalPaise;
     if (requestedWalletPaise !== grandTotalPaise) {
       throw new AppError(
-        `Wallet payment must equal full payable ₹${grandTotalINR} or use SPLIT mode`,
+        `Wallet payment must equal full payable (${grandTotalINR}) or use SPLIT mode`,
         400,
         'WALLET_AMOUNT_MISMATCH'
       );
@@ -1677,7 +1677,9 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
             const sequenceBranchId = branchPrefix ? effectiveBranchId : undefined;
             const seq = await (InvoiceSequence as any).getNextSequence(
               new mongoose.Types.ObjectId(restaurantId as string),
-              sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
+              sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined,
+              undefined,
+              outletCtx.timezone
             );
 
             const invoiceNumber = generateInvoiceNumber(seq, branchPrefix, outletCtx.timezone);
@@ -2473,7 +2475,9 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
               attempts++;
               const seq = await (InvoiceSequence as any).getNextSequence(
                 new mongoose.Types.ObjectId(restaurantId as string),
-                sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
+                sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined,
+                undefined,
+                outletCtx.timezone
               );
               const invoiceNumber = generateInvoiceNumber(seq, branchPrefix, outletCtx.timezone);
               const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal, outletCtx.currencyCode);

@@ -4,7 +4,7 @@
  * Never calculates discounts, taxes, caps, or loyalty earn amounts on device.
  */
 
-import { inrFormat } from '../utils/formatters';
+import { formatMoney, getMobileCurrencyMeta, inrFormat } from '../utils/formatters';
 
 export function formatRupees(amount: number | undefined | null): string {
     return inrFormat(amount);
@@ -12,17 +12,13 @@ export function formatRupees(amount: number | undefined | null): string {
 
 export function formatRupeesExact(amount: number | undefined | null): string {
     const num = typeof amount === 'number' && Number.isFinite(amount) ? amount : 0;
-    const roundedTwo = Math.round(num * 100) / 100;
-    if (Number.isInteger(roundedTwo)) {
-        return inrFormat(roundedTwo);
+    const { decimals } = getMobileCurrencyMeta();
+    const factor = Math.pow(10, decimals);
+    const rounded = Math.round(num * factor) / factor;
+    if (Number.isInteger(rounded) && decimals !== 3) {
+        return formatMoney(rounded, { decimals: 0 });
     }
-    return (
-        '₹' +
-        new Intl.NumberFormat('en-IN', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-        }).format(roundedTwo)
-    );
+    return formatMoney(rounded, { decimals });
 }
 
 export function formatSignedRupees(amount: number | undefined | null): string {

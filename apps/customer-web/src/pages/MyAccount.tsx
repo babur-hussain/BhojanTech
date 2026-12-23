@@ -2,12 +2,15 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Gift, Crown, Award, History as HistoryIcon, LogOut, ChevronRight, Share2, ArrowLeft, Wallet, Bell } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import { useCartStore } from '../store/cartStore';
 import { api, getProfileDetails } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
+import { formatMoney } from '../utils/currency';
 
 export const MyAccount = () => {
     const navigate = useNavigate();
     const { user, isAuthenticated, logout } = useAuthStore();
+    const outletContext = useCartStore(s => s.outletContext);
     const [profilePayload, setProfilePayload] = useState<any>(null);
     const [nudges, setNudges] = useState<any[]>([]);
     const [programName, setProgramName] = useState<string | null>(null);
@@ -91,14 +94,14 @@ export const MyAccount = () => {
                         {isLoyaltyEnabled && redemptionValuePerPoint > 0 && (
                             <div className="text-right">
                                 <p className="text-xs text-gray-400 mb-1">Value</p>
-                                <p className="font-bold text-lg">₹{(profile.points * redemptionValuePerPoint).toFixed(0)}</p>
+                                <p className="font-bold text-lg">{formatMoney(profile.points * redemptionValuePerPoint, outletContext, { decimals: 0 })}</p>
                             </div>
                         )}
                     </div>
                     {tierProgress && (
                         <p className="text-[11px] text-gray-400 mt-3 border-t border-gray-700 pt-2">
                             {tierProgress.nextTier
-                                ? `Spend ₹${Number(tierProgress.spendNeeded).toLocaleString()} more to unlock ${tierProgress.nextTier}`
+                                ? `Spend ${formatMoney(Number(tierProgress.spendNeeded), outletContext, { decimals: 0 })} more to unlock ${tierProgress.nextTier}`
                                 : 'Top membership tier unlocked'}
                         </p>
                     )}

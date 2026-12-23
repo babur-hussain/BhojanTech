@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, ShoppingBag } from 'lucide-react';
 import { useCartStore } from '../store/cartStore';
 import { getMediaUrl } from '../services/api';
+import { formatMoney } from '../utils/currency';
 
 const SpiceLabel: Record<string, string> = {
     MILD: '🌿 Mild',
@@ -23,6 +24,7 @@ export const ItemDetail = () => {
     const { state } = useLocation();
     const navigate = useNavigate();
     const addItem = useCartStore(s => s.addItem);
+    const outletContext = useCartStore(s => s.outletContext);
     const cartCount = useCartStore(s => s.getItemCount());
 
     const item = state?.item;
@@ -233,8 +235,8 @@ export const ItemDetail = () => {
                                             <span className="font-semibold text-gray-800">{v.name}</span>
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            <span className="font-bold text-gray-900">₹{vPrice}</span>
-                                            {vHasDiscount && <span className="text-xs text-gray-400 line-through">₹{vOriginal}</span>}
+                                            <span className="font-bold text-gray-900">{formatMoney(vPrice, outletContext)}</span>
+                                            {vHasDiscount && <span className="text-xs text-gray-400 line-through">{formatMoney(vOriginal, outletContext)}</span>}
                                         </div>
                                     </button>
                                 );
@@ -243,9 +245,13 @@ export const ItemDetail = () => {
                     </div>
                 )}
 
-                {/* GST notice */}
-                {item.gstSlab > 0 && (
-                    <p className="text-xs text-gray-400 text-center mb-2">+ {item.gstSlab}% GST applicable at checkout</p>
+                {/* Tax notice */}
+                {outletContext.taxConfig?.enabled !== false && outletContext.taxConfig?.mode !== 'NONE' && (Number(item.gstSlab ?? outletContext.taxConfig?.defaultRate ?? 0) > 0) && (
+                    <p className="text-xs text-gray-400 text-center mb-2">
+                        {outletContext.taxConfig?.pricingMode === 'EXCLUSIVE'
+                            ? `+ ${item.gstSlab ?? outletContext.taxConfig?.defaultRate}% ${outletContext.taxConfig?.taxLabel || 'Tax'} applicable at checkout`
+                            : `Includes ${item.gstSlab ?? outletContext.taxConfig?.defaultRate}% ${outletContext.taxConfig?.taxLabel || 'Tax'}`}
+                    </p>
                 )}
             </div>
 
@@ -253,8 +259,8 @@ export const ItemDetail = () => {
             <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto p-4 bg-white border-t border-gray-100 shadow-lg">
                 <div className="flex items-center justify-between mb-3">
                     <div>
-                        <span className="text-2xl font-black text-gray-900">₹{price}</span>
-                        {hasDiscount && <span className="text-sm text-gray-400 line-through ml-2">₹{originalPrice}</span>}
+                        <span className="text-2xl font-black text-gray-900">{formatMoney(price, outletContext)}</span>
+                        {hasDiscount && <span className="text-sm text-gray-400 line-through ml-2">{formatMoney(originalPrice, outletContext)}</span>}
                     </div>
                     {hasDiscount && (
                         <span className="text-xs bg-green-100 text-green-700 font-bold px-2 py-1 rounded-full">
@@ -269,7 +275,7 @@ export const ItemDetail = () => {
                         : 'bg-brand-600 hover:bg-brand-700 text-white'
                         }`}
                 >
-                    {added ? '✓ Added to Cart!' : `Add to Cart · ₹${price}`}
+                    {added ? '✓ Added to Cart!' : `Add to Cart · ${formatMoney(price, outletContext)}`}
                 </button>
             </div>
         </div>

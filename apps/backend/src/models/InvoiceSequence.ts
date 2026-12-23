@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { getISTDateCompact } from '../utils/istDate';
+import { getZonedDateCompact } from '../utils/timezoneDate';
 
 export interface IInvoiceSequence extends Document {
   restaurantId: mongoose.Types.ObjectId;
@@ -28,10 +28,11 @@ InvoiceSequenceSchema.index({ restaurantId: 1, branchId: 1, dateString: 1 }, { u
 InvoiceSequenceSchema.statics.getNextSequence = async function (
   restaurantId: mongoose.Types.ObjectId,
   branchId?: mongoose.Types.ObjectId,
-  date?: Date
+  date?: Date,
+  timeZone?: string
 ): Promise<number> {
   const d = date || new Date();
-  const dateString = getISTDateCompact(d);
+  const dateString = getZonedDateCompact(d, timeZone || 'Asia/Kolkata');
 
   const result = await this.findOneAndUpdate(
     { restaurantId, branchId: branchId || null, dateString },

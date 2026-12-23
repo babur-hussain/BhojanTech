@@ -24,6 +24,7 @@ export default function Login() {
   const navigate = useNavigate();
   
   const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('phone');
+  const [countryDial, setCountryDial] = useState('+91');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [email, setEmail] = useState('');
@@ -120,7 +121,8 @@ export default function Login() {
 
   const requestPhoneOtp = async () => {
     const verifier = await getVerifier();
-    const formattedPhone = phone.startsWith('+91') ? phone : `+91${phone}`;
+    const digits = phone.replace(/\D/g, '');
+    const formattedPhone = phone.trim().startsWith('+') ? phone.trim() : `${countryDial}${digits}`;
     const result = await signInWithPhoneNumber(auth, formattedPhone, verifier);
     setConfirmationResult(result);
     setResendCooldown(30);
@@ -380,17 +382,40 @@ export default function Login() {
                     Phone Number
                   </label>
                   <div className="flex items-stretch rounded-xl border border-gray-300 bg-white overflow-hidden transition-all focus-within:border-maroon focus-within:ring-2 focus-within:ring-saffron/25 shadow-sm">
-                    <span className="inline-flex items-center gap-1.5 px-3.5 bg-brand-50 border-r border-gray-200 text-sm font-semibold text-maroon select-none">
-                      <span>🇮🇳</span>
-                      <span>+91</span>
-                    </span>
+                    <select
+                      aria-label="Country code"
+                      value={countryDial}
+                      onChange={(e) => setCountryDial(e.target.value)}
+                      className="px-2.5 bg-brand-50 border-r border-gray-200 text-xs sm:text-sm font-semibold text-maroon focus:outline-none cursor-pointer"
+                    >
+                      <option value="+91">🇮🇳 +91</option>
+                      <option value="+1">🇺🇸 +1</option>
+                      <option value="+44">🇬🇧 +44</option>
+                      <option value="+971">🇦🇪 +971</option>
+                      <option value="+966">🇸🇦 +966</option>
+                      <option value="+65">🇸🇬 +65</option>
+                      <option value="+61">🇦🇺 +61</option>
+                      <option value="+81">🇯🇵 +81</option>
+                      <option value="+49">🇩🇪 +49</option>
+                      <option value="+33">🇫🇷 +33</option>
+                      <option value="+974">🇶🇦 +974</option>
+                      <option value="+973">🇧🇭 +973</option>
+                      <option value="+965">🇰🇼 +965</option>
+                      <option value="+968">🇴🇲 +968</option>
+                      <option value="+60">🇲🇾 +60</option>
+                      <option value="+66">🇹🇭 +66</option>
+                      <option value="+62">🇮🇩 +62</option>
+                      <option value="+63">🇵🇭 +63</option>
+                      <option value="+27">🇿🇦 +27</option>
+                      <option value="+234">🇳🇬 +234</option>
+                    </select>
                     <input
                       type="tel"
                       name="phone"
                       id="phone"
-                      maxLength={10}
+                      maxLength={15}
                       className="flex-1 min-w-0 block w-full px-3.5 py-3 border-0 bg-transparent text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-0 text-sm font-medium tracking-wide"
-                      placeholder="98765 43210"
+                      placeholder={countryDial === '+91' ? '98765 43210' : 'Phone number'}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                       required
@@ -403,7 +428,7 @@ export default function Login() {
 
                 <button
                   type="submit"
-                  disabled={phone.length !== 10 || loading}
+                  disabled={phone.length < 7 || loading}
                   className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl shadow-md shadow-maroon/20 text-sm font-semibold text-white bg-gradient-to-r from-maroon to-[#9b1c1c] hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-maroon disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:shadow-none transition-all"
                 >
                   {loading ? (
@@ -437,7 +462,7 @@ export default function Login() {
                         ? 'One moment — we’re confirming it'
                         : otpStatus === 'success'
                         ? 'Signing you in to your dashboard...'
-                        : `We texted a 6-digit code to +91 ${phone}`}
+                        : `We texted a 6-digit code to ${countryDial} ${phone}`}
                     </p>
                   </div>
 

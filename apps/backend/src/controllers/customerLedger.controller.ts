@@ -4,7 +4,8 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { CustomerLedger, LedgerDirection, LedgerEntryType } from '../models/CustomerLedger';
 import { Customer, decryptCustomerList, decryptCustomerRecord, withEncryptedPhoneSelect } from '../models/Customer';
 import { Invoice } from '../models/Invoice';
-import { getISTDayRange } from '../utils/istDate';
+import { getZonedDayRange } from '../utils/timezoneDate';
+import { resolveOutletContext } from '../utils/outletContext';
 
 // ─── Helper: Get current balance for a customer ──────────────────────────────
 
@@ -104,14 +105,15 @@ export const getCustomerLedger = async (req: AuthRequest, res: Response) => {
       filter.branchId = branch;
     }
     if (dateFrom || dateTo) {
+      const outletCtx = await resolveOutletContext(restaurantId as string, (typeof branch === 'string' && branch !== 'all') ? branch : null);
       filter.createdAt = {};
       if (dateFrom) {
         if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
-        filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+        filter.createdAt.$gte = getZonedDayRange(String(dateFrom), outletCtx.timezone).start;
       }
       if (dateTo) {
         if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
-        filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+        filter.createdAt.$lte = getZonedDayRange(String(dateTo), outletCtx.timezone).end;
       }
     }
 
@@ -365,7 +367,7 @@ export const applyAdvanceToInvoice = async (req: AuthRequest, res: Response) => 
     }
     const availableCredit = Math.abs(balance);
     if (safeAmount > availableCredit) {
-      return res.status(400).json({ error: `Only ₹${availableCredit.toFixed(2)} credit available` });
+      return res.status(400).json({ error: `Only ${availableCredit.toFixed(2)} credit available` });
     }
 
     const invoice = await Invoice.findOne({ _id: invoiceId, restaurantId });
@@ -556,14 +558,15 @@ export const getCollectionReport = async (req: AuthRequest, res: Response) => {
     };
 
     if (dateFrom || dateTo) {
+      const outletCtx = await resolveOutletContext(restaurantId as string, req.user!.branchId?.toString() || null);
       matchStage.createdAt = {};
       if (dateFrom) {
         if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
-        matchStage.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+        matchStage.createdAt.$gte = getZonedDayRange(String(dateFrom), outletCtx.timezone).start;
       }
       if (dateTo) {
         if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
-        matchStage.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+        matchStage.createdAt.$lte = getZonedDayRange(String(dateTo), outletCtx.timezone).end;
       }
     }
 
@@ -694,14 +697,15 @@ export const generateStatement = async (req: AuthRequest, res: Response) => {
 
     const filter: any = { customerId, restaurantId };
     if (dateFrom || dateTo) {
+      const outletCtx = await resolveOutletContext(restaurantId as string, req.user!.branchId?.toString() || null);
       filter.createdAt = {};
       if (dateFrom) {
         if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
-        filter.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+        filter.createdAt.$gte = getZonedDayRange(String(dateFrom), outletCtx.timezone).start;
       }
       if (dateTo) {
         if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
-        filter.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+        filter.createdAt.$lte = getZonedDayRange(String(dateTo), outletCtx.timezone).end;
       }
     }
 

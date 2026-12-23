@@ -4,6 +4,7 @@ import { inrFormat } from '../utils/format';
 import { api, downloadApiFile } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { toast } from '../utils/feedback';
+import { useCurrency } from '../context/CurrencyContext';
 
 const PAYMENT_COLORS: Record<string, string> = {
   CASH: '#16a34a', CARD: '#3b82f6', UPI: '#8b5cf6', SPLIT: '#f59e0b',
@@ -12,6 +13,11 @@ const PAYMENT_COLORS: Record<string, string> = {
 type ReportTab = 'sales' | 'gst';
 
 export default function ReportsPage() {
+  const { taxConfig } = useCurrency();
+  const taxLabel = taxConfig.taxLabel || 'Tax';
+  const isIndiaGst = taxConfig.mode === 'INDIA_GST';
+  const compA = taxConfig.components?.[0]?.name || 'CGST';
+  const compB = taxConfig.components?.[1]?.name || (isIndiaGst ? 'SGST' : 'Component 2');
   const [tab, setTab] = useState<ReportTab>('sales');
 
   // Sales State
@@ -28,7 +34,7 @@ export default function ReportsPage() {
 
   const TABS: { key: ReportTab; label: string }[] = [
     { key: 'sales', label: 'Sales Report' },
-    { key: 'gst', label: 'GST Report' },
+    { key: 'gst', label: `${taxLabel} Report` },
   ];
 
   const fetchSales = async () => {
@@ -212,19 +218,23 @@ export default function ReportsPage() {
                     className="border rounded-lg px-3 py-1.5 text-sm" />
                   <button
                     type="button"
-                    onClick={() => downloadApiFile(`/analytics/gst-report/excel?month=${gstMonth}`, `gstr1-${gstMonth}.xlsx`).catch(() => toast.error('Failed to export GSTR-1'))}
+                    onClick={() => downloadApiFile(`/analytics/gst-report/excel?month=${gstMonth}`, `${taxLabel.toLowerCase().replace(/[^a-z0-9]/g, '') || 'tax'}-${gstMonth}.xlsx`).catch(() => toast.error(`Failed to export ${taxLabel} report`))}
                     className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700">
-                    <Download size={14} /> Export GSTR-1 Excel
+                    <Download size={14} /> Export {isIndiaGst ? 'GSTR-1 ' : `${taxLabel} `}Excel
                   </button>
                 </div>
               </div>
 
-              {/* GST Summary */}
+              {/* Tax Summary */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {[
-                  { label: 'Total Base Revenue', val: inrFormat(gstData.totalRevenue - gstData.totalGST), sub: 'Before GST', color: 'text-gray-700' },
-                  { label: 'Total CGST', val: inrFormat(gstData.totalCGST), sub: 'Central Tax', color: 'text-blue-700' },
-                  { label: 'Total SGST', val: inrFormat(gstData.totalSGST), sub: 'State Tax', color: 'text-purple-700' },
+                  { label: 'Total Base Revenue', val: inrFormat(gstData.totalRevenue - gstData.totalGST), sub: `Before ${taxLabel}`, color: 'text-gray-700' },
+                  isIndiaGst
+                    ? { label: `Total ${compA}`, val: inrFormat(gstData.totalCGST), sub: 'Central Tax', color: 'text-blue-700' }
+                    : { label: `Total ${taxLabel}`, val: inrFormat(gstData.totalGST), sub: `${taxConfig.pricingMode === 'EXCLUSIVE' ? 'Tax Exclusive' : 'Tax Inclusive'}`, color: 'text-blue-700' },
+                  isIndiaGst
+                    ? { label: `Total ${compB}`, val: inrFormat(gstData.totalSGST), sub: 'State Tax', color: 'text-purple-700' }
+                    : { label: 'Total Gross Revenue', val: inrFormat(gstData.totalRevenue), sub: `${gstData.totalInvoices} invoices`, color: 'text-purple-700' },
                 ].map(c => (
                   <div key={c.label} className="bg-white border rounded-xl p-5 shadow-sm">
                     <p className="text-xs text-gray-500 mb-1">{c.label}</p>
@@ -234,28 +244,28 @@ export default function ReportsPage() {
                 ))}
               </div>
 
-              {/* Slab Breakup */}
+              {/* Rate Breakup */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                <div className="bg-gray-50 px-4 py-3 border-b font-bold text-gray-700">GST Slab-wise Breakup</div>
+                <div className="bg-gray-50 px-4 py-3 border-b font-bold text-gray-700">{taxLabel} Rate-wise Breakup</div>
                 <table className="w-full text-sm">
                   <thead><tr className="text-xs text-gray-500 bg-gray-50 border-b uppercase">
-                    <th className="px-4 py-3 text-left">GST Slab</th>
+                    <th className="px-4 py-3 text-left">{taxLabel} Rate</th>
                     <th className="px-4 py-3 text-right">Taxable Value</th>
-                    <th className="px-4 py-3 text-right">CGST</th>
-                    <th className="px-4 py-3 text-right">SGST</th>
-                    <th className="px-4 py-3 text-right">Total GST</th>
+                    {isIndiaGst && <th className="px-4 py-3 text-right">{compA}</th>}
+                    {isIndiaGst && <th className="px-4 py-3 text-right">{compB}</th>}
+                    <th className="px-4 py-3 text-right">Total {taxLabel}</th>
                   </tr></thead>
                   <tbody className="divide-y">
                     {gstData.slabBreakup.length === 0 ? (
-                      <tr><td colSpan={5} className="px-4 py-4 text-center text-gray-400">No GST billed this month</td></tr>
+                      <tr><td colSpan={isIndiaGst ? 5 : 3} className="px-4 py-4 text-center text-gray-400">No {taxLabel} billed this month</td></tr>
                     ) : (
                       gstData.slabBreakup.map((g: any) => (
                         <tr key={g.slab} className="hover:bg-gray-50">
                           <td className="px-4 py-3 font-semibold">@{g.slab}%</td>
                           <td className="px-4 py-3 text-right">{inrFormat(g.taxable)}</td>
-                          <td className="px-4 py-3 text-right text-blue-600">{inrFormat(g.cgst)}</td>
-                          <td className="px-4 py-3 text-right text-purple-600">{inrFormat(g.sgst)}</td>
-                          <td className="px-4 py-3 text-right font-bold">{inrFormat(g.cgst + g.sgst)}</td>
+                          {isIndiaGst && <td className="px-4 py-3 text-right text-blue-600">{inrFormat(g.cgst)}</td>}
+                          {isIndiaGst && <td className="px-4 py-3 text-right text-purple-600">{inrFormat(g.sgst)}</td>}
+                          <td className="px-4 py-3 text-right font-bold">{inrFormat(g.totalTax ?? (g.cgst + g.sgst))}</td>
                         </tr>
                       ))
                     )}
@@ -265,8 +275,8 @@ export default function ReportsPage() {
                       <tr>
                         <td className="px-4 py-3 font-bold">Total</td>
                         <td className="px-4 py-3 text-right font-bold">{inrFormat(gstData.slabBreakup.reduce((s: number, g: any) => s + g.taxable, 0))}</td>
-                        <td className="px-4 py-3 text-right font-bold text-blue-700">{inrFormat(gstData.totalCGST)}</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-700">{inrFormat(gstData.totalSGST)}</td>
+                        {isIndiaGst && <td className="px-4 py-3 text-right font-bold text-blue-700">{inrFormat(gstData.totalCGST)}</td>}
+                        {isIndiaGst && <td className="px-4 py-3 text-right font-bold text-purple-700">{inrFormat(gstData.totalSGST)}</td>}
                         <td className="px-4 py-3 text-right font-black text-maroon">{inrFormat(gstData.totalGST)}</td>
                       </tr>
                     </tfoot>

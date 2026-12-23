@@ -4,9 +4,9 @@ import { Activity, TrendingUp, ShoppingBag, Clock, Users } from 'lucide-react';
 import PageLoader from '../components/PageLoader';
 import { useBranchStore } from '../store/branchStore';
 import { useSocket } from '../hooks/useSocket';
+import { formatMoney } from '../utils/format';
 
-const inrFormat = (val: number) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
+const inrFormat = (val: number) => formatMoney(Number(val || 0), { decimals: 0 });
 
 export default function LiveAnalytics() {
     const { selectedBranchId } = useBranchStore();

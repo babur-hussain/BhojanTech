@@ -6,6 +6,7 @@ import { User } from '../models/User';
 import { revokeBranchScopedSessions } from '../services/sessionService';
 import { normalizeTaxConfig } from '@restaurant/types';
 import { sanitizeTimezone } from '../utils/timezoneDate';
+import { redis } from '../config/redis';
 
 export const listBranches = async (req: AuthRequest, res: Response) => {
     try {
@@ -129,6 +130,14 @@ export const updateBranch = async (req: AuthRequest, res: Response) => {
 
         if (!branch) return res.status(404).json({ error: 'Branch not found' });
         invalidateBranchAccessCache(req.params.id);
+        if (redis.status === 'ready') {
+            void (async () => {
+                try {
+                    const keys = await redis.keys(`menu_public:${restaurantId.toString()}:*`);
+                    if (keys.length > 0) await redis.unlink(...keys);
+                } catch { /* ignore */ }
+            })();
+        }
         if (isActive === false) {
             await revokeBranchScopedSessions({
                 restaurantId: String(restaurantId),

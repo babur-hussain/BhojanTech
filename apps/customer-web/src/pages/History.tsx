@@ -3,10 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Clock, ShoppingBag, Loader2 } from 'lucide-react';
 import { getMyOrders } from '../services/api';
 import { useAuthStore } from '../store/authStore';
+import { useCartStore } from '../store/cartStore';
+import { formatMoney } from '../utils/currency';
 
 export const History = () => {
     const navigate = useNavigate();
     const { isAuthenticated } = useAuthStore();
+    const outletContext = useCartStore(s => s.outletContext);
     const [orders, setOrders] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -64,7 +67,7 @@ export const History = () => {
                                         </p>
                                     </div>
                                     <div className="text-right">
-                                        <p className="font-black text-lg text-brand-600">₹{(order.totalAmountINR || 0).toFixed(2)}</p>
+                                        <p className="font-black text-lg text-brand-600">{formatMoney(order.totalAmountINR || 0, outletContext)}</p>
                                         <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
                                             order.status === 'COMPLETED' ? 'bg-green-50 text-green-700 border-green-200' : 
                                             'bg-gray-100 text-gray-600 border-gray-200'

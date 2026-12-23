@@ -3,9 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Gift, Copy, Check, MessageCircle, Loader2 } from 'lucide-react';
 import { api, loadRazorpay } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
+import { useCartStore } from '../store/cartStore';
+import { formatMoney } from '../utils/currency';
 
 export const GiftCards = () => {
   const navigate = useNavigate();
+  const outletContext = useCartStore((s) => s.outletContext);
+  const fmt = (n: number, decimals?: number) => formatMoney(n, outletContext, decimals !== undefined ? { decimals } : undefined);
   const [walletInfo, setWalletInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -108,9 +112,9 @@ export const GiftCards = () => {
       const rzp = new (window as any).Razorpay({
         key: import.meta.env.VITE_RAZORPAY_KEY_ID || '',
         amount: res.data.amountPaise,
-        currency: 'INR',
+        currency: outletContext?.currencyCode || 'INR',
         name: 'Gift Card Purchase',
-        description: `₹${amt} Gift Card for ${recipientName.trim()}`,
+        description: `${fmt(amt, 0)} Gift Card for ${recipientName.trim()}`,
         order_id: res.data.razorpayOrderId,
         handler: async () => {
           await pollReveal(res.data.giftCardId);
@@ -211,12 +215,12 @@ export const GiftCards = () => {
                       </button>
                     </div>
                     <div className="text-xs text-rose-100">
-                      For {revealedCard.recipient?.name} · ₹{revealedCard.faceValueINR} · Valid until{' '}
+                      For {revealedCard.recipient?.name} · {fmt(revealedCard.faceValueINR)} · Valid until{' '}
                       {new Date(revealedCard.expiresAt).toLocaleDateString()}
                     </div>
                     <a
-                      href={`https://wa.me/${revealedCard.recipient?.phone ? `91${revealedCard.recipient.phone}` : ''}?text=${encodeURIComponent(
-                        `Here is a ₹${revealedCard.faceValueINR} Gift Card for you! Redeem code ${revealedCard.code} in your restaurant wallet.`
+                      href={`https://wa.me/${revealedCard.recipient?.phone ? revealedCard.recipient.phone.replace(/\D/g, '') : ''}?text=${encodeURIComponent(
+                        `Here is a ${fmt(revealedCard.faceValueINR)} Gift Card for you! Redeem code ${revealedCard.code} in your restaurant wallet.`
                       )}`}
                       target="_blank"
                       rel="noreferrer"
@@ -244,7 +248,7 @@ export const GiftCards = () => {
                         : 'border-gray-200 text-gray-700'
                     }`}
                   >
-                    ₹{v}
+                    {fmt(v, 0)}
                   </button>
                 ))}
               </div>

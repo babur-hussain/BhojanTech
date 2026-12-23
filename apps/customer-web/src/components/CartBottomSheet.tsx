@@ -1,9 +1,10 @@
 import { ShoppingBag, ChevronRight } from 'lucide-react';
 import { useCartStore } from '../store/cartStore';
 import { useNavigate } from 'react-router-dom';
+import { formatMoney } from '../utils/currency';
 
 export const CartBottomSheet = () => {
-    const { getItemCount, getTotal } = useCartStore();
+    const { getItemCount, getTotal, outletContext } = useCartStore();
     const navigate = useNavigate();
 
     const count = getItemCount();
@@ -26,7 +27,7 @@ export const CartBottomSheet = () => {
                     </div>
                     <div>
                         <p className="text-xs text-brand-100 uppercase tracking-wider font-semibold">Total Amount</p>
-                        <p className="font-bold text-xl">₹{total}</p>
+                        <p className="font-bold text-xl">{formatMoney(total, outletContext)}</p>
                     </div>
                 </div>
 

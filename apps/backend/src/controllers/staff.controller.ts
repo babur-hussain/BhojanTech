@@ -10,9 +10,10 @@ import { Invoice } from '../models/Invoice';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { firebaseAdmin } from '../config/firebase';
 import { runInTransaction } from '../utils/transaction';
-import { Permission } from '@restaurant/types';
+import { getCountryPreset, Permission } from '@restaurant/types';
 import { revokeAllUserSessions } from '../services/sessionService';
 import { writeAdminAuditLog } from '../utils/audit';
+import { resolveOutletContext } from '../utils/outletContext';
 
 const VALID_PERMISSIONS = new Set<string>(Object.values(Permission));
 const PRIVILEGED_ROLES = new Set(['OWNER', 'SUPER_OWNER']);
@@ -63,10 +64,13 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
     // Optionally create a real Firebase Auth user if password is provided
     if (email && password) {
       try {
+        const outletCtx = await resolveOutletContext(req.user!.restaurantId!, branchId?.toString() || null);
+        const dial = getCountryPreset(outletCtx.countryCode).dialCode || '+91';
+        const formattedPhone = phone.startsWith('+') ? phone : `${dial}${String(phone).replace(/\D/g, '')}`;
         const firebaseUser = await firebaseAdmin.auth().createUser({
           email,
           password,
-          phoneNumber: phone.startsWith('+') ? phone : `+91${phone}`, // Assume Indian number by default
+          phoneNumber: formattedPhone,
           displayName: name,
         });
         firebaseUid = firebaseUser.uid;
@@ -170,10 +174,15 @@ export const updateStaff = async (req: AuthRequest, res: Response) => {
         } else {
           // Create new Firebase user and replace pending ID
           try {
+            const outletCtx = await resolveOutletContext(req.user!.restaurantId!, member.branchId?.toString() || null);
+            const dial = getCountryPreset(outletCtx.countryCode).dialCode || '+91';
+            const formattedPhone = member.phone.startsWith('+')
+              ? member.phone
+              : `${dial}${String(member.phone).replace(/\D/g, '')}`;
             const firebaseUser = await firebaseAdmin.auth().createUser({
               email,
               password,
-              phoneNumber: member.phone.startsWith('+') ? member.phone : `+91${member.phone}`,
+              phoneNumber: formattedPhone,
               displayName: member.name
             });
             userUpdate.firebaseUid = firebaseUser.uid;

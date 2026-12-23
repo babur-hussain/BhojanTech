@@ -10,8 +10,15 @@ import { WastageLog } from '../models/WastageLog';
 import { PurchaseLog } from '../models/PurchaseLog';
 import { redis } from '../config/redis';
 import { getBaseQuery } from '../utils/queryHelpers';
-import { formatISTDateIN, getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
-import { getZonedMonthRange } from '../utils/timezoneDate';
+import {
+  formatZonedDate,
+  getZonedDateISO,
+  getZonedDateParts,
+  getZonedDayRange,
+  getZonedMonthISO,
+  getZonedMonthRange,
+  shiftZonedMonthISO,
+} from '../utils/timezoneDate';
 import { resolveOutletContext } from '../utils/outletContext';
 import { sanitizeSpreadsheetCell } from '../utils/security';
 
@@ -45,14 +52,16 @@ export const clearAnalyticsCache = async (restaurantId?: string | mongoose.Types
   })();
 };
 
-const toINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 });
-
-function dayRange(dateStr: string) {
-  return getISTDayRange(dateStr);
+function dayRange(dateStr: string, timeZone = 'Asia/Kolkata') {
+  return getZonedDayRange(dateStr, timeZone);
 }
 
-function monthRange(ym: string) { // YYYY-MM
-  return getISTMonthRange(ym);
+function monthRange(ym: string, timeZone = 'Asia/Kolkata') { // YYYY-MM
+  return getZonedMonthRange(ym, timeZone);
+}
+
+function scopedBranchIdFromQuery(bId: string): string | null {
+  return bId === 'all' || bId.includes(',') ? null : bId;
 }
 
 function getBranchCacheKey(req: AuthRequest, baseQuery: any): string {
@@ -86,8 +95,11 @@ export const liveActivity = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
     const now = new Date();
-    const { start: todayStart, end: todayEnd } = getISTDayRange(getISTDateISO(now));
     const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
+    const { start: todayStart, end: todayEnd } = dayRange(getZonedDateISO(now, tz), tz);
 
     const [tables, openOrders, todayInvoices, recentInvoices] = await Promise.all([
       Table.find(query).populate('currentOrderId').lean(),
@@ -119,12 +131,12 @@ export const liveActivity = async (req: AuthRequest, res: Response) => {
     // Hourly revenue for today (last 12 active hours)
     const hourMap: Record<number, { orders: number; revenue: number }> = {};
     todayInvoices.forEach(inv => {
-      const h = getISTDateParts(new Date(inv.createdAt as Date)).hours;
+      const h = getZonedDateParts(new Date(inv.createdAt as Date), tz).hours;
       if (!hourMap[h]) hourMap[h] = { orders: 0, revenue: 0 };
       hourMap[h].orders++;
       hourMap[h].revenue += inv.grandTotalINR;
     });
-    const currentHour = getISTDateParts(now).hours;
+    const currentHour = getZonedDateParts(now, tz).hours;
     const hourlyData = Array.from({ length: currentHour + 1 }, (_, h) => ({
       hour: h,
       label: `${h % 12 || 12}${h >= 12 ? 'PM' : 'AM'}`,
@@ -202,13 +214,15 @@ export const liveDashboard = async (req: AuthRequest, res: Response) => {
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const todayStr = getISTDateISO();
-    const { start: todayStart, end: todayEnd } = dayRange(todayStr);
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
+    const todayStr = getZonedDateISO(new Date(), tz);
+    const { start: todayStart, end: todayEnd } = dayRange(todayStr, tz);
 
-    const ydayStr = getISTDateISO(new Date(Date.now() - 24 * 60 * 60 * 1000));
-    const lwStr = getISTDateISO(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
-    const { start: ydayStart, end: ydayEnd } = dayRange(ydayStr);
-    const { start: lwStart, end: lwEnd } = dayRange(lwStr);
+    const ydayStr = getZonedDateISO(new Date(Date.now() - 24 * 60 * 60 * 1000), tz);
+    const lwStr = getZonedDateISO(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), tz);
+    const { start: ydayStart, end: ydayEnd } = dayRange(ydayStr, tz);
+    const { start: lwStart, end: lwEnd } = dayRange(lwStr, tz);
 
     const matchBase = toAggregateMatch(query);
 
@@ -290,17 +304,19 @@ export const revenueTrend = async (req: AuthRequest, res: Response) => {
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
     const days = Array.from({ length: 7 }, (_, i) =>
-      getISTDateISO(new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000))
+      getZonedDateISO(new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000), tz)
     );
-    const { start } = dayRange(days[0]);
-    const { end } = dayRange(days[days.length - 1]);
+    const { start } = dayRange(days[0], tz);
+    const { end } = dayRange(days[days.length - 1], tz);
 
     const agg = await Invoice.aggregate([
       { $match: { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } } },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } },
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } },
           revenue: { $sum: '$grandTotalINR' },
           orders: { $sum: 1 },
         },
@@ -330,14 +346,16 @@ export const hourlyVolume = async (req: AuthRequest, res: Response) => {
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const todayStr = getISTDateISO();
-    const { start, end } = dayRange(todayStr);
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
+    const todayStr = getZonedDateISO(new Date(), tz);
+    const { start, end } = dayRange(todayStr, tz);
 
     const agg = await Invoice.aggregate([
       { $match: { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } } },
       {
         $group: {
-          _id: { $hour: { date: '$createdAt', timezone: 'Asia/Kolkata' } },
+          _id: { $hour: { date: '$createdAt', timezone: tz } },
           orders: { $sum: 1 },
           revenue: { $sum: '$grandTotalINR' },
         },
@@ -364,14 +382,16 @@ export const revenueByCategory = async (req: AuthRequest, res: Response) => {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
     const query = getBaseQuery(req);
     const bId = getBranchCacheKey(req, query);
-    const dateStr = (req.query.date as string) || getISTDateISO();
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
+    const dateStr = (req.query.date as string) || getZonedDateISO(new Date(), tz);
     const cacheKey = `analytics:revenueByCategory:${rid.toString()}:${bId}:${dateStr}`;
     try {
       const cached = await redis.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const { start, end } = dayRange(dateStr);
+    const { start, end } = dayRange(dateStr, tz);
     const matchQuery = { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } };
 
     const result = await Invoice.aggregate([
@@ -411,7 +431,7 @@ export const gstReport = async (req: AuthRequest, res: Response) => {
     const query = getBaseQuery(req);
     const bId = getBranchCacheKey(req, query);
     const outletCtx = await resolveOutletContext(rid.toString(), bId === 'all' || bId.includes(',') ? null : bId);
-    const month = (req.query.month as string) || getISTMonthISO();
+    const month = (req.query.month as string) || getZonedMonthISO(new Date(), outletCtx.timezone);
     const { start, end } = getZonedMonthRange(month, outletCtx.timezone);
 
     const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } })
@@ -463,7 +483,7 @@ export const gstReport = async (req: AuthRequest, res: Response) => {
       totalSGST: +invoices.reduce((s, i) => s + (i.gstBreakup || []).reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(outletCtx.decimals),
       slabBreakup: Object.entries(slabMap).map(([slab, v]) => ({ slab: +slab, ...v })),
       invoices: invoices.map(i => ({
-        date: formatISTDateIN(i.createdAt as Date),
+        date: formatZonedDate(i.createdAt as Date, outletCtx.locale, outletCtx.timezone),
         invoiceNumber: i.invoiceNumber,
         tableNumber: i.tableNumber,
         grandTotal: i.grandTotalINR,
@@ -485,7 +505,7 @@ export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
     const query = getBaseQuery(req);
     const bId = getBranchCacheKey(req, query);
     const outletCtx = await resolveOutletContext(rid.toString(), bId === 'all' || bId.includes(',') ? null : bId);
-    const month = (req.query.month as string) || getISTMonthISO();
+    const month = (req.query.month as string) || getZonedMonthISO(new Date(), outletCtx.timezone);
     const { start, end } = getZonedMonthRange(month, outletCtx.timezone);
 
     const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } })
@@ -637,9 +657,11 @@ export const salesReport = async (req: AuthRequest, res: Response) => {
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* ignore */ }
 
-    const defaultFrom = getISTDateISO(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
-    const start = from ? dayRange(from).start : dayRange(defaultFrom).start;
-    const end = to ? dayRange(to).end : dayRange(getISTDateISO()).end;
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
+    const defaultFrom = getZonedDateISO(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), tz);
+    const start = from ? dayRange(from, tz).start : dayRange(defaultFrom, tz).start;
+    const end = to ? dayRange(to, tz).end : dayRange(getZonedDateISO(new Date(), tz), tz).end;
 
     const matchStage = { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } };
 
@@ -708,16 +730,18 @@ export const monthlyComparison = async (req: AuthRequest, res: Response) => {
       if (cached) return res.json(JSON.parse(cached));
     } catch { /* Redis unavailable — fall through to DB */ }
 
-    const curMonth = getISTMonthISO();
-    const months = Array.from({ length: 6 }, (_, i) => shiftISTMonthISO(curMonth, -(5 - i)));
-    const { start } = monthRange(months[0]);
-    const { end } = monthRange(months[months.length - 1]);
+    const outletCtx = await resolveOutletContext(rid.toString(), scopedBranchIdFromQuery(bId));
+    const tz = outletCtx.timezone;
+    const curMonth = getZonedMonthISO(new Date(), tz);
+    const months = Array.from({ length: 6 }, (_, i) => shiftZonedMonthISO(curMonth, -(5 - i)));
+    const { start } = monthRange(months[0], tz);
+    const { end } = monthRange(months[months.length - 1], tz);
 
     const agg = await Invoice.aggregate([
       { $match: { ...toAggregateMatch(query), createdAt: { $gte: start, $lte: end } } },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: 'Asia/Kolkata' } },
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: tz } },
           revenue: { $sum: '$grandTotalINR' },
           orders: { $sum: 1 },
         },

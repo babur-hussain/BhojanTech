@@ -15,7 +15,8 @@ import { CustomerConsent } from '../models/CustomerConsent';
 import { MessageSuppression } from '../models/MessageSuppression';
 import { recordConsentChangesBatch, suppressPhone } from '../services/messaging';
 import { getCustomerInsightsAndSuggestions } from '../services/insights/customerInsights';
-import { getISTDateParts, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
+import { getZonedDateParts, getZonedMonthISO, getZonedMonthRange, shiftZonedMonthISO } from '../utils/timezoneDate';
+import { resolveOutletContext } from '../utils/outletContext';
 import { z } from 'zod';
 import { AppError } from '../utils/AppError';
 import { anonymizeCustomerData, exportCustomerData } from '../services/dpdpService';
@@ -473,8 +474,9 @@ export const getSegmentSummary = async (req: AuthRequest, res: Response) => {
 
 export const getBirthdayList = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId;
-        const currentMonth = getISTDateParts().month;
+        const restaurantId = req.user!.restaurantId!;
+        const outletCtx = await resolveOutletContext(restaurantId, req.user!.branchId?.toString() || null);
+        const currentMonth = getZonedDateParts(new Date(), outletCtx.timezone).month;
 
         const customers = decryptCustomerList(
             await Customer.find({ restaurantId, birthdayMonth: currentMonth })
@@ -492,12 +494,15 @@ export const getBirthdayList = async (req: AuthRequest, res: Response) => {
 
 export const customerAnalytics = async (req: AuthRequest, res: Response) => {
     try {
-        const restaurantId = req.user!.restaurantId;
+        const restaurantId = req.user!.restaurantId!;
         const rid = new mongoose.Types.ObjectId(restaurantId as string);
+        const outletCtx = await resolveOutletContext(restaurantId, req.user!.branchId?.toString() || null);
+        const tz = outletCtx.timezone;
+        const sym = outletCtx.currencySymbol;
         const now = new Date();
-        const curMonthIso = getISTMonthISO(now);
-        const sixMonthsStart = getISTMonthRange(shiftISTMonthISO(curMonthIso, -5)).start;
-        const curMonthStart = getISTMonthRange(curMonthIso).start;
+        const curMonthIso = getZonedMonthISO(now, tz);
+        const sixMonthsStart = getZonedMonthRange(shiftZonedMonthISO(curMonthIso, -5), tz).start;
+        const curMonthStart = getZonedMonthRange(curMonthIso, tz).start;
 
         // All customers
         const all = await Customer.find({ restaurantId });
@@ -543,7 +548,7 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
             {
                 $group: {
                     _id: {
-                        $dateToString: { format: '%Y-%m', date: '$firstVisitDate', timezone: 'Asia/Kolkata' }
+                        $dateToString: { format: '%Y-%m', date: '$firstVisitDate', timezone: tz }
                     },
                     count: { $sum: 1 },
                     revenue: { $sum: '$totalSpend' }
@@ -574,11 +579,11 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
 
         // Spend distribution buckets
         const spendBuckets = [
-            { label: '< ₹500', min: 0, max: 500, count: 0 },
-            { label: '₹500–2k', min: 500, max: 2000, count: 0 },
-            { label: '₹2k–5k', min: 2000, max: 5000, count: 0 },
-            { label: '₹5k–10k', min: 5000, max: 10000, count: 0 },
-            { label: '₹10k+', min: 10000, max: Infinity, count: 0 },
+            { label: `< ${sym}500`, min: 0, max: 500, count: 0 },
+            { label: `${sym}500–2k`, min: 500, max: 2000, count: 0 },
+            { label: `${sym}2k–5k`, min: 2000, max: 5000, count: 0 },
+            { label: `${sym}5k–10k`, min: 5000, max: 10000, count: 0 },
+            { label: `${sym}10k+`, min: 10000, max: Infinity, count: 0 },
         ];
         all.forEach(c => {
             const bucket = spendBuckets.find(b => c.totalSpend >= b.min && c.totalSpend < b.max);
@@ -586,7 +591,7 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
         });
 
         // Birthday this month
-        const currentMonth = getISTDateParts(now).month;
+        const currentMonth = getZonedDateParts(now, tz).month;
         const birthdayCount = all.filter(c => c.birthdayMonth === currentMonth).length;
         const newThisMonth = all.filter(c => new Date(c.firstVisitDate) >= curMonthStart).length;
         const lapsedCount = segments.LAPSED;
@@ -611,7 +616,7 @@ export const customerAnalytics = async (req: AuthRequest, res: Response) => {
             visitBuckets,
             spendBuckets: spendBuckets.map(b => ({ label: b.label, count: b.count })),
             monthlyNew: monthlyNew.map((m: any) => ({
-                label: new Date(`${m._id}-15T12:00:00.000+05:30`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'Asia/Kolkata' }),
+                label: new Date(`${m._id}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: tz }),
                 count: m.count,
                 revenue: m.revenue,
             })),

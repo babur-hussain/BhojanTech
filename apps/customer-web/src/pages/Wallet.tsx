@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Wallet as WalletIcon, Lock, Clock, Gift, ShieldCheck, Info, Loader2, X } from 'lucide-react';
 import { api, loadRazorpay } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
+import { useCartStore } from '../store/cartStore';
+import { formatMoney } from '../utils/currency';
 
 const TX_LABELS: Record<string, string> = {
   TOPUP: 'Wallet Top-up',
@@ -18,6 +20,8 @@ const TX_LABELS: Record<string, string> = {
 
 export const Wallet = () => {
   const navigate = useNavigate();
+  const outletContext = useCartStore((s) => s.outletContext);
+  const fmt = (n: number | undefined | null, decimals?: number) => formatMoney(n, outletContext, decimals !== undefined ? { decimals } : undefined);
   const [data, setData] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -89,9 +93,9 @@ export const Wallet = () => {
       const rzp = new (window as any).Razorpay({
         key: import.meta.env.VITE_RAZORPAY_KEY_ID || '',
         amount: res.data.amountPaise,
-        currency: 'INR',
+        currency: outletContext?.currencyCode || 'INR',
         name: 'Store Wallet Top-Up',
-        description: selectedPlan ? selectedPlan.name : `Add ₹${topupAmountINR}`,
+        description: selectedPlan ? selectedPlan.name : `Add ${fmt(topupAmountINR, 0)}`,
         order_id: res.data.razorpayOrderId,
         handler: async () => {
           setSuccessMsg('Payment received! Refreshing wallet balance...');
@@ -164,7 +168,7 @@ export const Wallet = () => {
                   <p className="text-xs uppercase tracking-wider text-emerald-100 font-semibold">
                     {S.wallet.availableLabel}
                   </p>
-                  <p className="text-3xl font-black mt-1">₹{Number(wallet?.availableINR || 0).toFixed(2)}</p>
+                  <p className="text-3xl font-black mt-1">{fmt(wallet?.availableINR || 0)}</p>
                   {wallet?.heldINR > 0 && (
                     <p className="text-xs text-amber-200 mt-1">{S.wallet.heldNote(wallet.heldINR)}</p>
                   )}
@@ -175,15 +179,15 @@ export const Wallet = () => {
               <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-center">
                 <div className="bg-white/10 rounded-xl p-2">
                   <div className="text-[11px] text-emerald-100">{S.wallet.paidLabel}</div>
-                  <div className="font-bold text-sm">₹{Number(wallet?.paidINR || 0).toFixed(2)}</div>
+                  <div className="font-bold text-sm">{fmt(wallet?.paidINR || 0)}</div>
                 </div>
                 <div className="bg-white/10 rounded-xl p-2">
                   <div className="text-[11px] text-emerald-100">{S.wallet.giftLabel}</div>
-                  <div className="font-bold text-sm">₹{Number(wallet?.giftINR || 0).toFixed(2)}</div>
+                  <div className="font-bold text-sm">{fmt(wallet?.giftINR || 0)}</div>
                 </div>
                 <div className="bg-white/10 rounded-xl p-2">
                   <div className="text-[11px] text-emerald-100">{S.wallet.bonusLabel}</div>
-                  <div className="font-bold text-sm">₹{Number(wallet?.bonusINR || 0).toFixed(2)}</div>
+                  <div className="font-bold text-sm">{fmt(wallet?.bonusINR || 0)}</div>
                 </div>
               </div>
 
@@ -211,7 +215,7 @@ export const Wallet = () => {
                 </div>
                 {data.bonusExpirySchedule.slice(0, 4).map((lot: any) => (
                   <div key={lot.lotId} className="flex justify-between text-xs text-amber-800">
-                    <span>₹{Number(lot.remainingINR).toFixed(2)} bonus</span>
+                    <span>{fmt(lot.remainingINR)} bonus</span>
                     <span>
                       {lot.expiresAt ? `Expires ${new Date(lot.expiresAt).toLocaleDateString()}` : 'No expiry'}
                     </span>
@@ -245,7 +249,7 @@ export const Wallet = () => {
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
-                            <span className="font-black text-gray-900">₹{p.amountINR}</span>
+                            <span className="font-black text-gray-900">{fmt(p.amountINR, 0)}</span>
                             {p.badgeText && (
                               <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
                                 {p.badgeText}
@@ -253,7 +257,7 @@ export const Wallet = () => {
                             )}
                           </div>
                           <div className="text-xs font-semibold text-emerald-700 mt-0.5">
-                            {p.bonusINR > 0 ? `+₹${p.bonusINR} Bonus` : p.name}
+                            {p.bonusINR > 0 ? `+${fmt(p.bonusINR, 0)} Bonus` : p.name}
                           </div>
                         </button>
                       );
@@ -273,7 +277,7 @@ export const Wallet = () => {
                         setSelectedPlanId('');
                         setError('');
                       }}
-                      placeholder={`${S.wallet.customPlaceholder} (₹${limits.minTopupINR || 100}–₹${limits.maxTopupPerTransactionINR || 10000})`}
+                      placeholder={`${S.wallet.customPlaceholder} (${fmt(limits.minTopupINR || 100, 0)}–${fmt(limits.maxTopupPerTransactionINR || 10000, 0)})`}
                       className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold bg-gray-50 focus:outline-none focus:border-emerald-600"
                     />
                   </div>
@@ -320,7 +324,7 @@ export const Wallet = () => {
                             netDelta >= 0 ? 'text-emerald-600' : 'text-red-600'
                           }`}
                         >
-                          {netDelta >= 0 ? `+₹${netDelta.toFixed(2)}` : `−₹${Math.abs(netDelta).toFixed(2)}`}
+                          {netDelta >= 0 ? `+${fmt(netDelta)}` : `−${fmt(Math.abs(netDelta))}`}
                         </div>
                       </div>
                     );

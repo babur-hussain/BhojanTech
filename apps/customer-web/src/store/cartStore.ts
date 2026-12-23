@@ -1,5 +1,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import {
+    computeCartFinancials,
+    DEFAULT_OUTLET_CONTEXT,
+    type OutletContextInfo,
+    setActiveOutletContext,
+} from '../utils/currency';
 
 export interface CartItem {
     id: string; // Unique timestamp or ID to differentiate identical standard items with different notes
@@ -10,7 +16,7 @@ export interface CartItem {
     quantity: number;
     notes?: string;
     isVeg: boolean;
-    gstSlab?: 0 | 5 | 12 | 18; // actual GST slab from menu item
+    gstSlab?: number; // tax rate % from menu item
 }
 
 interface VerifiedTableSessionInput {
@@ -27,6 +33,7 @@ interface CartState {
     tableNumber: string | null; // Mongo Table ID for dine-in QR orders
     tableDisplayNumber: string | null;
     tableSessionToken: string | null;
+    outletContext: OutletContextInfo;
     orderTokens: Record<string, string>;
     items: CartItem[];
     customerName: string;
@@ -34,6 +41,7 @@ interface CartState {
 
     setVerifiedTableSession: (input: VerifiedTableSessionInput) => void;
     setTakeawayContext: (resId: string) => void;
+    setOutletContext: (ctx: Partial<OutletContextInfo>) => void;
     clearTableSession: () => void;
     setOrderToken: (orderId: string, token: string) => void;
     getOrderToken: (orderId: string) => string | null;
@@ -45,7 +53,8 @@ interface CartState {
 
     getTotal: () => number;
     getItemCount: () => number;
-    getGST: () => number; // returns actual GST amount based on per-item slabs
+    getGST: () => number; // added tax amount (0 if inclusive unless taxable service charge)
+    getFinancials: () => ReturnType<typeof computeCartFinancials>;
 }
 
 export const useCartStore = create<CartState>()(
@@ -56,6 +65,7 @@ export const useCartStore = create<CartState>()(
             tableNumber: null,
             tableDisplayNumber: null,
             tableSessionToken: null,
+            outletContext: DEFAULT_OUTLET_CONTEXT,
             orderTokens: {},
             items: [],
             customerName: '',
@@ -90,6 +100,22 @@ export const useCartStore = create<CartState>()(
                     tableSessionToken: null,
                     items: state.restaurantId !== restaurantId || state.tableNumber ? [] : state.items,
                 })),
+
+            setOutletContext: (partial) =>
+                set((state) => {
+                    const merged: OutletContextInfo = {
+                        ...DEFAULT_OUTLET_CONTEXT,
+                        ...state.outletContext,
+                        ...partial,
+                        taxConfig: {
+                            ...DEFAULT_OUTLET_CONTEXT.taxConfig,
+                            ...(state.outletContext?.taxConfig || {}),
+                            ...(partial.taxConfig || {}),
+                        },
+                    };
+                    setActiveOutletContext(merged);
+                    return { outletContext: merged };
+                }),
 
             clearTableSession: () =>
                 set({
@@ -148,13 +174,17 @@ export const useCartStore = create<CartState>()(
 
             getItemCount: () => get().items.reduce((sum, item) => sum + item.quantity, 0),
 
-            getGST: () => get().items.reduce((sum, item) => {
-                if (!item.gstSlab) return sum; // covers 0, undefined, null
-                return sum + (item.price * item.quantity * item.gstSlab / 100);
-            }, 0),
+            getGST: () => computeCartFinancials(get().items, get().outletContext).addedTaxAmount,
+
+            getFinancials: () => computeCartFinancials(get().items, get().outletContext),
         }),
         {
             name: 'restaurant-cart-storage',
+            onRehydrateStorage: () => (state) => {
+                if (state?.outletContext) {
+                    setActiveOutletContext(state.outletContext);
+                }
+            },
         }
     )
 );

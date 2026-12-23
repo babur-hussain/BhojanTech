@@ -18,11 +18,14 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
+import { useCartStore } from '../store/cartStore';
+import { formatMoney } from '../utils/currency';
 
 type TabKey = 'rewards' | 'vouchers' | 'stamps';
 
 export const Rewards = () => {
   const navigate = useNavigate();
+  const outletContext = useCartStore((s) => s.outletContext);
   const [activeTab, setActiveTab] = useState<TabKey>('rewards');
   const [summary, setSummary] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -194,7 +197,7 @@ export const Rewards = () => {
                 </div>
                 {summary.isLoyaltyEnabled && summary.redemptionValuePerPoint > 0 && (
                   <span className="text-xs text-gray-300 font-semibold">
-                    ≈ ₹{(summary.availablePoints * summary.redemptionValuePerPoint).toFixed(0)}
+                    ≈ {formatMoney(summary.availablePoints * summary.redemptionValuePerPoint, outletContext, { decimals: 0 })}
                   </span>
                 )}
               </div>

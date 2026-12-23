@@ -11,10 +11,13 @@ import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useCartStore } from '../store/cartStore';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
+import { COUNTRY_DIAL_OPTIONS, getDefaultDialCode } from '../utils/currency';
 import { Smartphone, ShieldCheck, ArrowLeft, RefreshCw, Loader2 } from 'lucide-react';
 import { OTPInput } from '../components/OTPInput';
 
 export const Login = () => {
+  const outletContext = useCartStore((s) => s.outletContext);
+  const [countryDial, setCountryDial] = useState(() => getDefaultDialCode(outletContext?.countryCode));
   const [phone, setPhone] = useState('');
   const [referralCode, setReferralCode] = useState('');
   const [waMarketing, setWaMarketing] = useState(false);
@@ -76,15 +79,16 @@ export const Login = () => {
 
   const handleSendOtp = async () => {
     setError('');
-    if (phone.length !== 10) {
-      setError('Please enter a valid 10-digit phone number.');
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 7) {
+      setError('Please enter a valid phone number.');
       return;
     }
 
     setLoading(true);
     try {
       const verifier = await getVerifier();
-      const phoneWithCode = `+91${phone}`;
+      const phoneWithCode = phone.trim().startsWith('+') ? phone.trim() : `${countryDial}${digits}`;
 
       const result = await signInWithPhoneNumber(auth, phoneWithCode, verifier);
       setConfirmationResult(result);
@@ -160,11 +164,13 @@ export const Login = () => {
           .catch(() => {});
       }
 
+      const digits = phone.replace(/\D/g, '');
+      const fallbackPhone = phone.trim().startsWith('+') ? phone.trim() : `${countryDial}${digits}`;
       setUser({
         uid: firebaseUser.uid,
-        phoneNumber: firebaseUser.phoneNumber || `+91${phone}`,
+        phoneNumber: firebaseUser.phoneNumber || fallbackPhone,
         token: data.token,
-        displayName: data.customer?.name || firebaseUser.displayName || `+91${phone}`,
+        displayName: data.customer?.name || firebaseUser.displayName || fallbackPhone,
       });
 
       // Sign out of Firebase (we use our own JWT now)
@@ -236,7 +242,7 @@ export const Login = () => {
           <p className="text-gray-500 text-sm leading-relaxed">
             {step === 'PHONE'
               ? 'Enter your mobile number to access rewards & order history.'
-              : `Enter the 6-digit code sent to\n+91 ${phone}`}
+              : `Enter the 6-digit code sent to\n${countryDial} ${phone}`}
           </p>
         </div>
 
@@ -251,20 +257,27 @@ export const Login = () => {
                     Mobile Number
                   </label>
                   <div className="flex gap-2">
-                    <span className="flex items-center px-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-600 font-semibold text-sm">
-                      🇮🇳 +91
-                    </span>
+                    <select
+                      aria-label="Country code"
+                      value={countryDial}
+                      onChange={(e) => setCountryDial(e.target.value)}
+                      className="px-2.5 bg-gray-50 border border-gray-200 rounded-xl text-gray-700 font-semibold text-sm focus:outline-none"
+                    >
+                      {COUNTRY_DIAL_OPTIONS.map((opt) => (
+                        <option key={opt.code} value={opt.code}>{opt.label}</option>
+                      ))}
+                    </select>
                     <input
                       id="phone-input"
                       type="tel"
-                      maxLength={10}
+                      maxLength={15}
                       value={phone}
                       onChange={(e) => {
                         setError('');
                         setPhone(e.target.value.replace(/\D/g, ''));
                       }}
                       onKeyDown={(e) => e.key === 'Enter' && handleSendOtp()}
-                      placeholder="10-digit number"
+                      placeholder={countryDial === '+91' ? '10-digit number' : 'Phone number'}
                       autoFocus
                       className="flex-1 border border-gray-200 rounded-xl px-4 py-3 font-semibold text-gray-900 text-base focus:ring-2 focus:ring-orange-400 focus:border-orange-400 focus:outline-none transition-all"
                     />

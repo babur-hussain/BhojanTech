@@ -22,6 +22,14 @@ export interface CapabilitiesResponse {
     role: string;
     restaurantId: string;
     branchId: string | null;
+    outletContext?: {
+        currencyCode?: string;
+        currencySymbol?: string;
+        locale?: string;
+        timezone?: string;
+        countryCode?: string;
+        decimals?: number;
+    };
     permissions: string[];
     flags: CapabilityFlags;
     thresholds: {

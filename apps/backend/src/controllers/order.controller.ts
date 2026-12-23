@@ -13,7 +13,8 @@ import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
 import { withIdempotency } from '../utils/idempotency';
 import { resolveCatalogItems } from '../utils/pricing';
 import { AppError } from '../utils/AppError';
-import { getISTDayRange } from '../utils/istDate';
+import { getZonedDayRange } from '../utils/timezoneDate';
+import { resolveOutletContext } from '../utils/outletContext';
 import { AuditLog } from '../models/AuditLog';
 import { reverseOrderLoyaltyAndOffers } from '../services/razorpayDisputeService';
 import mongoose from 'mongoose';
@@ -52,14 +53,15 @@ export const getAllOrders = async (req: AuthRequest, res: Response) => {
     if (type === 'takeaway') query.tableNumber = 'TAKEAWAY';
 
     if (dateFrom || dateTo) {
+      const outletCtx = await resolveOutletContext(req.user!.restaurantId!, req.user!.branchId?.toString() || null);
       query.createdAt = {};
       if (dateFrom) {
         if (isNaN(Date.parse(String(dateFrom)))) return res.status(400).json({ error: 'Invalid dateFrom' });
-        query.createdAt.$gte = getISTDayRange(String(dateFrom)).start;
+        query.createdAt.$gte = getZonedDayRange(String(dateFrom), outletCtx.timezone).start;
       }
       if (dateTo) {
         if (isNaN(Date.parse(String(dateTo)))) return res.status(400).json({ error: 'Invalid dateTo' });
-        query.createdAt.$lte = getISTDayRange(String(dateTo)).end;
+        query.createdAt.$lte = getZonedDayRange(String(dateTo), outletCtx.timezone).end;
       }
     }
 

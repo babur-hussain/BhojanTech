@@ -17,7 +17,8 @@ import { sanitizeSpreadsheetCell } from '../utils/security';
 import { resolveBranchActivityRefs, resolveScopedBranchFilter } from '../utils/branchScope';
 import { isKillSwitchActive } from '../utils/killSwitches';
 import { ensureIdempotencyOr503 } from '../utils/idempotency';
-import { getISTDateISO, getISTDayRange } from '../utils/istDate';
+import { getZonedDateISO, getZonedDayRange } from '../utils/timezoneDate';
+import { resolveOutletContext } from '../utils/outletContext';
 import { escapeRegex } from '../utils/security';
 import { CustomerAuthRequest } from './customerLoyalty.controller';
 import {
@@ -999,8 +1000,9 @@ export const getWalletDailyReport = async (req: AuthRequest, res: Response) => {
     const scope = await resolveScopedBranchFilter(req);
     const refs = await resolveBranchActivityRefs(scope);
     const restaurantId = scope.restaurantId;
-    const dateStr = (req.query.date as string) || getISTDateISO();
-    const { start, end } = getISTDayRange(dateStr);
+    const outletCtx = await resolveOutletContext(restaurantId, req.user?.branchId?.toString() || null);
+    const dateStr = (req.query.date as string) || getZonedDateISO(new Date(), outletCtx.timezone);
+    const { start, end } = getZonedDayRange(dateStr, outletCtx.timezone);
 
     const [topups, spendTxs, refundsPaid] = await Promise.all([
       WalletTopup.find({

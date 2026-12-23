@@ -129,3 +129,32 @@ export function getZonedMonthRange(
     end: zonedWallTimeToUtc(y, m, daysInMonth, 23, 59, 59, 999, timeZone),
   };
 }
+
+export function getZonedMonthISO(date: Date = new Date(), timeZone = 'Asia/Kolkata'): string {
+  const { year, month } = getZonedDateParts(date, timeZone);
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+export function shiftZonedMonthISO(ym: string, deltaMonths: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(y || 2026, (m || 1) - 1 + deltaMonths, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function formatZonedDate(
+  date: Date | string,
+  locale = 'en-IN',
+  timeZone = 'Asia/Kolkata'
+): string {
+  const safeTz = sanitizeTimezone(timeZone);
+  try {
+    return new Date(date).toLocaleDateString(locale || 'en-IN', { timeZone: safeTz });
+  } catch {
+    return new Date(date).toLocaleDateString('en-IN', { timeZone: safeTz });
+  }
+}
+
+export function getZonedDayOfWeek(date: Date = new Date(), timeZone = 'Asia/Kolkata'): number {
+  const { year, month, day } = getZonedDateParts(date, timeZone);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}

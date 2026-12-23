@@ -3,7 +3,8 @@ import { useBranchStore } from '../store/branchStore';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { Calendar, Clock, Users, Phone, Plus, Search, CheckCircle, XCircle, ChevronRight, User, Table as TableIcon, Eye, X, Printer } from 'lucide-react';
-import { formatMoney, getActiveCurrencySymbol, inrFormat } from '../utils/format';
+import { formatMoney, formatOutletDate, getActiveCurrencySymbol, inrFormat } from '../utils/format';
+import { useCurrency } from '../context/CurrencyContext';
 import { printKOT, printReceipt, printFinalBill, ReceiptData, KOTData, toWordsEN } from '../utils/thermalPrint';
 import { toast } from '../utils/feedback';
 
@@ -14,13 +15,16 @@ function BillPreviewModal({ booking, restaurantInfo, onClose, onPrint }: {
   onClose: () => void;
   onPrint: () => void;
 }) {
+  const { currencyCode, locale, timezone, taxConfig } = useCurrency();
   const b = booking;
   const subtotal = b.totalAmount || 0;
   const discountFlat = b.discountType === 'AMOUNT' ? (b.discountValue || 0) : Math.round(subtotal * (b.discountValue || 0) / 100);
   const grandTotal = Math.max(0, subtotal - discountFlat);
   const depositPaid = b.depositAmount || 0;
   const balanceDue = Math.max(0, grandTotal - depositPaid);
-  const bookingDate = new Date(b.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+  const bookingDate = formatOutletDate(b.date, { day: '2-digit', month: 'long', year: 'numeric' });
+  const taxIdLabel = taxConfig.taxIdLabel || 'GSTIN';
+  const secondaryLabel = currencyCode === 'INR' ? 'FSSAI' : (taxConfig.secondaryRegLabel || 'License');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-60 backdrop-blur-sm" onClick={onClose}>
@@ -47,16 +51,16 @@ function BillPreviewModal({ booking, restaurantInfo, onClose, onPrint }: {
           <div className="text-center border-b-2 border-dashed border-gray-300 pb-4 mb-4">
             <p className="text-lg font-black text-gray-900 uppercase tracking-wide">{restaurantInfo.name || 'Restaurant'}</p>
             {restaurantInfo.address && <p className="text-xs text-gray-500 mt-0.5">{restaurantInfo.address}</p>}
-            {restaurantInfo.gstin && <p className="text-xs text-gray-500">GSTIN: {restaurantInfo.gstin}</p>}
-            {restaurantInfo.fssai && <p className="text-xs text-gray-500">FSSAI: {restaurantInfo.fssai}</p>}
+            {restaurantInfo.gstin && <p className="text-xs text-gray-500">{taxIdLabel}: {restaurantInfo.gstin}</p>}
+            {restaurantInfo.fssai && <p className="text-xs text-gray-500">{secondaryLabel}: {restaurantInfo.fssai}</p>}
             <p className="mt-2 text-base font-black text-gray-800 tracking-widest">** FINAL BILL **</p>
           </div>
 
           {/* Bill Meta */}
           <div className="border-b border-dashed border-gray-200 pb-3 mb-3 text-xs space-y-1">
             <div className="flex justify-between"><span className="text-gray-500">Bill No</span><span className="font-bold">BK-{b._id.slice(-8).toUpperCase()}</span></div>
-            <div className="flex justify-between"><span className="text-gray-500">Date</span><span className="font-bold">{new Date().toLocaleDateString('en-IN')}</span></div>
-            <div className="flex justify-between"><span className="text-gray-500">Time</span><span className="font-bold">{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Date</span><span className="font-bold">{formatOutletDate(new Date())}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Time</span><span className="font-bold">{new Date().toLocaleTimeString(locale || 'en-IN', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
           </div>
 
           {/* Customer */}
@@ -325,11 +329,11 @@ export default function Bookings() {
       const balanceDue = Math.max(0, grandTotal - depositPaid);
 
       const now = new Date();
-      const dateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-      const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+      const dateStr = formatOutletDate(now, { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
       // Booking date for the slip
-      const bookingDateStr = new Date(booking.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const bookingDateStr = formatOutletDate(booking.date, { day: '2-digit', month: '2-digit', year: 'numeric' });
 
       // Label the "for" field as delivery/booking date + time
       const forLabel = `${isDiningCategory(booking.category)
@@ -396,9 +400,9 @@ export default function Bookings() {
     const depositPaid = booking.depositAmount || 0;
     const balanceDue = Math.max(0, grandTotal - depositPaid);
     const now = new Date();
-    const dateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-    const bookingDateStr = new Date(booking.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const dateStr = formatOutletDate(now, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    const bookingDateStr = formatOutletDate(booking.date, { day: '2-digit', month: '2-digit', year: 'numeric' });
     const forLabel = `${isDiningCategory(booking.category)
       ? (booking.tableId ? `Table ${booking.tableId.number}` : 'Dine-in')
       : booking.category} - ${bookingDateStr} ${booking.time}`;

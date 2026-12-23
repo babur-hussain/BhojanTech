@@ -7,6 +7,7 @@ import { normalizeProgramName } from '../models/LoyaltySettings';
 import { getOrInitWalletSettings } from '../services/walletService/core';
 import { MessagingSettings } from '../models/MessagingSettings';
 import { isJourneysKillSwitchEnabled } from '../services/messaging';
+import { resolveOutletContext } from '../utils/outletContext';
 
 const router: Router = Router();
 router.use(requireAuth);
@@ -20,7 +21,13 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Restaurant context required' });
     }
 
-    const [loyaltySettings, walletSettings, msgSettings, redeemKilled, couponKilled, walletKilled, giftCardKilled] = await Promise.all([
+    const activeBranchId =
+      (typeof req.query.branchId === 'string' && req.query.branchId !== 'all' ? req.query.branchId : null) ||
+      req.user!.branchId?.toString() ||
+      null;
+
+    const [outletCtx, loyaltySettings, walletSettings, msgSettings, redeemKilled, couponKilled, walletKilled, giftCardKilled] = await Promise.all([
+      resolveOutletContext(restaurantId, activeBranchId),
       getOrInitSettings(restaurantId),
       getOrInitWalletSettings(restaurantId),
       MessagingSettings.findOne({ restaurantId })
@@ -51,7 +58,16 @@ router.get('/capabilities', async (req: AuthRequest, res: Response) => {
       userId: req.user!.userId,
       role: req.user!.role,
       restaurantId,
-      branchId: req.user!.branchId || null,
+      branchId: activeBranchId,
+      outletContext: {
+        currencyCode: outletCtx.currencyCode,
+        currencySymbol: outletCtx.currencySymbol,
+        locale: outletCtx.locale,
+        timezone: outletCtx.timezone,
+        countryCode: outletCtx.countryCode,
+        decimals: outletCtx.decimals,
+        taxConfig: outletCtx.taxConfig,
+      },
       permissions: effectivePermissions,
       flags: {
         loyaltyEnabled,

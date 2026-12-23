@@ -560,6 +560,10 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
             const payablePaise = inrToPaise(payableAfterDiscountsINR);
 
             if (paymentMode === 'WALLET' || requestedWalletINR > 0) {
+                const walletOutletCtx = await resolveOutletContext(
+                    restaurantId.toString(),
+                    branchId ? branchId.toString() : null
+                );
                 const walletSettings = await getOrInitWalletSettings(restaurantId.toString());
                 if (!walletSettings.walletEnabled) {
                     return res.status(400).json({ error: 'Store wallet is currently disabled', code: 'WALLET_DISABLED' });
@@ -580,7 +584,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                     walletPayFullPaise = payablePaise;
                     if (walletPayFullPaise > wBal.available) {
                         return res.status(400).json({
-                            error: `Insufficient wallet balance. Available ₹${paiseToInr(wBal.available)}, required ₹${payableAfterDiscountsINR}`,
+                            error: `Insufficient wallet balance. Available ${walletOutletCtx.currencySymbol}${paiseToInr(wBal.available)}, required ${walletOutletCtx.currencySymbol}${payableAfterDiscountsINR}`,
                             code: 'INSUFFICIENT_WALLET_BALANCE',
                         });
                     }
@@ -595,7 +599,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                     const remPaise = payablePaise - reqWalletPaise;
                     if (remPaise > 0 && remPaise < 100) {
                         return res.status(400).json({
-                            error: 'Remaining amount for Razorpay must be at least ₹1.00; adjust wallet amount or pay fully with Wallet',
+                            error: `Remaining online payment must be at least ${walletOutletCtx.currencySymbol}1.00; adjust wallet amount or pay fully with Wallet`,
                             code: 'RAZORPAY_MIN_AMOUNT',
                         });
                     }

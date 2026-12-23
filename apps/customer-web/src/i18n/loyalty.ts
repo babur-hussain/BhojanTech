@@ -1,3 +1,7 @@
+import { formatActiveMoney } from '../utils/currency';
+
+const fmt = (n: number, decimals?: number) => formatActiveMoney(n, decimals !== undefined ? { decimals } : undefined);
+
 export const LOYALTY_STRINGS = {
   defaultProgramName: 'Loyalty Club',
   defaultProgramNameHi: 'लॉयल्टी क्लब',
@@ -12,11 +16,11 @@ export const LOYALTY_STRINGS = {
   heldPointsNote: (pts: number) => `${pts} pts currently held on a pending payment`,
   tierProgress: {
     spendMore: (amount: number, nextTier: string) =>
-      `Spend ₹${amount.toLocaleString()} more to unlock ${nextTier}`,
+      `Spend ${fmt(amount, 0)} more to unlock ${nextTier}`,
     topTier: 'Top membership tier unlocked',
     rollingNote: (validUntil: string, retainSpend: number) =>
       retainSpend > 0
-        ? `Rolling tier valid until ${validUntil}. Spend ₹${retainSpend.toLocaleString()} more to retain.`
+        ? `Rolling tier valid until ${validUntil}. Spend ${fmt(retainSpend, 0)} more to retain.`
         : `Rolling tier valid until ${validUntil}. Requirement met!`,
   },
   expiringBanner: (pts: number, dateStr: string) =>
@@ -36,9 +40,9 @@ export const LOYALTY_STRINGS = {
   } as Record<string, string>,
   howItWorksTitle: 'How It Works',
   howItWorksEarn: (ptsPerRupee: number) =>
-    `Earn ${(ptsPerRupee * 100).toFixed(0)} points for every ₹100 spent`,
+    `Earn ${(ptsPerRupee * 100).toFixed(0)} points for every ${fmt(100, 0)} spent`,
   howItWorksRedeem: (valuePerPt: number, minPts: number) =>
-    `1 point = ₹${valuePerPt.toFixed(2)} discount (min ${minPts} pts to redeem)`,
+    `1 point = ${fmt(valuePerPt)} discount (min ${minPts} pts to redeem)`,
   howItWorksExpiry: (months: number) =>
     months > 0 ? `Points expire ${months} months after earning` : 'Points never expire',
   referralTitle: 'Refer Friends & Earn',
@@ -55,7 +59,7 @@ export const LOYALTY_STRINGS = {
     availableLabel: (avail: number, max: number) =>
       `Available: ${avail.toLocaleString()} pts (Max usable here: ${max.toLocaleString()} pts)`,
     discountApplied: (pts: number, discount: number) =>
-      `Using ${pts} pts for -₹${discount.toFixed(2)} discount`,
+      `Using ${pts} pts for -${fmt(discount)} discount`,
     earnPreview: (pts: number) => `You will earn ${pts} points on this order`,
     payAtCounterNote: (pts: number) =>
       `Pay at counter orders earn ~${pts} pts upon settlement. Pay online to redeem points now.`,
@@ -65,7 +69,7 @@ export const LOYALTY_STRINGS = {
     placeholder: 'Enter promo code',
     apply: 'Apply',
     remove: 'Remove',
-    appliedLabel: (code: string, discount: number) => `${code} applied (−₹${discount.toFixed(2)})`,
+    appliedLabel: (code: string, discount: number) => `${code} applied (−${fmt(discount)})`,
     availableOffers: 'Available Offers',
     payAtCounterLabel: 'Add coupon code (staff will verify at counter)',
   },
@@ -118,7 +122,7 @@ export const LOYALTY_STRINGS = {
     title: 'Offers (Coupon or Voucher)',
     exclusiveNote: 'Choose either one promo coupon or one reward voucher per order.',
     myVouchers: 'Your Vouchers',
-    voucherApplied: (code: string, discount: number) => `Voucher ${code} (−₹${discount.toFixed(2)})`,
+    voucherApplied: (code: string, discount: number) => `Voucher ${code} (−${fmt(discount)})`,
     addFreeItem: (name: string) => `Add ${name} to cart`,
     payAtCounterVoucher: 'Select or enter voucher code (staff will verify)',
   },
@@ -127,26 +131,26 @@ export const LOYALTY_STRINGS = {
     disabled: 'Store wallet is not enabled at this restaurant yet.',
     frozenBanner: 'Your wallet is currently frozen. Please contact the restaurant.',
     availableLabel: 'Available Balance',
-    heldNote: (amt: number) => `₹${amt.toFixed(2)} held for an active checkout`,
+    heldNote: (amt: number) => `${fmt(amt)} held for an active checkout`,
     bucketsTitle: 'Balance Breakdown & Spend Order',
     spendOrderHint: 'Bonus (soonest expiry first) → Gift Cards → Paid Top-ups',
     paidLabel: 'Paid',
     giftLabel: 'Gift',
     bonusLabel: 'Bonus',
     topupTitle: 'Add Money to Wallet',
-    customPlaceholder: 'Custom amount (₹)',
-    addMoneyBtn: (amt: number) => `Add ₹${amt.toFixed(0)} via Razorpay`,
+    customPlaceholder: 'Custom amount',
+    addMoneyBtn: (amt: number) => `Add ${fmt(amt, 0)} Online`,
     bonusExpiryTitle: 'Expiring Bonus Lots',
     historyTitle: 'Wallet Transactions',
     emptyHistory: 'No wallet transactions yet.',
     loadMore: 'Load More',
     termsTitle: 'Wallet Terms & Policy',
     payWithWalletToggle: 'Pay with Store Wallet',
-    walletBalanceHint: (avail: number) => `Available: ₹${avail.toFixed(2)}`,
-    payFullWalletBtn: (amt: number) => `Pay ₹${amt.toFixed(2)} with Wallet`,
+    walletBalanceHint: (avail: number) => `Available: ${fmt(avail)}`,
+    payFullWalletBtn: (amt: number) => `Pay ${fmt(amt)} with Wallet`,
     paySplitBtn: (walletAmt: number, onlineAmt: number) =>
-      `Pay ₹${walletAmt.toFixed(2)} Wallet + ₹${onlineAmt.toFixed(2)} Online`,
-    minRazorpayHint: 'Remaining online amount must be ₹0 (full wallet) or at least ₹1.00 for Razorpay.',
+      `Pay ${fmt(walletAmt)} Wallet + ${fmt(onlineAmt)} Online`,
+    minRazorpayHint: `Remaining online amount must be ${fmt(0)} (full wallet) or at least ${fmt(1)} for online payment.`,
     topupLink: 'Top up wallet',
   },
   giftCards: {
@@ -156,12 +160,12 @@ export const LOYALTY_STRINGS = {
     redeemPlaceholder: 'Enter 16-char code (e.g. AB3C-D4EF-GH5J-K6MN)',
     redeemBtn: 'Redeem to Wallet',
     redeemedSuccess: (amt: number, bal: number) =>
-      `₹${amt.toFixed(2)} added to your Gift balance! Available wallet: ₹${bal.toFixed(2)}`,
+      `${fmt(amt)} added to your Gift balance! Available wallet: ${fmt(bal)}`,
     buyTitle: 'Buy a Gift Card',
     recipientName: 'Recipient Name',
-    recipientPhone: 'Recipient Phone (10 digits)',
+    recipientPhone: 'Recipient Phone',
     messagePlaceholder: 'Personal message (optional)',
-    buyBtn: (amt: number) => `Buy ₹${amt.toFixed(0)} Gift Card`,
+    buyBtn: (amt: number) => `Buy ${fmt(amt, 0)} Gift Card`,
     revealTitle: 'Gift Card Ready!',
     revealCopyOnce: 'Copy or share this code now — for security, the full code is shown only once.',
     shareWhatsApp: 'Share on WhatsApp',
@@ -230,11 +234,11 @@ export const LOYALTY_STRINGS = {
       VOUCHER_EXPIRING: (p: Record<string, any>) =>
         `You have ${p.count} voucher(s) expiring within 3 days.`,
       BONUS_EXPIRING: (p: Record<string, any>) =>
-        `₹${p.amountINR} wallet bonus expiring soon — use it on your next order!`,
+        `${fmt(Number(p.amountINR || 0))} wallet bonus expiring soon — use it on your next order!`,
       STAMP_NEAR: (p: Record<string, any>) =>
         `Only ${p.remaining} more stamp(s) needed to complete ${p.programName}!`,
       TIER_NEAR: (p: Record<string, any>) =>
-        `Spend ₹${Number(p.amountINR || 0).toLocaleString()} more to unlock ${p.tierName} tier.`,
+        `Spend ${fmt(Number(p.amountINR || 0), 0)} more to unlock ${p.tierName} tier.`,
       BIRTHDAY: () => 'Happy Birthday Month! Enjoy your special celebration rewards.',
     },
     hi: {
@@ -246,11 +250,11 @@ export const LOYALTY_STRINGS = {
       VOUCHER_EXPIRING: (p: Record<string, any>) =>
         `आपके ${p.count} वाउचर अगले 3 दिनों में समाप्त हो रहे हैं।`,
       BONUS_EXPIRING: (p: Record<string, any>) =>
-        `₹${p.amountINR} वॉलेट बोनस जल्द समाप्त हो रहा है — अगले ऑर्डर पर उपयोग करें!`,
+        `${fmt(Number(p.amountINR || 0))} वॉलेट बोनस जल्द समाप्त हो रहा है — अगले ऑर्डर पर उपयोग करें!`,
       STAMP_NEAR: (p: Record<string, any>) =>
         `${p.programName} पूरा करने के लिए बस ${p.remaining} और स्टैम्प चाहिए!`,
       TIER_NEAR: (p: Record<string, any>) =>
-        `${p.tierName} टियर अनलॉक करने के लिए ₹${Number(p.amountINR || 0).toLocaleString()} और खर्च करें।`,
+        `${p.tierName} टियर अनलॉक करने के लिए ${fmt(Number(p.amountINR || 0), 0)} और खर्च करें।`,
       BIRTHDAY: () => 'जन्मदिन माह की शुभकामनाएं! अपने विशेष रिवॉर्ड का आनंद लें।',
     },
   },

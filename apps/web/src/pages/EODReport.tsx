@@ -94,9 +94,13 @@ export default function EODReport() {
                 ['Wallet Spend Collected', eod.walletCollected ?? 0],
                 ['Wallet top-ups (cash)', eod.walletTopupsCashINR ?? 0],
                 ['Wallet top-ups (UPI/Card)', (eod.walletTopupsUpiINR ?? 0) + (eod.walletTopupsCardINR ?? 0)],
-                ['Total GST', eod.totalGSTCollected?.toFixed(2) || 0],
-                ['CGST', eod.cgstCollected?.toFixed(2) || 0],
-                ['SGST', eod.sgstCollected?.toFixed(2) || 0],
+                [`Total ${taxConfig.taxLabel || 'Tax'}`, eod.totalGSTCollected?.toFixed(2) || 0],
+                ...(taxConfig.mode === 'INDIA_GST'
+                  ? [
+                      ['CGST', eod.cgstCollected?.toFixed(2) || 0],
+                      ['SGST', eod.sgstCollected?.toFixed(2) || 0],
+                    ]
+                  : []),
                 ['Discounts', eod.totalDiscounts?.toFixed(2) || 0],
                 [''],
                 ['Invoice No', 'Payment Mode', 'Grand Total'],

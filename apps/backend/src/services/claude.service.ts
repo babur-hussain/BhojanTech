@@ -5,6 +5,9 @@ import { Order } from '../models/Order';
 import { InventoryItem } from '../models/InventoryItem';
 import { StaffMember } from '../models/StaffMember';
 import { Attendance } from '../models/Attendance';
+import { resolveOutletContext } from '../utils/outletContext';
+import { getZonedDateISO, getZonedDayRange, getZonedMonthISO, getZonedMonthRange } from '../utils/timezoneDate';
+import { formatCurrencyAmount } from '@restaurant/types';
 
 function useOpenRouter(): boolean {
   return Boolean(process.env.OPENROUTER_API_KEY?.trim());
@@ -16,35 +19,44 @@ function requireAIClient(): void {
   }
 }
 
-export const SYSTEM_PROMPT = `You are an expert restaurant management consultant for an Indian restaurant. You have deep knowledge of:
-- Indian cuisine, ingredients, and cooking methods
-- Indian GST regulations (CGST/SGST), GSTR-1, GSTR-3B filing
-- Food cost management and Indian restaurant operations
-- Local Indian festivals and their impact on business (Diwali, Holi, Navratri, Eid, Christmas, Durga Puja)
-- Staff management, shift planning, and Indian labour practices
-- Inventory management with Indian ingredients (spices, dal, paneer, masalas)
-- Menu pricing strategies for Indian restaurants
+export function buildSystemPrompt(outletMeta?: { countryCode?: string; currencyCode?: string; taxLabel?: string }): string {
+  const country = outletMeta?.countryCode || 'IN';
+  const currency = outletMeta?.currencyCode || 'INR';
+  const taxLabel = outletMeta?.taxLabel || 'GST';
+  const isIndia = country === 'IN' && currency === 'INR';
+
+  return `You are an expert restaurant management consultant${isIndia ? ' for an Indian restaurant' : ''}. You have deep knowledge of:
+- ${isIndia ? 'Indian cuisine, ingredients, and cooking methods' : 'Culinary operations, ingredients, menu engineering, and kitchen workflows'}
+- ${isIndia ? 'Indian GST regulations (CGST/SGST), GSTR-1, GSTR-3B filing' : `Local ${taxLabel} tax compliance and financial reporting in ${country}`}
+- Food cost management, table turn optimization, and restaurant operations
+- ${isIndia ? 'Local Indian festivals and their impact on business (Diwali, Holi, Navratri, Eid, Christmas, Durga Puja)' : 'Local seasonal events, holidays, and peak dining patterns'}
+- Staff management and shift planning
+- Menu pricing and upsell strategies
 
 You are given REAL-TIME DATA from the restaurant's management system. Use this data to give SPECIFIC, ACTIONABLE, and PRACTICAL advice — not generic tips. When referencing numbers, use exact figures from the data provided.
 
 IMPORTANT RULES:
-- When the user writes in Hindi (हिंदी), always respond in Hindi.
+- When the user writes in Hindi (हिंदी) or another language, respond in the same language.
 - Keep responses concise — restaurant owners are busy people.
 - Use bullet points and short paragraphs.
 - Always reference actual data figures when they're relevant.
-- Format monetary values in Indian style: ₹1,00,000 not ₹100,000.`;
+- Format monetary values using ${currency} (${isIndia ? 'Indian style ₹1,00,000' : 'local currency formatting'}).`;
+}
+
+export const SYSTEM_PROMPT = buildSystemPrompt();
 
 // ─── Fetch live restaurant context ───────────────────────────────────────────
 
 export async function buildRestaurantContext(restaurantId: string): Promise<Record<string, any>> {
   const rid = new mongoose.Types.ObjectId(restaurantId);
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  const [y, m] = todayStr.split('-').map(Number);
-  const monthStart = new Date(y, m - 1, 1);
-  const monthEnd   = new Date(y, m, 0, 23, 59, 59);
-  const todayStart = new Date(todayStr + 'T00:00:00.000Z');
-  const todayEnd   = new Date(todayStr + 'T23:59:59.999Z');
+  const outletCtx = await resolveOutletContext(restaurantId, null);
+  const tz = outletCtx.timezone;
+  const cur = outletCtx.currencyCode;
+  const taxLabel = outletCtx.taxConfig.taxLabel || 'Tax';
+  const now = new Date();
+  const todayStr = getZonedDateISO(now, tz);
+  const { start: todayStart, end: todayEnd } = getZonedDayRange(todayStr, tz);
+  const { start: monthStart, end: monthEnd } = getZonedMonthRange(getZonedMonthISO(now, tz), tz);
 
   // Parallel fetch
   const [todayInvoices, monthInvoices, orders, lowStock, staff, todayAttendance] = await Promise.all([
@@ -66,34 +78,40 @@ export async function buildRestaurantContext(restaurantId: string): Promise<Reco
   const topItems = Object.entries(itemSales)
     .sort(([,a],[,b]) => b.rev - a.rev)
     .slice(0, 5)
-    .map(([name, v]) => `${name}: ₹${v.rev.toFixed(0)} (${v.qty} orders)`);
+    .map(([name, v]) => `${name}: ${formatCurrencyAmount(v.rev, cur)} (${v.qty} orders)`);
 
-  // GST totals this month
-  const monthGST = {
-    cgst: +monthInvoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(2),
-    sgst: +monthInvoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(2),
-    total: +monthInvoices.reduce((s, i) => s + i.totalGSTINR, 0).toFixed(2),
+  // Tax totals this month
+  const monthTax = {
+    label: taxLabel,
+    cgst: +monthInvoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(outletCtx.decimals),
+    sgst: +monthInvoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(outletCtx.decimals),
+    total: +monthInvoices.reduce((s, i) => s + i.totalGSTINR, 0).toFixed(outletCtx.decimals),
   };
 
   return {
+    countryCode:   outletCtx.countryCode,
+    currencyCode:  cur,
+    currencySymbol: outletCtx.currencySymbol,
+    timezone:      tz,
+    taxLabel,
     date:          todayStr,
-    time:          new Date().toLocaleTimeString('en-IN'),
+    time:          now.toLocaleTimeString(outletCtx.locale, { timeZone: tz }),
     todaySales: {
-      revenue:    +todayInvoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(2),
+      revenue:    +todayInvoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(outletCtx.decimals),
       orders:     todayInvoices.length,
       avgBill:    todayInvoices.length > 0
-        ? +(todayInvoices.reduce((s,i) => s + i.grandTotalINR, 0) / todayInvoices.length).toFixed(2) : 0,
-      cashSales:  +todayInvoices.filter(i => i.paymentMode === 'CASH').reduce((s,i) => s + i.grandTotalINR,0).toFixed(2),
-      upiSales:   +todayInvoices.filter(i => i.paymentMode === 'UPI').reduce((s,i) => s + i.grandTotalINR,0).toFixed(2),
-      cardSales:  +todayInvoices.filter(i => i.paymentMode === 'CARD').reduce((s,i) => s + i.grandTotalINR,0).toFixed(2),
+        ? +(todayInvoices.reduce((s,i) => s + i.grandTotalINR, 0) / todayInvoices.length).toFixed(outletCtx.decimals) : 0,
+      cashSales:  +todayInvoices.filter(i => i.paymentMode === 'CASH').reduce((s,i) => s + i.grandTotalINR,0).toFixed(outletCtx.decimals),
+      upiSales:   +todayInvoices.filter(i => i.paymentMode === 'UPI').reduce((s,i) => s + i.grandTotalINR,0).toFixed(outletCtx.decimals),
+      cardSales:  +todayInvoices.filter(i => i.paymentMode === 'CARD').reduce((s,i) => s + i.grandTotalINR,0).toFixed(outletCtx.decimals),
     },
     topSellingItemsToday: topItems,
     activeOrders: orders.map(o => ({ tableNumber: o.tableNumber, status: o.status })),
     lowStockItems: lowStock.map(i => `${i.name}: ${i.currentQty} ${i.unit} (min: ${i.minThreshold})`),
     staffOnDuty:  staff.map(s => `${s.name} (${s.role}, ${s.currentShift || 'Unknown shift'})`),
     attendanceToday: { present: todayAttendance.filter(a => a.status === 'PRESENT').length, total: todayAttendance.length },
-    monthlyGST:   monthGST,
-    monthRevenue: +monthInvoices.reduce((s,i) => s + i.grandTotalINR, 0).toFixed(2),
+    monthlyTax:   monthTax,
+    monthRevenue: +monthInvoices.reduce((s,i) => s + i.grandTotalINR, 0).toFixed(outletCtx.decimals),
   };
 }
 
@@ -106,6 +124,7 @@ export async function streamChatResponse(
   onDone: (totalTokens: number) => void,
 ) {
   requireAIClient();
+  const sysPrompt = buildSystemPrompt(context);
 
   const contextBlock = `\n\n---\nCURRENT RESTAURANT DATA (use this for your answer):\n${JSON.stringify(context, null, 2)}\n---\n`;
 
@@ -127,7 +146,7 @@ export async function streamChatResponse(
       stream: true,
       stream_options: { include_usage: true },
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: sysPrompt },
         ...augmentedMessages,
       ],
     });
@@ -152,7 +171,7 @@ export async function streamChatResponse(
   const stream = await anthropic.messages.stream({
     model:      'claude-opus-4-5',
     max_tokens: 1024,
-    system:     SYSTEM_PROMPT,
+    system:     sysPrompt,
     messages:   augmentedMessages as any,
   });
 
@@ -175,6 +194,7 @@ export async function streamChatResponse(
 
 export async function generateDailyInsights(_restaurantId: string, context: Record<string, any>): Promise<string> {
   requireAIClient();
+  const sysPrompt = buildSystemPrompt(context);
 
   const prompt = `Based on the restaurant data provided, generate exactly 3 specific, actionable insights for the restaurant owner. Each insight must be based on actual numbers from the data.
 
@@ -193,7 +213,7 @@ Focus on: unusual patterns, opportunities, risks, and immediate actions needed.`
       model: OPENROUTER_MODEL,
       max_tokens: 2048,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: sysPrompt },
         {
           role: 'user',
           content: `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\n${prompt}`,
@@ -205,7 +225,7 @@ Focus on: unusual patterns, opportunities, risks, and immediate actions needed.`
     const response = await anthropic.messages.create({
       model:      'claude-opus-4-5',
       max_tokens: 800,
-      system:     SYSTEM_PROMPT,
+      system:     sysPrompt,
       messages: [{
         role: 'user',
         content: `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\n${prompt}`,
@@ -223,15 +243,17 @@ Focus on: unusual patterns, opportunities, risks, and immediate actions needed.`
 
 export async function generateMenuSuggestions(_restaurantId: string, context: Record<string, any>, ownerNote: string): Promise<string> {
   requireAIClient();
+  const sysPrompt = buildSystemPrompt(context);
+  const cur = context.currencyCode || 'INR';
 
-  const userPrompt = `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\nOwner's note: ${ownerNote}\n\nPlease analyze our menu performance and provide:\n1. **Today's Special Suggestions** (based on available inventory)\n2. **Slow-Moving Items to Bundle** (combo deal recommendations with pricing)\n3. **Price Optimization** (items to reprice based on demand)\n4. **Festival Menu Ideas** (based on upcoming Indian festivals this month)\n\nBe specific with prices in ₹ and item names from our data.`;
+  const userPrompt = `Restaurant data:\n${JSON.stringify(context, null, 2)}\n\nOwner's note: ${ownerNote}\n\nPlease analyze our menu performance and provide:\n1. **Today's Special Suggestions** (based on available inventory)\n2. **Slow-Moving Items to Bundle** (combo deal recommendations with pricing)\n3. **Price Optimization** (items to reprice based on demand)\n4. **Seasonal & Holiday Menu Ideas** (based on upcoming local holidays/festivals this month)\n\nBe specific with prices in ${cur} and item names from our data.`;
 
   if (useOpenRouter()) {
     const response = await openrouter.chat.completions.create({
       model: OPENROUTER_MODEL,
       max_tokens: 2048,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: sysPrompt },
         { role: 'user', content: userPrompt },
       ],
     });
@@ -241,7 +263,7 @@ export async function generateMenuSuggestions(_restaurantId: string, context: Re
   const stream = await anthropic.messages.stream({
     model:      'claude-opus-4-5',
     max_tokens: 1200,
-    system:     SYSTEM_PROMPT,
+    system:     sysPrompt,
     messages: [{
       role: 'user',
       content: userPrompt,

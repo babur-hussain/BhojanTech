@@ -5,6 +5,12 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, Gift, Ticket, X, Plus, Wallet } from 'lucide-react';
 import { createOrder, fetchMenu, loadRazorpay, api, updateProfile } from '../services/api';
 import { LOYALTY_STRINGS as S } from '../i18n/loyalty';
+import {
+    COUNTRY_DIAL_OPTIONS,
+    formatMoney,
+    getCurrencyDecimals,
+    getDefaultDialCode,
+} from '../utils/currency';
 import { auth } from '../config/firebase';
 import { RecaptchaVerifier, signInWithPhoneNumber, signOut } from 'firebase/auth';
 import type { ConfirmationResult } from 'firebase/auth';
@@ -12,8 +18,8 @@ import type { ConfirmationResult } from 'firebase/auth';
 export const Checkout = () => {
     const {
         items,
-        getTotal,
-        getGST,
+        getFinancials,
+        outletContext,
         customerName,
         customerPhone,
         setCustomerDetails,
@@ -28,6 +34,7 @@ export const Checkout = () => {
     } = useCartStore();
     const { isAuthenticated, user, setUser } = useAuthStore();
     const [isProcessing, setIsProcessing] = useState(false);
+    const [countryDial, setCountryDial] = useState(() => getDefaultDialCode(outletContext?.countryCode));
     
     // Auth State for Inline Login
     const [dob, setDob] = useState('');
@@ -44,9 +51,11 @@ export const Checkout = () => {
 
     const navigate = useNavigate();
 
-    const total = getTotal();
-    const gst = getGST();
-    const finalTotal = total + gst;
+    const financials = getFinancials();
+    const total = financials.subtotal;
+    const gst = financials.taxAmount;
+    const finalTotal = financials.grandTotal;
+    const fmt = (n: number) => formatMoney(n, outletContext);
 
     // Loyalty quote state (for logged-in online orders)
     const [usePoints, setUsePoints] = useState(false);
@@ -158,7 +167,7 @@ export const Checkout = () => {
     // Sync logged-in user to cartStore
     useEffect(() => {
         if (isAuthenticated && user) {
-            setCustomerDetails(user.displayName || '', user.phoneNumber.replace('+91', ''));
+            setCustomerDetails(user.displayName || '', user.phoneNumber);
             api.get('/customer/preferences')
                 .then((res) => setConsentRecorded(Boolean(res.data?.hasRecordedConsent)))
                 .catch(() => setConsentRecorded(true));
@@ -175,14 +184,16 @@ export const Checkout = () => {
 
     const handleSendOtp = async () => {
         setAuthError('');
-        if (customerPhone.length !== 10) return setAuthError('Enter a valid 10-digit number');
+        const digits = customerPhone.replace(/\D/g, '');
+        if (digits.length < 7) return setAuthError('Enter a valid phone number');
         if (!customerName.trim()) return setAuthError('Please enter your name');
         if (!dob) return setAuthError('Please enter your Date of Birth');
 
         setIsVerifying(true);
         try {
             const verifier = await getVerifier();
-            const result = await signInWithPhoneNumber(auth, `+91${customerPhone}`, verifier);
+            const e164Phone = customerPhone.trim().startsWith('+') ? customerPhone.trim() : `${countryDial}${digits}`;
+            const result = await signInWithPhoneNumber(auth, e164Phone, verifier);
             setConfirmationResult(result);
             setOtpStep(true);
         } catch (err: any) {
@@ -202,11 +213,13 @@ export const Checkout = () => {
             const credential = await confirmationResult.confirm(otp);
             const firebaseUser = credential.user;
             const firebaseToken = await firebaseUser.getIdToken();
+            const digits = customerPhone.replace(/\D/g, '');
+            const e164Phone = customerPhone.trim().startsWith('+') ? customerPhone.trim() : `${countryDial}${digits}`;
             
             const { data } = await api.post('/auth/customer-login', { firebaseToken, restaurantId });
             setUser({
                 uid: firebaseUser.uid,
-                phoneNumber: firebaseUser.phoneNumber || `+91${customerPhone}`,
+                phoneNumber: firebaseUser.phoneNumber || e164Phone,
                 token: data.token,
                 displayName: customerName,
             });
@@ -294,11 +307,13 @@ export const Checkout = () => {
                 const scriptLoaded = await loadRazorpay();
                 if (!scriptLoaded) throw new Error('Razorpay load failed');
 
+                const dec = getCurrencyDecimals(outletContext?.currencyCode, outletContext?.decimals);
+                const minorMultiplier = Math.pow(10, dec);
                 const options = {
                     key: import.meta.env.VITE_RAZORPAY_KEY_ID || '',
-                    amount: res.amount ?? Math.round(netPayableOnline * 100),
-                    currency: 'INR',
-                    name: 'Restaurant Name',
+                    amount: res.amount ?? Math.round(netPayableOnline * minorMultiplier),
+                    currency: outletContext?.currencyCode || 'INR',
+                    name: 'Restaurant Order',
                     description: 'Food Order',
                     order_id: res.razorpayOrderId,
                     handler: function (_response: any) {
@@ -368,7 +383,7 @@ export const Checkout = () => {
                                     <h3 className="font-semibold text-gray-800">{item.name}</h3>
                                 </div>
                                 {item.variantName && <p className="text-xs text-gray-500 mt-1 ml-5">Option: {item.variantName}</p>}
-                                <p className="font-bold text-brand-600 mt-1 ml-5">₹{item.price * item.quantity}</p>
+                                <p className="font-bold text-brand-600 mt-1 ml-5">{fmt(item.price * item.quantity)}</p>
                             </div>
 
                             <div className="flex items-center bg-gray-100 rounded-lg overflow-hidden border border-gray-200">
@@ -399,16 +414,23 @@ export const Checkout = () => {
                                 <div>
                                     <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1 block">Phone Number *</label>
                                     <div className="flex gap-2">
-                                        <span className="flex items-center px-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-600 font-semibold text-sm">
-                                            +91
-                                        </span>
+                                        <select
+                                            aria-label="Country code"
+                                            value={countryDial}
+                                            onChange={e => setCountryDial(e.target.value)}
+                                            className="px-2.5 bg-gray-50 border border-gray-200 rounded-xl text-gray-700 font-semibold text-sm focus:outline-none"
+                                        >
+                                            {COUNTRY_DIAL_OPTIONS.map(o => (
+                                                <option key={o.code} value={o.code}>{o.label}</option>
+                                            ))}
+                                        </select>
                                         <input
                                             type="tel"
                                             value={customerPhone}
                                             onChange={e => setCustomerDetails(customerName, e.target.value.replace(/\D/g, ''))}
-                                            placeholder="10 digit mobile number"
+                                            placeholder={countryDial === '+91' ? '10 digit mobile number' : 'Phone number'}
                                             className="w-full bg-gray-50 border border-gray-200 p-3 rounded-xl font-medium focus:outline-none focus:border-brand-500"
-                                            maxLength={10}
+                                            maxLength={15}
                                         />
                                     </div>
                                 </div>
@@ -443,7 +465,7 @@ export const Checkout = () => {
                             </>
                         ) : (
                             <div className="space-y-4">
-                                <p className="text-sm text-gray-600">Enter the 6-digit code sent to +91 {customerPhone}</p>
+                                <p className="text-sm text-gray-600">Enter the 6-digit code sent to {countryDial} {customerPhone}</p>
                                 <input
                                     type="text"
                                     maxLength={6}
@@ -476,38 +498,44 @@ export const Checkout = () => {
                 {/* Bill Details */}
                 <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
                     <h2 className="font-bold text-gray-900 mb-3">Bill Summary</h2>
-                    <div className="flex justify-between text-sm text-gray-600 mb-2"><span>Item Total</span><span>₹{total.toFixed(2)}</span></div>
+                    <div className="flex justify-between text-sm text-gray-600 mb-2"><span>Item Total</span><span>{fmt(total)}</span></div>
+                    {financials.serviceCharge > 0 && (
+                        <div className="flex justify-between text-sm text-gray-600 mb-2"><span>Service Charge</span><span>{fmt(financials.serviceCharge)}</span></div>
+                    )}
                     {gst > 0 && (
-                        <div className="flex justify-between text-sm text-gray-600 mb-2"><span>Taxes & GST</span><span>₹{gst.toFixed(2)}</span></div>
+                        <div className="flex justify-between text-sm text-gray-600 mb-2">
+                            <span>{financials.isExclusive ? financials.taxLabel : `Incl. ${financials.taxLabel}`}</span>
+                            <span>{fmt(gst)}</span>
+                        </div>
                     )}
                     {appliedCouponDiscount > 0 && (
                         <div className="flex justify-between text-sm text-green-600 font-semibold mb-2">
                             <span>Coupon ({appliedCouponCode})</span>
-                            <span>-₹{appliedCouponDiscount.toFixed(2)}</span>
+                            <span>-{fmt(appliedCouponDiscount)}</span>
                         </div>
                     )}
                     {appliedVoucherDiscount > 0 && (
                         <div className="flex justify-between text-sm text-amber-700 font-semibold mb-2">
                             <span>Voucher ({appliedVoucherCode})</span>
-                            <span>-₹{appliedVoucherDiscount.toFixed(2)}</span>
+                            <span>-{fmt(appliedVoucherDiscount)}</span>
                         </div>
                     )}
                     {appliedLoyaltyDiscount > 0 && (
                         <div className="flex justify-between text-sm text-green-600 font-semibold mb-2">
                             <span>Loyalty Points Discount</span>
-                            <span>-₹{appliedLoyaltyDiscount.toFixed(2)}</span>
+                            <span>-{fmt(appliedLoyaltyDiscount)}</span>
                         </div>
                     )}
                     {useWallet && requestedWalletINR > 0 && !tableNumber && (
                         <div className="flex justify-between text-sm text-emerald-700 font-semibold mb-2">
                             <span>Store Wallet</span>
-                            <span>-₹{requestedWalletINR.toFixed(2)}</span>
+                            <span>-{fmt(requestedWalletINR)}</span>
                         </div>
                     )}
                     <div className="border-t border-dashed my-3"></div>
                     <div className="flex justify-between font-black text-lg text-gray-900">
                         <span>{useWallet && requestedWalletINR > 0 && !tableNumber ? 'Balance Due' : 'Grand Total'}</span>
-                        <span>₹{(tableNumber ? finalTotal : remainingAfterWalletINR).toFixed(2)}</span>
+                        <span>{fmt(tableNumber ? finalTotal : remainingAfterWalletINR)}</span>
                     </div>
                 </div>
 
@@ -642,7 +670,7 @@ export const Checkout = () => {
                                                     }}
                                                     className="text-xs font-bold bg-green-50 border border-green-200 text-green-900 px-2.5 py-1 rounded-full"
                                                 >
-                                                    {c.code} · Save ₹{Number(c.discountINR || 0).toFixed(0)}
+                                                    {c.code} · Save {formatMoney(Number(c.discountINR || 0), outletContext, { decimals: 0 })}
                                                 </button>
                                             ))}
                                     </div>
@@ -805,7 +833,7 @@ export const Checkout = () => {
                                     onClick={() => setWalletAmountInput(String(maxWalletUsableINR))}
                                     className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 >
-                                    Max ₹{maxWalletUsableINR.toFixed(2)}
+                                    Max {fmt(maxWalletUsableINR)}
                                 </button>
                             </div>
                         )}
@@ -877,7 +905,7 @@ export const Checkout = () => {
                                   ? S.wallet.payFullWalletBtn(requestedWalletINR)
                                   : useWallet && requestedWalletINR > 0
                                     ? S.wallet.paySplitBtn(requestedWalletINR, remainingAfterWalletINR)
-                                    : `Pay ₹${netPayableOnline.toFixed(2)} Securely`}
+                                    : `Pay ${fmt(netPayableOnline)} Securely`}
                         </button>
                         <button
                             disabled={isProcessing}

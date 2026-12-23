@@ -4,10 +4,11 @@ import { useCartStore } from '../store/cartStore';
 import { getLiveTableOrder, requestBill, payOnlineOrder, loadRazorpay } from '../services/api';
 import { ArrowLeft, Clock, CreditCard, Receipt, Loader, CheckCircle, PartyPopper } from 'lucide-react';
 import { getSocket } from '../services/socket';
+import { computeCartFinancials, formatMoney } from '../utils/currency';
 
 export const TableOrder = () => {
     const navigate = useNavigate();
-    const { tableNumber, tableSessionToken, clearTableSession, clearCart } = useCartStore();
+    const { tableNumber, tableSessionToken, clearTableSession, clearCart, outletContext } = useCartStore();
     const [order, setOrder] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [processing, setProcessing] = useState(false);
@@ -121,7 +122,7 @@ export const TableOrder = () => {
             const options = {
                 key: import.meta.env.VITE_RAZORPAY_KEY_ID || '',
                 amount: res.amount,
-                currency: 'INR',
+                currency: outletContext?.currencyCode || 'INR',
                 name: 'Restaurant',
                 description: 'Table Bill Payment',
                 order_id: res.razorpayOrderId,
@@ -172,7 +173,7 @@ export const TableOrder = () => {
                     {order?.totalAmountINR && (
                         <div className="bg-green-50 rounded-2xl px-5 py-3 border border-green-100">
                             <p className="text-xs text-gray-500 font-medium">Amount Paid</p>
-                            <p className="text-3xl font-black text-green-700">₹{order.totalAmountINR.toFixed(2)}</p>
+                            <p className="text-3xl font-black text-green-700">{formatMoney(order.totalAmountINR, outletContext)}</p>
                         </div>
                     )}
                     
@@ -234,7 +235,7 @@ export const TableOrder = () => {
                                     {item.variantName && <p className="text-xs text-gray-500 mt-1">{item.variantName}</p>}
                                     <div className="flex items-center gap-3 mt-1.5">
                                         <span className="text-xs font-medium bg-gray-100 text-gray-600 px-2 py-0.5 rounded">Qty: {item.quantity}</span>
-                                        <span className="text-sm font-bold text-gray-900">₹{(item.priceAtOrderTime * item.quantity).toFixed(2)}</span>
+                                        <span className="text-sm font-bold text-gray-900">{formatMoney(item.priceAtOrderTime * item.quantity, outletContext)}</span>
                                     </div>
                                 </div>
                                 <div className="mt-1">
@@ -245,20 +246,41 @@ export const TableOrder = () => {
                     </div>
                 </div>
 
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-3">
-                    <div className="flex justify-between text-gray-600">
-                        <span>Item Total</span>
-                        <span className="font-medium">₹{order.totalAmountINR.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-gray-600">
-                        <span>Taxes &amp; GST (5%)</span>
-                        <span className="font-medium">₹{(order.totalAmountINR * 0.05).toFixed(2)}</span>
-                    </div>
-                    <div className="border-t border-dashed my-2 pt-3 flex justify-between font-black text-xl text-gray-900">
-                        <span>Total Bill</span>
-                        <span>₹{(order.totalAmountINR * 1.05).toFixed(2)}</span>
-                    </div>
-                </div>
+                {(() => {
+                    const taxInfo = computeCartFinancials(
+                        (order.items || []).map((i: any) => ({
+                            price: Number(i.priceAtOrderTime || 0),
+                            quantity: Number(i.quantity || 1),
+                            gstSlab: i.gstSlab,
+                        })),
+                        outletContext
+                    );
+                    const itemTotal = order.totalAmountINR || taxInfo.subtotal;
+                    return (
+                        <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-3">
+                            <div className="flex justify-between text-gray-600">
+                                <span>Item Total</span>
+                                <span className="font-medium">{formatMoney(itemTotal, outletContext)}</span>
+                            </div>
+                            {taxInfo.serviceCharge > 0 && (
+                                <div className="flex justify-between text-gray-600">
+                                    <span>Service Charge</span>
+                                    <span className="font-medium">{formatMoney(taxInfo.serviceCharge, outletContext)}</span>
+                                </div>
+                            )}
+                            {taxInfo.taxAmount > 0 && (
+                                <div className="flex justify-between text-gray-600">
+                                    <span>{taxInfo.isExclusive ? taxInfo.taxLabel : `Incl. ${taxInfo.taxLabel}`}</span>
+                                    <span className="font-medium">{formatMoney(taxInfo.taxAmount, outletContext)}</span>
+                                </div>
+                            )}
+                            <div className="border-t border-dashed my-2 pt-3 flex justify-between font-black text-xl text-gray-900">
+                                <span>Total Bill</span>
+                                <span>{formatMoney(itemTotal + taxInfo.addedTaxAmount + taxInfo.serviceCharge, outletContext)}</span>
+                            </div>
+                        </div>
+                    );
+                })()}
             </main>
 
             {error && (
