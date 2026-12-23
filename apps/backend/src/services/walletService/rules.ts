@@ -4,16 +4,31 @@ import type { IWalletSettings } from '../../models/WalletSettings';
 // 31 unambiguous uppercase characters (excludes 0, O, 1, I, L)
 export const GIFT_CARD_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-export function inrToPaise(inr: number): number {
-  if (!Number.isFinite(inr)) {
+export function getMinorScale(doc?: { minorScale?: number | null } | null): 1 | 100 | 1000 {
+  return doc?.minorScale === 1 || doc?.minorScale === 1000 ? doc.minorScale : 100;
+}
+
+export function toMinorUnits(amount: number, minorScale = 100): number {
+  if (!Number.isFinite(amount)) {
     throw new Error('Amount must be a finite number');
   }
-  return Math.round(inr * 100);
+  const scale = minorScale === 1 || minorScale === 1000 ? minorScale : 100;
+  return Math.round(amount * scale);
+}
+
+export function fromMinorUnits(units: number, minorScale = 100): number {
+  if (!Number.isFinite(units)) return 0;
+  const scale = minorScale === 1 || minorScale === 1000 ? minorScale : 100;
+  const dec = scale === 1 ? 0 : scale === 1000 ? 3 : 2;
+  return +(Math.round(units) / scale).toFixed(dec);
+}
+
+export function inrToPaise(inr: number): number {
+  return toMinorUnits(inr, 100);
 }
 
 export function paiseToInr(paise: number): number {
-  if (!Number.isFinite(paise)) return 0;
-  return +(Math.round(paise) / 100).toFixed(2);
+  return fromMinorUnits(paise, 100);
 }
 
 export function computeCheckChar(payload15: string): string {
@@ -94,6 +109,7 @@ export function validateTopupConstraints(params: {
   todayCounterActorPaise?: number;
   isCounter: boolean;
   isCustomAmount: boolean;
+  minorScale?: 1 | 100 | 1000;
   settings: Pick<
     IWalletSettings,
     | 'walletEnabled'
@@ -113,6 +129,7 @@ export function validateTopupConstraints(params: {
     todayCounterActorPaise = 0,
     isCounter,
     isCustomAmount,
+    minorScale = 100,
     settings,
   } = params;
 
@@ -126,37 +143,38 @@ export function validateTopupConstraints(params: {
     return { ok: false, error: 'Custom top-up amounts are disabled; please select a plan', code: 'CUSTOM_TOPUP_DISABLED' };
   }
 
-  const minPaise = inrToPaise(settings.minTopupINR || 100);
-  const maxTxPaise = inrToPaise(settings.maxTopupPerTransactionINR || 10000);
-  const maxDayPaise = inrToPaise(settings.maxTopupPerDayINR || 20000);
-  const maxBalPaise = inrToPaise(settings.maxWalletBalanceINR || 20000);
+  const minPaise = toMinorUnits(settings.minTopupINR || 100, minorScale);
+  const maxTxPaise = toMinorUnits(settings.maxTopupPerTransactionINR || 10000, minorScale);
+  const maxDayPaise = toMinorUnits(settings.maxTopupPerDayINR || 20000, minorScale);
+  const maxBalPaise = toMinorUnits(settings.maxWalletBalanceINR || 20000, minorScale);
+  const dec = minorScale === 1 ? 0 : minorScale === 1000 ? 3 : 2;
 
   if (amountPaise < minPaise) {
-    return { ok: false, error: `Minimum top-up amount is ${paiseToInr(minPaise).toFixed(2)}`, code: 'BELOW_MIN_TOPUP' };
+    return { ok: false, error: `Minimum top-up amount is ${fromMinorUnits(minPaise, minorScale).toFixed(dec)}`, code: 'BELOW_MIN_TOPUP' };
   }
   if (amountPaise > maxTxPaise) {
-    return { ok: false, error: `Maximum top-up per transaction is ${paiseToInr(maxTxPaise).toFixed(2)}`, code: 'EXCEEDS_MAX_TX_TOPUP' };
+    return { ok: false, error: `Maximum top-up per transaction is ${fromMinorUnits(maxTxPaise, minorScale).toFixed(dec)}`, code: 'EXCEEDS_MAX_TX_TOPUP' };
   }
   if (todayCustomerTopupPaise + amountPaise > maxDayPaise) {
     return {
       ok: false,
-      error: `Daily top-up limit of ${paiseToInr(maxDayPaise).toFixed(2)} exceeded`,
+      error: `Daily top-up limit of ${fromMinorUnits(maxDayPaise, minorScale).toFixed(dec)} exceeded`,
       code: 'EXCEEDS_DAILY_TOPUP_LIMIT',
     };
   }
   if (currentBalancePaise + amountPaise + bonusPaise > maxBalPaise) {
     return {
       ok: false,
-      error: `Wallet balance cannot exceed maximum limit of ${paiseToInr(maxBalPaise).toFixed(2)}`,
+      error: `Wallet balance cannot exceed maximum limit of ${fromMinorUnits(maxBalPaise, minorScale).toFixed(dec)}`,
       code: 'EXCEEDS_MAX_WALLET_BALANCE',
     };
   }
   if (isCounter) {
-    const maxCounterPaise = inrToPaise(settings.maxCounterTopupPerDayINR || 50000);
+    const maxCounterPaise = toMinorUnits(settings.maxCounterTopupPerDayINR || 50000, minorScale);
     if (todayCounterActorPaise + amountPaise > maxCounterPaise) {
       return {
         ok: false,
-        error: `Daily cashier counter top-up limit of ${paiseToInr(maxCounterPaise).toFixed(2)} exceeded`,
+        error: `Daily cashier counter top-up limit of ${fromMinorUnits(maxCounterPaise, minorScale).toFixed(dec)} exceeded`,
         code: 'EXCEEDS_COUNTER_DAILY_LIMIT',
       };
     }

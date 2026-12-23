@@ -1,5 +1,6 @@
 import mongoose, { ClientSession } from 'mongoose';
 import { razorpay } from '../../config/razorpay';
+import { createStripeCheckoutSession, toStripeUnitAmount } from '../paymentGateway';
 import { redis } from '../../config/redis';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
@@ -26,12 +27,27 @@ import {
 import {
   computeGiftCardCodeHash,
   formatGiftCardCode,
+  fromMinorUnits,
   generateGiftCardCode,
+  getMinorScale,
   inrToPaise,
   normalizeGiftCardCode,
   paiseToInr,
+  toMinorUnits,
   verifyGiftCardCodeSyntax,
 } from './rules';
+
+function sanitizeGcReturnBase(url?: string): string {
+  const fallback = (process.env.CUSTOMER_WEB_URL || process.env.FRONTEND_URL || 'https://bhojantech.lfvs.in').replace(/\/+$/, '');
+  if (!url) return fallback;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.protocol}//${parsed.host}`;
+    }
+  } catch { /* ignore */ }
+  return fallback;
+}
 
 const REVEAL_TTL_SECONDS = 10 * 60; // 10 minutes
 const FAIL_LIMIT = 5;
@@ -214,15 +230,26 @@ export async function purchaseGiftCardStart(params: {
   purchaserPhone?: string;
   amountINR: number;
   recipient: { name: string; phone: string; message?: string };
+  returnBaseUrl?: string;
   idempotencyKey: string;
   now?: Date;
-}): Promise<{ giftCard: IGiftCard; razorpayOrderId?: string; amountPaise: number; alreadyExists?: boolean }> {
+}): Promise<{
+  giftCard: IGiftCard;
+  gateway?: 'RAZORPAY' | 'STRIPE';
+  razorpayOrderId?: string;
+  checkoutUrl?: string;
+  stripeSessionId?: string;
+  currency?: string;
+  amountPaise: number;
+  alreadyExists?: boolean;
+}> {
   const {
     restaurantId,
     purchaserCustomerId,
     purchaserPhone,
     amountINR,
     recipient,
+    returnBaseUrl,
     idempotencyKey,
     now = new Date(),
   } = params;
@@ -231,7 +258,9 @@ export async function purchaseGiftCardStart(params: {
   if (existing) {
     return {
       giftCard: existing,
+      gateway: existing.stripeSessionId ? 'STRIPE' : 'RAZORPAY',
       razorpayOrderId: existing.razorpayOrderId,
+      stripeSessionId: existing.stripeSessionId,
       amountPaise: existing.faceValuePaise,
       alreadyExists: true,
     };
@@ -247,9 +276,10 @@ export async function purchaseGiftCardStart(params: {
   }
 
   const outletCtx = await resolveOutletContext(restaurantId.toString());
-  const faceValuePaise = inrToPaise(amountINR);
-  const minPaise = inrToPaise(settings.giftCardMinINR || 100);
-  const maxPaise = inrToPaise(settings.giftCardMaxINR || 10000);
+  const scale = outletCtx.minorScale || 100;
+  const faceValuePaise = toMinorUnits(amountINR, scale);
+  const minPaise = toMinorUnits(settings.giftCardMinINR || 100, scale);
+  const maxPaise = toMinorUnits(settings.giftCardMaxINR || 10000, scale);
   if (faceValuePaise < minPaise || faceValuePaise > maxPaise) {
     throw new AppError(
       `Gift card amount must be between ${formatCurrencyAmount(settings.giftCardMinINR, outletCtx.currencyCode)} and ${formatCurrencyAmount(settings.giftCardMaxINR, outletCtx.currencyCode)}`,
@@ -265,6 +295,7 @@ export async function purchaseGiftCardStart(params: {
     restaurantId,
     faceValuePaise,
     balancePaise: faceValuePaise,
+    ...(scale !== 100 ? { minorScale: scale } : {}),
     status: 'PENDING_PAYMENT',
     purchaserCustomerId,
     purchaserPhone,
@@ -279,11 +310,43 @@ export async function purchaseGiftCardStart(params: {
     idempotencyKey,
   });
 
-  const minorMultiplier = Math.pow(10, outletCtx.decimals);
-  const gatewayAmount = Math.round(paiseToInr(faceValuePaise) * minorMultiplier);
+  const gatewayAmount = faceValuePaise;
+
+  if (outletCtx.activeOnlineGateway === 'STRIPE') {
+    const base = sanitizeGcReturnBase(returnBaseUrl);
+    const stripeSession = await createStripeCheckoutSession({
+      amountMajor: fromMinorUnits(faceValuePaise, scale),
+      currencyCode: outletCtx.currencyCode,
+      productName: 'Restaurant Gift Card',
+      productDescription: `Gift card for ${recipient.name.trim()}`,
+      successUrl: `${base}/gift-cards?payment=success&giftCardId=${card._id.toString()}`,
+      cancelUrl: `${base}/gift-cards?payment=cancelled&giftCardId=${card._id.toString()}`,
+      clientReferenceId: card._id.toString(),
+      metadata: {
+        kind: 'GIFTCARD_PURCHASE',
+        giftcard_id: card._id.toString(),
+        restaurant_id: restaurantId.toString(),
+        purchaser_customer_id: purchaserCustomerId.toString(),
+      },
+      idempotencyKey: `stripe:giftcard:${idempotencyKey}`,
+    });
+    const updatedGc = await GiftCard.findByIdAndUpdate(
+      card._id,
+      { $set: { stripeSessionId: stripeSession.id, paymentMode: 'STRIPE' } },
+      { new: true }
+    );
+    return {
+      giftCard: updatedGc || card,
+      gateway: 'STRIPE',
+      checkoutUrl: stripeSession.url,
+      stripeSessionId: stripeSession.id,
+      currency: outletCtx.currencyCode,
+      amountPaise: gatewayAmount,
+    };
+  }
 
   if (!razorpay) {
-    return { giftCard: card, amountPaise: gatewayAmount };
+    return { giftCard: card, gateway: 'RAZORPAY', currency: outletCtx.currencyCode, amountPaise: gatewayAmount };
   }
 
   const rpOrder = await razorpay.orders.create({
@@ -306,7 +369,9 @@ export async function purchaseGiftCardStart(params: {
 
   return {
     giftCard: updated || card,
+    gateway: 'RAZORPAY',
     razorpayOrderId: rpOrder.id,
+    currency: outletCtx.currencyCode,
     amountPaise: gatewayAmount,
   };
 }
@@ -320,9 +385,20 @@ export async function activateGiftCardFromWebhook(params: {
   giftCardId: string;
   capturedAmountPaise: number;
   razorpayPaymentId?: string;
+  stripePaymentIntentId?: string;
+  gateway?: 'RAZORPAY' | 'STRIPE';
+  currencyCode?: string;
   now?: Date;
 }): Promise<{ activated: boolean; alreadyActivated?: boolean; mismatch?: boolean; code?: string }> {
-  const { giftCardId, capturedAmountPaise, razorpayPaymentId, now = new Date() } = params;
+  const {
+    giftCardId,
+    capturedAmountPaise,
+    razorpayPaymentId,
+    stripePaymentIntentId,
+    gateway = 'RAZORPAY',
+    currencyCode,
+    now = new Date(),
+  } = params;
   if (!mongoose.Types.ObjectId.isValid(giftCardId)) {
     throw new AppError('Invalid giftCardId', 400, 'INVALID_GIFTCARD_ID');
   }
@@ -337,16 +413,22 @@ export async function activateGiftCardFromWebhook(params: {
     return { activated: false };
   }
 
-  if (Number(capturedAmountPaise) !== card.faceValuePaise) {
+  const cardScale = getMinorScale(card);
+  const expectedAmountUnits =
+    gateway === 'STRIPE' && currencyCode
+      ? toStripeUnitAmount(fromMinorUnits(card.faceValuePaise, cardScale), currencyCode)
+      : card.faceValuePaise;
+
+  if (Number(capturedAmountPaise) !== expectedAmountUnits) {
     await LoyaltyIncident.create({
       restaurantId: card.restaurantId,
       customerId: card.purchaserCustomerId,
       giftCardId: card._id,
       kind: 'WALLET_TOPUP_MISMATCH',
       shortfallPoints: 0,
-      shortfallINR: paiseToInr(Math.abs(card.faceValuePaise - Number(capturedAmountPaise || 0))),
+      shortfallINR: fromMinorUnits(Math.abs(expectedAmountUnits - Number(capturedAmountPaise || 0)), cardScale),
       status: 'OPEN',
-      notes: `Gift card ${card._id.toString()} webhook captured ${capturedAmountPaise} paise, expected ${card.faceValuePaise}. Card NOT activated.`,
+      notes: `Gift card ${card._id.toString()} ${gateway} webhook captured ${capturedAmountPaise} minor units, expected ${expectedAmountUnits}. Card NOT activated.`,
     });
     return { activated: false, mismatch: true };
   }
@@ -360,9 +442,10 @@ export async function activateGiftCardFromWebhook(params: {
         codeHash: generated.codeHash,
         codeLast4: generated.last4,
         activatedAt: now,
-        paymentRef: razorpayPaymentId || card.razorpayOrderId,
-        paymentMode: 'RAZORPAY',
+        paymentRef: stripePaymentIntentId || razorpayPaymentId || card.stripeSessionId || card.razorpayOrderId,
+        paymentMode: gateway,
         ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+        ...(stripePaymentIntentId ? { stripePaymentIntentId } : {}),
       },
     },
     { new: true }
@@ -670,12 +753,17 @@ export async function redeemGiftCard(params: {
     throw new AppError('Wallet is frozen and cannot redeem gift cards', 400, 'WALLET_FROZEN');
   }
 
+  const walletScale = getMinorScale(wallet);
+  const cardScale = getMinorScale(card);
+  const creditMajor = fromMinorUnits(card.faceValuePaise, cardScale);
+  const creditUnits = walletScale === cardScale ? card.faceValuePaise : toMinorUnits(creditMajor, walletScale);
+
   const bal = computeWalletBalances(wallet);
-  const maxBalPaise = inrToPaise(settings.maxWalletBalanceINR || 20000);
-  if (bal.total + card.faceValuePaise > maxBalPaise) {
+  const maxBalPaise = toMinorUnits(settings.maxWalletBalanceINR || 20000, walletScale);
+  if (bal.total + creditUnits > maxBalPaise) {
     const outletCtx = await resolveOutletContext(restaurantId.toString());
     throw new AppError(
-      `Redeeming ${formatCurrencyAmount(paiseToInr(card.faceValuePaise), outletCtx.currencyCode)} would exceed max wallet balance limit of ${formatCurrencyAmount(settings.maxWalletBalanceINR, outletCtx.currencyCode)}`,
+      `Redeeming ${formatCurrencyAmount(creditMajor, outletCtx.currencyCode)} would exceed max wallet balance limit of ${formatCurrencyAmount(settings.maxWalletBalanceINR, outletCtx.currencyCode)}`,
       400,
       'GIFTCARD_WOULD_EXCEED_WALLET_LIMIT'
     );
@@ -703,7 +791,7 @@ export async function redeemGiftCard(params: {
       const credit = await applyBucketCredit({
         restaurantId,
         customerId,
-        giftDelta: flipped.faceValuePaise,
+        giftDelta: creditUnits,
         txType: 'GIFTCARD_REDEEM',
         channel: 'ONLINE',
         giftCardId: flipped._id,

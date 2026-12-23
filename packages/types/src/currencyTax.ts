@@ -1804,3 +1804,29 @@ export function normalizeTaxConfig(
     ),
   };
 }
+
+export type PaymentGatewayProvider = 'AUTO' | 'RAZORPAY' | 'STRIPE';
+
+export function minorScaleForDecimals(decimals: 0 | 2 | 3 = 2): 1 | 100 | 1000 {
+  if (decimals === 0) return 1;
+  if (decimals === 3) return 1000;
+  return 100;
+}
+
+export function minorScaleForCurrency(currencyCode?: string | null): 1 | 100 | 1000 {
+  return minorScaleForDecimals(getCurrencyMeta(currencyCode).decimals);
+}
+
+export function toCurrencyMinorUnits(amount: number, decimals: 0 | 2 | 3 = 2): number {
+  if (!Number.isFinite(amount)) {
+    throw new Error('Amount must be a finite number');
+  }
+  const scale = minorScaleForDecimals(decimals);
+  return Math.round(amount * scale);
+}
+
+export function fromCurrencyMinorUnits(units: number, decimals: 0 | 2 | 3 = 2): number {
+  if (!Number.isFinite(units)) return 0;
+  const scale = minorScaleForDecimals(decimals);
+  return +(Math.round(units) / scale).toFixed(decimals);
+}

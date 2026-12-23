@@ -9,6 +9,7 @@ import { useCurrency } from '../context/CurrencyContext';
 import GlobalTaxCurrencyPanel from '../components/Settings/GlobalTaxCurrencyPanel';
 import {
   DEFAULT_INDIA_TAX_CONFIG,
+  PaymentGatewayProvider,
   TaxConfig,
   normalizeTaxConfig,
 } from '@restaurant/types';
@@ -39,6 +40,7 @@ interface RestaurantForm {
   locale: string;
   timezone: string;
   taxConfig: TaxConfig;
+  paymentGateway: PaymentGatewayProvider;
 }
 
 const DEFAULT_AUTO_CLOSE: AutoCloseSettings = {
@@ -58,6 +60,7 @@ const INITIAL: RestaurantForm = {
   locale: 'en-IN',
   timezone: 'Asia/Kolkata',
   taxConfig: DEFAULT_INDIA_TAX_CONFIG,
+  paymentGateway: 'AUTO',
 };
 
 interface LoyaltySummary {
@@ -91,6 +94,7 @@ export default function RestaurantSettings() {
   const [form, setForm] = useState<RestaurantForm>(INITIAL);
   const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary>(INITIAL_LOYALTY_SUMMARY);
   const [loading, setLoading] = useState(true);
+  const [stripeConfigured, setStripeConfigured] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'general' | 'compliance' | 'payments' | 'bookings' | 'operations' | 'loyalty'>('general');
@@ -148,6 +152,7 @@ export default function RestaurantSettings() {
           currencyCode: data.currencyCode || 'INR',
           locale: data.locale || 'en-IN',
           timezone: data.timezone || 'Asia/Kolkata',
+          paymentGateway: data.paymentGateway || 'AUTO',
           taxConfig: normalizeTaxConfig(
             {
               ...(data.taxConfig || {}),
@@ -157,6 +162,7 @@ export default function RestaurantSettings() {
             data.countryCode || 'IN'
           ),
         });
+        setStripeConfigured(Boolean(data.stripeConfigured));
         try {
           if (data.printerName) localStorage.setItem('qz_receipt_printer', data.printerName);
         } catch { /* ignore */ }
@@ -453,12 +459,14 @@ export default function RestaurantSettings() {
           <div className={activeTab === 'compliance' ? 'block' : 'hidden'}>
             <div className="space-y-6">
               <GlobalTaxCurrencyPanel
+                stripeConfigured={stripeConfigured}
                 value={{
                   countryCode: form.countryCode,
                   currencyCode: form.currencyCode,
                   locale: form.locale,
                   timezone: form.timezone,
                   taxConfig: form.taxConfig,
+                  paymentGateway: form.paymentGateway,
                 }}
                 onChange={(next) =>
                   setForm((f) => ({
@@ -468,6 +476,7 @@ export default function RestaurantSettings() {
                     locale: next.locale,
                     timezone: next.timezone,
                     taxConfig: next.taxConfig,
+                    paymentGateway: next.paymentGateway ?? f.paymentGateway,
                     gstin: next.taxConfig.registrationNumber ?? f.gstin,
                     fssaiNumber: next.taxConfig.secondaryRegNumber ?? f.fssaiNumber,
                   }))

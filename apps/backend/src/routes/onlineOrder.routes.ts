@@ -5,6 +5,7 @@ import { createOnlineOrderSchema } from '../validations/schemas';
 import {
     createOnlineOrder,
     verifyPaymentWebhook,
+    verifyStripeWebhook,
     getLiveTableOrder,
     requestBill,
     payOnlineOrder,
@@ -42,8 +43,9 @@ router.get('/table-info/:tableId', lookupLimiter, getTableInfo);
 router.get('/table/:tableId', lookupLimiter, getLiveTableOrder);
 router.get('/:orderId/status', lookupLimiter, getOrderStatus);
 
-// Webhook — authenticated via HMAC signature (no JWT)
+// Webhooks — authenticated via HMAC signature (no JWT)
 router.post('/webhook', verifyPaymentWebhook);
+router.post('/stripe-webhook', verifyStripeWebhook);
 
 // Order actions — protected via x-table-token, x-order-token, or customer JWT
 router.post('/:orderId/request-bill', orderCreationLimiter, requestBill);

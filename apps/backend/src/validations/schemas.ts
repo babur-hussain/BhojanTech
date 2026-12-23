@@ -98,7 +98,8 @@ export const createOnlineOrderSchema = z.object({
     customerName: z.string().min(1).max(100),
     customerPhone: z.string().regex(GLOBAL_PHONE_REGEX, 'Invalid phone number'),
     pickupTime: z.string().optional(),
-    paymentMode: z.enum(['RAZORPAY', 'PAY_AT_COUNTER', 'WALLET']),
+    paymentMode: z.enum(['RAZORPAY', 'STRIPE', 'ONLINE', 'PAY_AT_COUNTER', 'WALLET']),
+    returnBaseUrl: z.string().url().max(300).optional(),
     redeemPoints: z.number().int().min(0).optional(),
     couponCode: z.string().trim().max(32).optional(),
     voucherCode: z.string().trim().max(32).optional(),
@@ -911,6 +912,7 @@ export const walletTopupPlanBodySchema = z
 export const customerWalletTopupBodySchema = z.object({
   planId: z.string().optional(),
   amountINR: z.number().positive().optional(),
+  returnBaseUrl: z.string().url().max(300).optional(),
   idempotencyKey: z.string().trim().min(8).max(128),
 });
 
@@ -953,6 +955,7 @@ export const giftCardPurchaseOnlineSchema = z.object({
     phone: z.string().regex(GLOBAL_PHONE_REGEX, 'Valid recipient phone required'),
     message: z.string().trim().max(300).optional(),
   }),
+  returnBaseUrl: z.string().url().max(300).optional(),
   idempotencyKey: z.string().trim().min(8).max(128),
 });
 

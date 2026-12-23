@@ -66,7 +66,7 @@ export default function Login() {
     }
 
     // Completely remove the old container from the DOM if it exists
-    let oldContainer = document.getElementById('recaptcha-container');
+    const oldContainer = document.getElementById('recaptcha-container');
     if (oldContainer) {
       oldContainer.remove();
     }

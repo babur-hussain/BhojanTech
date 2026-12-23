@@ -281,7 +281,8 @@ export const Checkout = () => {
                 })),
                 customerName,
                 customerPhone,
-                paymentMode: payOnline ? (isFullWalletCheckout ? 'WALLET' : 'RAZORPAY') : 'PAY_AT_COUNTER',
+                paymentMode: payOnline ? (isFullWalletCheckout ? 'WALLET' : 'ONLINE') : 'PAY_AT_COUNTER',
+                returnBaseUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
                 ...(payOnline && useWallet && requestedWalletINR > 0 ? { walletAmountINR: requestedWalletINR } : {}),
                 ...(payOnline && usePoints && redeemPoints > 0 ? { redeemPoints } : {}),
                 ...(appliedVoucherCode
@@ -302,6 +303,12 @@ export const Checkout = () => {
             };
 
             const res = await createOrder(payload);
+
+            if (payOnline && res.checkoutUrl) {
+                clearCart();
+                window.location.assign(res.checkoutUrl);
+                return;
+            }
 
             if (payOnline && res.razorpayOrderId) {
                 const scriptLoaded = await loadRazorpay();

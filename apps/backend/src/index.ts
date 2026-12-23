@@ -97,6 +97,7 @@ app.use('/api/coupons', moneyJsonParser);
 app.use('/api/rewards', moneyJsonParser);
 app.use('/api/vouchers', moneyJsonParser);
 app.use('/api/online-orders/webhook', webhookJsonParser);
+app.use('/api/online-orders/stripe-webhook', webhookJsonParser);
 app.use('/api/whatsapp/status-webhook', webhookJsonParser);
 
 app.use(express.json({

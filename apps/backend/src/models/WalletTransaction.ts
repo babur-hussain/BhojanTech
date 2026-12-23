@@ -45,6 +45,7 @@ export interface IWalletTransaction extends Document {
   channel: WalletChannel;
   actorUserId?: mongoose.Types.ObjectId;
   reason?: string;
+  minorScale?: 1 | 100 | 1000;
   idempotencyKey: string;
   at: Date;
   createdAt: Date;
@@ -104,6 +105,7 @@ const WalletTransactionSchema: Schema = new Schema(
     },
     actorUserId: { type: Schema.Types.ObjectId, ref: 'User' },
     reason: { type: String },
+    minorScale: { type: Number, enum: [1, 100, 1000] },
     idempotencyKey: { type: String, required: true, unique: true },
     at: { type: Date, required: true, default: Date.now },
   },

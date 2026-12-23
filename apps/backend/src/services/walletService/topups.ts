@@ -1,5 +1,6 @@
 import mongoose, { ClientSession } from 'mongoose';
 import { razorpay } from '../../config/razorpay';
+import { createStripeCheckoutSession, toStripeUnitAmount } from '../paymentGateway';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
 import { walletTopupCaptureDuration } from '../../utils/metrics';
@@ -22,7 +23,27 @@ import {
   getOrInitWalletSettings,
   isDuplicateKeyError,
 } from './core';
-import { computePlanBonusPaise, inrToPaise, paiseToInr, validateTopupConstraints } from './rules';
+import {
+  computePlanBonusPaise,
+  fromMinorUnits,
+  getMinorScale,
+  inrToPaise,
+  paiseToInr,
+  toMinorUnits,
+  validateTopupConstraints,
+} from './rules';
+
+function sanitizeReturnBase(url?: string): string {
+  const fallback = (process.env.CUSTOMER_WEB_URL || process.env.FRONTEND_URL || 'https://bhojantech.lfvs.in').replace(/\/+$/, '');
+  if (!url) return fallback;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.protocol}//${parsed.host}`;
+    }
+  } catch { /* ignore */ }
+  return fallback;
+}
 
 const PENDING_TOPUP_TTL_MS = 30 * 60 * 1000;
 
@@ -85,11 +106,16 @@ export async function topupStart(params: {
   paymentRef?: string;
   collectedByUserId?: string | mongoose.Types.ObjectId;
   shiftOrRegisterRef?: string;
+  returnBaseUrl?: string;
   idempotencyKey: string;
   now?: Date;
 }): Promise<{
   topup: IWalletTopup;
+  gateway?: 'RAZORPAY' | 'STRIPE';
   razorpayOrderId?: string;
+  checkoutUrl?: string;
+  stripeSessionId?: string;
+  currency?: string;
   amountPaise: number;
   bonusPaise: number;
   alreadyExists?: boolean;
@@ -104,6 +130,7 @@ export async function topupStart(params: {
     paymentRef,
     collectedByUserId,
     shiftOrRegisterRef,
+    returnBaseUrl,
     idempotencyKey,
     now = new Date(),
   } = params;
@@ -112,14 +139,16 @@ export async function topupStart(params: {
   if (existing) {
     return {
       topup: existing,
+      gateway: existing.stripeSessionId ? 'STRIPE' : 'RAZORPAY',
       razorpayOrderId: existing.razorpayOrderId,
+      stripeSessionId: existing.stripeSessionId,
       amountPaise: existing.amountPaise,
       bonusPaise: existing.bonusPaise,
       alreadyExists: true,
     };
   }
 
-  const isCounter = method !== 'RAZORPAY';
+  const isCounter = method !== 'RAZORPAY' && method !== 'STRIPE';
   if (isCounter && (method === 'UPI_COUNTER' || method === 'CARD_COUNTER') && !paymentRef) {
     throw new AppError('paymentRef is required for UPI/CARD counter top-ups', 400, 'PAYMENT_REF_REQUIRED');
   }
@@ -142,6 +171,9 @@ export async function topupStart(params: {
     throw new AppError('Wallet is frozen and cannot accept top-ups', 400, 'WALLET_FROZEN');
   }
 
+  const outletCtx = await resolveOutletContext(restaurantId.toString(), branchId ? branchId.toString() : null);
+  const scale = getMinorScale(wallet) || outletCtx.minorScale || 100;
+
   let planDoc: any = null;
   let resolvedAmountPaise = 0;
   let resolvedBonusPaise = 0;
@@ -162,8 +194,9 @@ export async function topupStart(params: {
     if (planDoc.minTier && !tierMeetsRequirement(customer.tier, planDoc.minTier)) {
       throw new AppError(`This top-up plan requires ${planDoc.minTier} tier or higher`, 400, 'TIER_REQUIRED');
     }
-    resolvedAmountPaise = planDoc.amountPaise;
-    resolvedBonusPaise = computePlanBonusPaise({ amountPaise: resolvedAmountPaise, plan: planDoc });
+    resolvedAmountPaise = scale === 100 ? planDoc.amountPaise : toMinorUnits(paiseToInr(planDoc.amountPaise), scale);
+    const rawPlanBonus = computePlanBonusPaise({ amountPaise: planDoc.amountPaise, plan: planDoc });
+    resolvedBonusPaise = scale === 100 ? rawPlanBonus : toMinorUnits(paiseToInr(rawPlanBonus), scale);
     if (typeof planDoc.bonusExpiryDays === 'number' && planDoc.bonusExpiryDays > 0) {
       resolvedBonusExpiryDays = planDoc.bonusExpiryDays;
     }
@@ -171,14 +204,15 @@ export async function topupStart(params: {
     if (typeof amountINR !== 'number' || !Number.isFinite(amountINR) || amountINR <= 0) {
       throw new AppError('Valid amountINR or planId is required', 400, 'INVALID_AMOUNT');
     }
-    resolvedAmountPaise = inrToPaise(amountINR);
+    resolvedAmountPaise = toMinorUnits(amountINR, scale);
     resolvedBonusPaise = 0;
     if (settings.customTopupGetsBonus) {
       // If customTopupGetsBonus is enabled, find best active matching tier-eligible plan with amount <= resolvedAmountPaise
       const activePlans = await WalletTopupPlan.find({ restaurantId, isActive: true }).sort({ amountPaise: -1 }).lean();
+      const majorAmt = fromMinorUnits(resolvedAmountPaise, scale);
       const matched = activePlans.find(
         (p: any) =>
-          p.amountPaise <= resolvedAmountPaise &&
+          paiseToInr(p.amountPaise) <= majorAmt &&
           (!p.validFrom || now >= new Date(p.validFrom)) &&
           (!p.validTo || now <= new Date(p.validTo)) &&
           (!p.minTier || tierMeetsRequirement(customer.tier, p.minTier))
@@ -191,8 +225,6 @@ export async function topupStart(params: {
       }
     }
   }
-
-  const outletCtx = await resolveOutletContext(restaurantId.toString(), branchId ? branchId.toString() : null);
 
   const [todayCustomerPaise, todayActorPaise] = await Promise.all([
     getCustomerTodayTopupPaise(restaurantId, customerId, now, null, outletCtx.timezone),
@@ -210,6 +242,7 @@ export async function topupStart(params: {
     todayCounterActorPaise: todayActorPaise,
     isCounter,
     isCustomAmount: !planId,
+    minorScale: scale,
     settings,
   });
   if (!check.ok) {
@@ -259,8 +292,9 @@ export async function topupStart(params: {
           planId: planDoc?._id || null,
           amountPaise: resolvedAmountPaise,
           bonusPaise: resolvedBonusPaise,
+          ...(scale !== 100 ? { minorScale: scale } : {}),
           bonusExpiryDays: resolvedBonusExpiryDays,
-          method,
+          method: isCounter ? method : outletCtx.activeOnlineGateway,
           status: initialStatus,
           paymentRef,
           collectedByUserId,
@@ -301,11 +335,48 @@ export async function topupStart(params: {
   }
 
   if (!isCounter) {
-    const gatewayAmount = Math.round(paiseToInr(resolvedAmountPaise) * Math.pow(10, outletCtx.decimals));
+    const gatewayAmount = resolvedAmountPaise;
+    const majorAmount = fromMinorUnits(resolvedAmountPaise, scale);
+    if (outletCtx.activeOnlineGateway === 'STRIPE') {
+      const base = sanitizeReturnBase(returnBaseUrl);
+      const stripeSession = await createStripeCheckoutSession({
+        amountMajor: majorAmount,
+        currencyCode: outletCtx.currencyCode,
+        productName: 'Store Wallet Top-Up',
+        productDescription: planDoc ? planDoc.name : 'Wallet credit top-up',
+        successUrl: `${base}/wallet?payment=success&topupId=${created.topup._id.toString()}`,
+        cancelUrl: `${base}/wallet?payment=cancelled&topupId=${created.topup._id.toString()}`,
+        clientReferenceId: created.topup._id.toString(),
+        metadata: {
+          kind: 'WALLET_TOPUP',
+          topup_id: created.topup._id.toString(),
+          restaurant_id: restaurantId.toString(),
+          customer_id: customerId.toString(),
+        },
+        idempotencyKey: `stripe:topup:${idempotencyKey}`,
+      });
+      const updatedTopup = await WalletTopup.findByIdAndUpdate(
+        created.topup._id,
+        { $set: { stripeSessionId: stripeSession.id, method: 'STRIPE' } },
+        { new: true }
+      );
+      return {
+        topup: updatedTopup || created.topup,
+        gateway: 'STRIPE',
+        checkoutUrl: stripeSession.url,
+        stripeSessionId: stripeSession.id,
+        currency: outletCtx.currencyCode,
+        amountPaise: gatewayAmount,
+        bonusPaise: resolvedBonusPaise,
+      };
+    }
+
     if (!razorpay) {
       // Allow test mocks or mark failed cleanly when Razorpay missing in runtime
       return {
         topup: created.topup,
+        gateway: 'RAZORPAY',
+        currency: outletCtx.currencyCode,
         amountPaise: gatewayAmount,
         bonusPaise: resolvedBonusPaise,
       };
@@ -328,7 +399,9 @@ export async function topupStart(params: {
     );
     return {
       topup: updatedTopup || created.topup,
+      gateway: 'RAZORPAY',
       razorpayOrderId: rpOrder.id,
+      currency: outletCtx.currencyCode,
       amountPaise: gatewayAmount,
       bonusPaise: resolvedBonusPaise,
     };
@@ -410,7 +483,8 @@ async function creditTopupBalances(params: {
   }
 
   let incidentCreated = false;
-  const maxBalPaise = inrToPaise(maxWalletBalanceINR || 20000);
+  const scale = getMinorScale(bonusWallet);
+  const maxBalPaise = toMinorUnits(maxWalletBalanceINR || 20000, scale);
   const newTotal = bonusWallet.paidPaise + bonusWallet.giftPaise + bonusWallet.bonusPaise;
   if (newTotal > maxBalPaise) {
     await LoyaltyIncident.create(
@@ -422,9 +496,9 @@ async function creditTopupBalances(params: {
           topupId: topup._id,
           kind: 'WALLET_BALANCE_CAP_OVERRUN',
           shortfallPoints: 0,
-          shortfallINR: paiseToInr(newTotal - maxBalPaise),
+          shortfallINR: fromMinorUnits(newTotal - maxBalPaise, scale),
           status: 'OPEN',
-          notes: `Top-up ${topup._id.toString()} pushed balance to ₹${paiseToInr(newTotal)} (cap ₹${maxWalletBalanceINR}). Credited because payment was captured.`,
+          notes: `Top-up ${topup._id.toString()} pushed balance to ${fromMinorUnits(newTotal, scale)} (cap ${maxWalletBalanceINR}). Credited because payment was captured.`,
         },
       ],
       session ? { session } : undefined
@@ -442,9 +516,9 @@ async function creditTopupBalances(params: {
           topupId: topup._id,
           kind: 'WALLET_LATE_CAPTURE',
           shortfallPoints: 0,
-          shortfallINR: paiseToInr(topup.amountPaise),
+          shortfallINR: fromMinorUnits(topup.amountPaise, scale),
           status: 'OPEN',
-          notes: `Late payment.captured webhook after top-up ${topup._id.toString()} expired. Money honoured and credited.`,
+          notes: `Late payment capture webhook after top-up ${topup._id.toString()} expired. Money honoured and credited.`,
         },
       ],
       session ? { session } : undefined
@@ -465,10 +539,21 @@ export async function topupConfirmFromWebhook(params: {
   topupId: string;
   capturedAmountPaise: number;
   razorpayPaymentId?: string;
+  stripePaymentIntentId?: string;
+  gateway?: 'RAZORPAY' | 'STRIPE';
+  currencyCode?: string;
   now?: Date;
 }): Promise<{ confirmed: boolean; alreadyConfirmed?: boolean; mismatch?: boolean; incidentCreated?: boolean }> {
   const stopTimer = walletTopupCaptureDuration.startTimer();
-  const { topupId, capturedAmountPaise, razorpayPaymentId, now = new Date() } = params;
+  const {
+    topupId,
+    capturedAmountPaise,
+    razorpayPaymentId,
+    stripePaymentIntentId,
+    gateway = 'RAZORPAY',
+    currencyCode,
+    now = new Date(),
+  } = params;
   if (!mongoose.Types.ObjectId.isValid(topupId)) {
     throw new AppError('Invalid topupId', 400, 'INVALID_TOPUP_ID');
   }
@@ -482,17 +567,23 @@ export async function topupConfirmFromWebhook(params: {
     return { confirmed: true, alreadyConfirmed: true };
   }
 
+  const scale = getMinorScale(topup);
+  const expectedAmountUnits =
+    gateway === 'STRIPE' && currencyCode
+      ? toStripeUnitAmount(fromMinorUnits(topup.amountPaise, scale), currencyCode)
+      : topup.amountPaise;
+
   // Exact integer amount match verification
-  if (Number(capturedAmountPaise) !== topup.amountPaise) {
+  if (Number(capturedAmountPaise) !== expectedAmountUnits) {
     await LoyaltyIncident.create({
       restaurantId: topup.restaurantId,
       customerId: topup.customerId,
       topupId: topup._id,
       kind: 'WALLET_TOPUP_MISMATCH',
       shortfallPoints: 0,
-      shortfallINR: paiseToInr(Math.abs(topup.amountPaise - Number(capturedAmountPaise || 0))),
+      shortfallINR: fromMinorUnits(Math.abs(expectedAmountUnits - Number(capturedAmountPaise || 0)), scale),
       status: 'OPEN',
-      notes: `Razorpay captured ${capturedAmountPaise} paise for top-up ${topup._id.toString()} expected ${topup.amountPaise} paise. Wallet NOT credited.`,
+      notes: `${gateway} captured ${capturedAmountPaise} minor units for top-up ${topup._id.toString()} expected ${expectedAmountUnits}. Wallet NOT credited.`,
     });
     return { confirmed: false, mismatch: true, incidentCreated: true };
   }
@@ -508,6 +599,7 @@ export async function topupConfirmFromWebhook(params: {
           status: 'SUCCEEDED',
           completedAt: now,
           ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+          ...(stripePaymentIntentId ? { stripePaymentIntentId, paymentRef: stripePaymentIntentId } : {}),
         },
       },
       { new: true, ...(session ? { session } : {}) }

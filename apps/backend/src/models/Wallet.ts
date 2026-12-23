@@ -9,6 +9,7 @@ export interface IWallet extends Document {
   giftPaise: number;
   bonusPaise: number;
   heldPaise: number;
+  minorScale?: 1 | 100 | 1000;
   status: WalletStatus;
   frozenReason?: string;
   frozenAt?: Date;
@@ -26,6 +27,7 @@ const WalletSchema: Schema = new Schema(
     giftPaise: { type: Number, default: 0, min: 0, validate: Number.isInteger },
     bonusPaise: { type: Number, default: 0, min: 0, validate: Number.isInteger },
     heldPaise: { type: Number, default: 0, min: 0, validate: Number.isInteger },
+    minorScale: { type: Number, enum: [1, 100, 1000] },
     status: { type: String, enum: ['ACTIVE', 'FROZEN'], default: 'ACTIVE' },
     frozenReason: { type: String },
     frozenAt: { type: Date },

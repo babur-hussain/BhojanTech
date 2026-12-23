@@ -62,6 +62,21 @@ export function getZonedDateISO(date: Date = new Date(), timeZone = 'Asia/Kolkat
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+export function shiftZonedDateISO(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function isLocalHourMatch(
+  now: Date,
+  targetHour: number,
+  timeZone = 'Asia/Kolkata'
+): boolean {
+  const { hours } = getZonedDateParts(now, timeZone);
+  return hours === targetHour;
+}
+
 /**
  * Computes the UTC offset in milliseconds at a given instant for an IANA timezone.
  */

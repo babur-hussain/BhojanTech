@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   DEFAULT_INDIA_TAX_CONFIG,
+  PaymentGatewayProvider,
   RoundingMode,
   SUPPORTED_COUNTRIES,
   SUPPORTED_CURRENCIES,
@@ -13,7 +14,7 @@ import {
   getCurrencyMeta,
   normalizeTaxConfig,
 } from '@restaurant/types';
-import { Globe, Plus, Trash2, CheckCircle2, Percent, Clock, ShieldCheck } from 'lucide-react';
+import { Globe, Plus, Trash2, CheckCircle2, Percent, Clock, ShieldCheck, CreditCard } from 'lucide-react';
 
 export interface GlobalRegionTaxValue {
   countryCode: string;
@@ -21,12 +22,14 @@ export interface GlobalRegionTaxValue {
   locale: string;
   timezone: string;
   taxConfig: TaxConfig;
+  paymentGateway?: PaymentGatewayProvider;
 }
 
 interface GlobalTaxCurrencyPanelProps {
   value: GlobalRegionTaxValue;
   onChange: (next: GlobalRegionTaxValue) => void;
   compact?: boolean;
+  stripeConfigured?: boolean;
 }
 
 const TAX_MODES: Array<{ value: TaxMode; label: string; hint: string }> = [
@@ -89,6 +92,7 @@ export default function GlobalTaxCurrencyPanel({
   value,
   onChange,
   compact = false,
+  stripeConfigured = false,
 }: GlobalTaxCurrencyPanelProps) {
   const [newRate, setNewRate] = useState('');
   const [newRateLabel, setNewRateLabel] = useState('');
@@ -347,6 +351,30 @@ export default function GlobalTaxCurrencyPanel({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+              <CreditCard size={12} /> Online Payment Gateway
+            </label>
+            <select
+              value={value.paymentGateway || 'AUTO'}
+              onChange={(e) =>
+                onChange({ ...value, paymentGateway: e.target.value as PaymentGatewayProvider })
+              }
+              className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:ring-2 focus:ring-maroon outline-none font-medium"
+            >
+              <option value="AUTO">
+                Auto (Razorpay for INR, Stripe for global)
+              </option>
+              <option value="RAZORPAY">Razorpay Only</option>
+              <option value="STRIPE" disabled={!stripeConfigured}>
+                Stripe Checkout {stripeConfigured ? '' : '(Configure STRIPE_SECRET_KEY on server)'}
+              </option>
+            </select>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Used for online menu orders, QR bill payments, wallet top-ups &amp; gift cards.
+            </p>
           </div>
         </div>
       </div>

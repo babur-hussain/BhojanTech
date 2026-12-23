@@ -56,6 +56,12 @@ export const Wallet = () => {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('payment') === 'success') {
+      setSuccessMsg('Payment completed! Updating your wallet balance...');
+    } else if (params.get('payment') === 'cancelled') {
+      setError('Payment was cancelled.');
+    }
     loadAll();
   }, []);
 
@@ -85,8 +91,13 @@ export const Wallet = () => {
       setPaying(true);
       const res = await api.post('/customer/wallet/topup', {
         ...(selectedPlan ? { planId: selectedPlan._id } : { amountINR: topupAmountINR }),
+        returnBaseUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
         idempotencyKey: `cwtop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
       });
+      if (res.data?.checkoutUrl) {
+        window.location.assign(res.data.checkoutUrl);
+        return;
+      }
       const loaded = await loadRazorpay();
       if (!loaded) throw new Error('Razorpay failed to load');
 

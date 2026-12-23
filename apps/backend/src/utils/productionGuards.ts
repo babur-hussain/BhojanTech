@@ -7,6 +7,7 @@ const WEAK_PLACEHOLDER_RE =
   /(changeme|example|placeholder|dummy|replace[-_]?me|your[-_]?secret|bhojantech-local-dev|^dev[-_]|^test[-_]|^password$|^secret$|123456|abcdef)/i;
 
 const OFFICIAL_RAZORPAY_HOSTS = new Set(['api.razorpay.com']);
+const OFFICIAL_STRIPE_HOSTS = new Set(['api.stripe.com']);
 const OFFICIAL_MSG91_HOSTS = new Set(['control.msg91.com', 'api.msg91.com', 'world.msg91.com']);
 
 const FORBIDDEN_TEST_FLAGS = [
@@ -96,6 +97,7 @@ export function assertProductionEnvConfig(
 
   const providerChecks = [
     validateProviderOverrideUrl('RAZORPAY_API_BASE_URL', env.RAZORPAY_API_BASE_URL, OFFICIAL_RAZORPAY_HOSTS),
+    validateProviderOverrideUrl('STRIPE_API_BASE_URL', env.STRIPE_API_BASE_URL, OFFICIAL_STRIPE_HOSTS),
     validateProviderOverrideUrl(
       'LOOMIFLOW_API_URL',
       env.LOOMIFLOW_API_URL,

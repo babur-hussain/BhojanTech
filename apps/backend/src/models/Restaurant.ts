@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import type { TaxConfig } from '@restaurant/types';
+import type { TaxConfig, PaymentGatewayProvider } from '@restaurant/types';
 
 export interface IAutoCloseSettings {
   autoCloseEnabled: boolean;
@@ -77,6 +77,7 @@ export interface IRestaurant extends Document {
   locale?: string;
   timezone?: string;
   taxConfig?: TaxConfig;
+  paymentGateway?: PaymentGatewayProvider;
 }
 
 const RestaurantSchema: Schema = new Schema(
@@ -105,6 +106,7 @@ const RestaurantSchema: Schema = new Schema(
     locale: { type: String, trim: true },
     timezone: { type: String, trim: true },
     taxConfig: { type: new Schema(TaxConfigSchemaDefinition, { _id: false }), default: undefined },
+    paymentGateway: { type: String, enum: ['AUTO', 'RAZORPAY', 'STRIPE'], default: undefined },
   },
   { timestamps: true }
 );

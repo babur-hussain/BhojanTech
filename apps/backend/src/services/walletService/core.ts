@@ -2,6 +2,7 @@ import mongoose, { ClientSession } from 'mongoose';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
 import { walletSpendDuration } from '../../utils/metrics';
+import { resolveOutletContext } from '../../utils/outletContext';
 import { IWallet, Wallet } from '../../models/Wallet';
 import { WalletBonusLot } from '../../models/WalletBonusLot';
 import { IWalletSettings, WalletSettings } from '../../models/WalletSettings';
@@ -106,13 +107,34 @@ export async function updateWalletSettings(
 export async function getOrCreateWallet(
   restaurantId: string | mongoose.Types.ObjectId,
   customerId: string | mongoose.Types.ObjectId,
-  session?: ClientSession | null
+  session?: ClientSession | null,
+  minorScaleHint?: 1 | 100 | 1000
 ): Promise<IWallet> {
   let wallet = await Wallet.findOne({ restaurantId, customerId }).session(session || null);
   if (!wallet) {
+    let resolvedScale = minorScaleHint;
+    if (!resolvedScale) {
+      try {
+        const ctx = await resolveOutletContext(restaurantId.toString());
+        resolvedScale = ctx.minorScale;
+      } catch {
+        resolvedScale = 100;
+      }
+    }
     try {
       const [created] = await Wallet.create(
-        [{ restaurantId, customerId, paidPaise: 0, giftPaise: 0, bonusPaise: 0, heldPaise: 0, version: 0 }],
+        [
+          {
+            restaurantId,
+            customerId,
+            paidPaise: 0,
+            giftPaise: 0,
+            bonusPaise: 0,
+            heldPaise: 0,
+            ...(resolvedScale && resolvedScale !== 100 ? { minorScale: resolvedScale } : {}),
+            version: 0,
+          },
+        ],
         session ? { session } : undefined
       );
       wallet = created;
@@ -245,6 +267,7 @@ export async function applyBucketCredit(params: {
           channel,
           actorUserId,
           reason,
+          ...(updatedWallet.minorScale ? { minorScale: updatedWallet.minorScale } : {}),
           idempotencyKey,
           at: now,
         },
@@ -535,6 +558,7 @@ export async function spend(params: {
             channel,
             actorUserId,
             reason,
+            ...(updatedWallet.minorScale ? { minorScale: updatedWallet.minorScale } : {}),
             idempotencyKey,
             at: now,
           },

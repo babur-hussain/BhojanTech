@@ -30,6 +30,8 @@ import {
   computeWalletBalances,
   extendGiftCardExpiry,
   freezeWallet,
+  fromMinorUnits,
+  getMinorScale,
   getOrCreateWallet,
   getOrInitWalletSettings,
   inrToPaise,
@@ -412,6 +414,7 @@ export const listAdminWalletCustomers = async (req: AuthRequest, res: Response) 
     const rows = wallets.map((w: any) => {
       const c = custMap.get(w.customerId.toString());
       const bal = computeWalletBalances(w);
+      const scale = getMinorScale(w);
       return {
         walletId: w._id,
         customerId: w.customerId,
@@ -420,12 +423,13 @@ export const listAdminWalletCustomers = async (req: AuthRequest, res: Response) 
         tier: c?.tier || 'BRONZE',
         status: w.status,
         frozenReason: w.frozenReason || null,
-        paidINR: paiseToInr(bal.paid),
-        giftINR: paiseToInr(bal.gift),
-        bonusINR: paiseToInr(bal.bonus),
-        heldINR: paiseToInr(bal.held),
-        totalINR: paiseToInr(bal.total),
-        availableINR: paiseToInr(bal.available),
+        minorScale: scale,
+        paidINR: fromMinorUnits(bal.paid, scale),
+        giftINR: fromMinorUnits(bal.gift, scale),
+        bonusINR: fromMinorUnits(bal.bonus, scale),
+        heldINR: fromMinorUnits(bal.held, scale),
+        totalINR: fromMinorUnits(bal.total, scale),
+        availableINR: fromMinorUnits(bal.available, scale),
         updatedAt: w.updatedAt,
       };
     });
@@ -457,6 +461,7 @@ export const getAdminCustomerWalletDetail = async (req: AuthRequest, res: Respon
       WalletAdjustmentRequest.find({ restaurantId, customerId }).sort({ createdAt: -1 }).limit(20).lean(),
     ]);
 
+    const walletScale = getMinorScale(wallet);
     return res.json({
       customer: {
         _id: customer._id,
@@ -468,29 +473,33 @@ export const getAdminCustomerWalletDetail = async (req: AuthRequest, res: Respon
         _id: wallet._id,
         status: wallet.status,
         frozenReason: wallet.frozenReason || null,
-        paidINR: paiseToInr(bal.paid),
-        giftINR: paiseToInr(bal.gift),
-        bonusINR: paiseToInr(bal.bonus),
-        heldINR: paiseToInr(bal.held),
-        totalINR: paiseToInr(bal.total),
-        availableINR: paiseToInr(bal.available),
+        minorScale: walletScale,
+        paidINR: fromMinorUnits(bal.paid, walletScale),
+        giftINR: fromMinorUnits(bal.gift, walletScale),
+        bonusINR: fromMinorUnits(bal.bonus, walletScale),
+        heldINR: fromMinorUnits(bal.held, walletScale),
+        totalINR: fromMinorUnits(bal.total, walletScale),
+        availableINR: fromMinorUnits(bal.available, walletScale),
       },
       bonusLots: bonusLots.map((l: any) => ({
         ...l,
-        remainingINR: paiseToInr(l.remainingPaise),
-        originalINR: paiseToInr(l.amountPaiseOriginal),
+        remainingINR: fromMinorUnits(l.remainingPaise, walletScale),
+        originalINR: fromMinorUnits(l.amountPaiseOriginal, walletScale),
       })),
-      transactions: transactions.map((t: any) => ({
-        ...t,
-        deltasINR: {
-          paid: paiseToInr(t.deltas?.paid || 0),
-          gift: paiseToInr(t.deltas?.gift || 0),
-          bonus: paiseToInr(t.deltas?.bonus || 0),
-        },
-        totalAfterINR: paiseToInr(t.balancesAfter?.total || 0),
-      })),
-      refundRequests: refundRequests.map((r: any) => ({ ...r, amountINR: paiseToInr(r.amountPaise) })),
-      adjustmentRequests: adjustmentRequests.map((a: any) => ({ ...a, amountINR: paiseToInr(a.amountPaise) })),
+      transactions: transactions.map((t: any) => {
+        const txScale = getMinorScale(t);
+        return {
+          ...t,
+          deltasINR: {
+            paid: fromMinorUnits(t.deltas?.paid || 0, txScale),
+            gift: fromMinorUnits(t.deltas?.gift || 0, txScale),
+            bonus: fromMinorUnits(t.deltas?.bonus || 0, txScale),
+          },
+          totalAfterINR: fromMinorUnits(t.balancesAfter?.total || 0, txScale),
+        };
+      }),
+      refundRequests: refundRequests.map((r: any) => ({ ...r, amountINR: fromMinorUnits(r.amountPaise, walletScale) })),
+      adjustmentRequests: adjustmentRequests.map((a: any) => ({ ...a, amountINR: fromMinorUnits(a.amountPaise, walletScale) })),
     });
   } catch (err) {
     return handleErr(res, err);
@@ -1271,27 +1280,29 @@ export const getCustomerWalletSummary = async (req: CustomerAuthRequest, res: Re
       .lean();
 
     const effectiveWalletEnabled = Boolean(settings.walletEnabled) && !walletKilled;
+    const scale = getMinorScale(wallet);
 
     return res.json({
       enabled: effectiveWalletEnabled,
       giftCardsEnabled: Boolean(settings.giftCardsEnabled) && !giftCardKilled,
       killSwitchActive: walletKilled,
+      minorScale: scale,
       readOnlyNote: !effectiveWalletEnabled
         ? 'Store wallet is currently disabled or paused for new transactions; your remaining balance is shown read-only.'
         : null,
       wallet: {
         status: wallet.status,
         frozenReason: wallet.frozenReason || null,
-        paidINR: paiseToInr(bal.paid),
-        giftINR: paiseToInr(bal.gift),
-        bonusINR: paiseToInr(bal.bonus),
-        heldINR: paiseToInr(bal.held),
-        totalINR: paiseToInr(bal.total),
-        availableINR: paiseToInr(bal.available),
+        paidINR: fromMinorUnits(bal.paid, scale),
+        giftINR: fromMinorUnits(bal.gift, scale),
+        bonusINR: fromMinorUnits(bal.bonus, scale),
+        heldINR: fromMinorUnits(bal.held, scale),
+        totalINR: fromMinorUnits(bal.total, scale),
+        availableINR: fromMinorUnits(bal.available, scale),
       },
       bonusExpirySchedule: activeLots.map((l: any) => ({
         lotId: l._id,
-        remainingINR: paiseToInr(l.remainingPaise),
+        remainingINR: fromMinorUnits(l.remainingPaise, scale),
         expiresAt: l.expiresAt,
       })),
       termsText: settings.walletTermsText,
@@ -1326,19 +1337,22 @@ export const getCustomerWalletHistory = async (req: CustomerAuthRequest, res: Re
     const slice = rows.slice(0, limit);
 
     return res.json({
-      items: slice.map((t: any) => ({
-        _id: t._id,
-        type: t.type,
-        at: t.at,
-        channel: t.channel,
-        reason: t.reason,
-        deltasINR: {
-          paid: paiseToInr(t.deltas?.paid || 0),
-          gift: paiseToInr(t.deltas?.gift || 0),
-          bonus: paiseToInr(t.deltas?.bonus || 0),
-        },
-        totalAfterINR: paiseToInr(t.balancesAfter?.total || 0),
-      })),
+      items: slice.map((t: any) => {
+        const s = getMinorScale(t);
+        return {
+          _id: t._id,
+          type: t.type,
+          at: t.at,
+          channel: t.channel,
+          reason: t.reason,
+          deltasINR: {
+            paid: fromMinorUnits(t.deltas?.paid || 0, s),
+            gift: fromMinorUnits(t.deltas?.gift || 0, s),
+            bonus: fromMinorUnits(t.deltas?.bonus || 0, s),
+          },
+          totalAfterINR: fromMinorUnits(t.balancesAfter?.total || 0, s),
+        };
+      }),
       nextCursor: hasMore ? slice[slice.length - 1]._id.toString() : null,
     });
   } catch (err) {
@@ -1417,14 +1431,20 @@ export const customerStartWalletTopup = async (req: CustomerAuthRequest, res: Re
       planId: parsed.data.planId,
       amountINR: parsed.data.amountINR,
       method: 'RAZORPAY',
+      returnBaseUrl: parsed.data.returnBaseUrl,
       idempotencyKey: parsed.data.idempotencyKey,
     });
+    const scale = getMinorScale(out.topup);
     return res.status(out.alreadyExists ? 200 : 201).json({
       topupId: out.topup._id,
+      gateway: out.gateway || 'RAZORPAY',
       razorpayOrderId: out.razorpayOrderId,
+      checkoutUrl: out.checkoutUrl,
+      stripeSessionId: out.stripeSessionId,
+      currency: out.currency,
       amountPaise: out.amountPaise,
-      amountINR: paiseToInr(out.amountPaise),
-      bonusINR: paiseToInr(out.bonusPaise),
+      amountINR: fromMinorUnits(out.topup.amountPaise, scale),
+      bonusINR: fromMinorUnits(out.bonusPaise, scale),
       alreadyExists: Boolean(out.alreadyExists),
     });
   } catch (err) {
@@ -1455,13 +1475,19 @@ export const customerPurchaseGiftCard = async (req: CustomerAuthRequest, res: Re
       purchaserPhone: phone,
       amountINR: parsed.data.amountINR,
       recipient: parsed.data.recipient,
+      returnBaseUrl: parsed.data.returnBaseUrl,
       idempotencyKey: parsed.data.idempotencyKey,
     });
+    const scale = getMinorScale(out.giftCard);
     return res.status(out.alreadyExists ? 200 : 201).json({
       giftCardId: out.giftCard._id,
+      gateway: out.gateway || 'RAZORPAY',
       razorpayOrderId: out.razorpayOrderId,
+      checkoutUrl: out.checkoutUrl,
+      stripeSessionId: out.stripeSessionId,
+      currency: out.currency,
       amountPaise: out.amountPaise,
-      amountINR: paiseToInr(out.amountPaise),
+      amountINR: fromMinorUnits(out.giftCard.faceValuePaise, scale),
       alreadyExists: Boolean(out.alreadyExists),
     });
   } catch (err) {

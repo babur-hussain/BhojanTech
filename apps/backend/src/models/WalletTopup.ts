@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type WalletTopupMethod = 'RAZORPAY' | 'CASH' | 'UPI_COUNTER' | 'CARD_COUNTER';
+export type WalletTopupMethod = 'RAZORPAY' | 'STRIPE' | 'CASH' | 'UPI_COUNTER' | 'CARD_COUNTER';
 export type WalletTopupStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'REVERSED';
 
 export interface IWalletTopup extends Document {
@@ -10,12 +10,15 @@ export interface IWalletTopup extends Document {
   planId?: mongoose.Types.ObjectId | null;
   amountPaise: number;
   bonusPaise: number;
+  minorScale?: 1 | 100 | 1000;
   bonusExpiryDays?: number | null;
   method: WalletTopupMethod;
   status: WalletTopupStatus;
   paymentRef?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  stripeSessionId?: string;
+  stripePaymentIntentId?: string;
   collectedByUserId?: mongoose.Types.ObjectId;
   shiftOrRegisterRef?: string;
   expiresAt?: Date;
@@ -31,12 +34,13 @@ const WalletTopupSchema: Schema = new Schema(
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', index: true },
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
     planId: { type: Schema.Types.ObjectId, ref: 'WalletTopupPlan', default: null },
-    amountPaise: { type: Number, required: true, min: 100, validate: Number.isInteger },
+    amountPaise: { type: Number, required: true, min: 1, validate: Number.isInteger },
     bonusPaise: { type: Number, required: true, default: 0, min: 0, validate: Number.isInteger },
+    minorScale: { type: Number, enum: [1, 100, 1000] },
     bonusExpiryDays: { type: Number, default: null },
     method: {
       type: String,
-      enum: ['RAZORPAY', 'CASH', 'UPI_COUNTER', 'CARD_COUNTER'],
+      enum: ['RAZORPAY', 'STRIPE', 'CASH', 'UPI_COUNTER', 'CARD_COUNTER'],
       required: true,
     },
     status: {
@@ -47,6 +51,8 @@ const WalletTopupSchema: Schema = new Schema(
     paymentRef: { type: String },
     razorpayOrderId: { type: String },
     razorpayPaymentId: { type: String },
+    stripeSessionId: { type: String, index: true, sparse: true },
+    stripePaymentIntentId: { type: String },
     collectedByUserId: { type: Schema.Types.ObjectId, ref: 'User' },
     shiftOrRegisterRef: { type: String },
     expiresAt: { type: Date },

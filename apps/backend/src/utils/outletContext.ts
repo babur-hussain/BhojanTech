@@ -1,12 +1,15 @@
 import {
   DEFAULT_INDIA_TAX_CONFIG,
+  PaymentGatewayProvider,
   TaxConfig,
   getCountryPreset,
   getCurrencyMeta,
+  minorScaleForDecimals,
   normalizeTaxConfig,
 } from '@restaurant/types';
 import { Restaurant } from '../models/Restaurant';
 import { Branch } from '../models/Branch';
+import { resolveOnlineGateway, ResolvedOnlineGateway } from '../services/paymentGateway';
 import { sanitizeTimezone } from './timezoneDate';
 
 export interface EffectiveOutletContext {
@@ -17,9 +20,12 @@ export interface EffectiveOutletContext {
   currencySymbol: string;
   locale: string;
   decimals: 0 | 2 | 3;
+  minorScale: 1 | 100 | 1000;
   timezone: string;
   taxConfig: TaxConfig;
   gstLineLevelDiscountAllocation: boolean;
+  paymentGateway: PaymentGatewayProvider;
+  activeOnlineGateway: ResolvedOnlineGateway;
 }
 
 /**
@@ -32,7 +38,7 @@ export async function resolveOutletContext(
   branchId?: string | null
 ): Promise<EffectiveOutletContext> {
   const restaurant = (await Restaurant.findById(restaurantId)
-    .select('countryCode currencyCode locale timezone taxConfig gstin fssaiNumber gstLineLevelDiscountAllocation')
+    .select('countryCode currencyCode locale timezone taxConfig gstin fssaiNumber gstLineLevelDiscountAllocation paymentGateway')
     .lean()) as any;
 
   let branch: any = null;
@@ -90,6 +96,11 @@ export async function resolveOutletContext(
   const lineAlloc = Boolean(
     baseTax.lineLevelDiscountAllocation || restaurant?.gstLineLevelDiscountAllocation
   );
+  const paymentGateway: PaymentGatewayProvider =
+    restaurant?.paymentGateway === 'STRIPE' || restaurant?.paymentGateway === 'RAZORPAY'
+      ? restaurant.paymentGateway
+      : 'AUTO';
+  const activeOnlineGateway = resolveOnlineGateway(paymentGateway, currencyCode);
 
   return {
     restaurantId: String(restaurantId),
@@ -99,8 +110,11 @@ export async function resolveOutletContext(
     currencySymbol: currencyMeta.symbol,
     locale,
     decimals: currencyMeta.decimals,
+    minorScale: minorScaleForDecimals(currencyMeta.decimals),
     timezone,
     gstLineLevelDiscountAllocation: lineAlloc,
+    paymentGateway,
+    activeOnlineGateway,
     taxConfig: {
       ...baseTax,
       registrationNumber: effectiveRegNumber,

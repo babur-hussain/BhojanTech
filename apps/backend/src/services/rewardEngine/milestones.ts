@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 import { Customer } from '../../models/Customer';
 import { LoyaltyMilestone } from '../../models/LoyaltyMilestone';
 import { MilestoneGrant } from '../../models/MilestoneGrant';
-import { getISTDateParts } from '../../utils/istDate';
+import { Restaurant } from '../../models/Restaurant';
+import { getZonedDateParts, isLocalHourMatch, sanitizeTimezone } from '../../utils/timezoneDate';
 import { getOrInitSettings } from '../loyaltyEngine';
 import { publishLoyaltyEvent } from '../loyaltyEngine/events';
 import { computeExpiryDate, createLotAndCredit, isDuplicateKeyError } from '../loyaltyEngine/lots';
@@ -163,12 +164,12 @@ export async function processMilestonesForOrder(params: {
 }
 
 /**
- * Daily 06:00 IST cron job: evaluates BIRTHDAY milestones in 200-customer batches.
+ * Hourly/daily cron job: evaluates BIRTHDAY milestones per restaurant in the restaurant's own timezone.
  */
-export async function processBirthdayMilestonesCron(now: Date = new Date()): Promise<{ grantedCount: number }> {
-  const istNow = getISTDateParts(now);
-  const occurrenceKey = `birthday:${istNow.year}`;
-
+export async function processBirthdayMilestonesCron(
+  now: Date = new Date(),
+  options?: { onlyMatchingHour?: number }
+): Promise<{ grantedCount: number }> {
   const milestones = await LoyaltyMilestone.find({
     isActive: true,
     'trigger.type': 'BIRTHDAY',
@@ -185,14 +186,31 @@ export async function processBirthdayMilestonesCron(now: Date = new Date()): Pro
     byRest.get(rid)!.push(m);
   }
 
+  const restaurantIds = Array.from(byRest.keys());
+  const restaurantDocs = await Restaurant.find({ _id: { $in: restaurantIds } })
+    .select('_id timezone')
+    .lean();
+  const tzMap = new Map(restaurantDocs.map((r: any) => [r._id.toString(), sanitizeTimezone(r.timezone)]));
+
   let grantedCount = 0;
   for (const [restaurantId, restMilestones] of Array.from(byRest.entries())) {
+    const tz = tzMap.get(restaurantId) || 'Asia/Kolkata';
+    if (
+      options?.onlyMatchingHour !== undefined &&
+      !isLocalHourMatch(now, options.onlyMatchingHour, tz)
+    ) {
+      continue;
+    }
+
+    const zonedNow = getZonedDateParts(now, tz);
+    const occurrenceKey = `birthday:${zonedNow.year}`;
+
     const settings = await getOrInitSettings(restaurantId);
     if (!settings.isEnabled) continue;
 
     const cursor = Customer.find({
       restaurantId,
-      $or: [{ dob: { $ne: null } }, { birthdayMonth: istNow.month }],
+      $or: [{ dob: { $ne: null } }, { birthdayMonth: zonedNow.month }],
     })
       .select('_id dob birthdayMonth')
       .cursor({ batchSize: 200 });
@@ -200,7 +218,7 @@ export async function processBirthdayMilestonesCron(now: Date = new Date()): Pro
     for await (const cust of cursor) {
       for (const m of restMilestones) {
         const win = m.trigger?.birthdayWindow || 'DAY';
-        if (!isCustomerBirthdayMatch(cust, win, now)) continue;
+        if (!isCustomerBirthdayMatch(cust, win, now, tz)) continue;
         const ok = await executeMilestoneGrant({
           restaurantId,
           customerId: cust._id.toString(),

@@ -23,7 +23,7 @@ type EventHandler = (data: any) => void;
 
 // ─── GLOBAL SINGLETON STATE ──────────────────────────────────────────────────
 let globalSocket: Socket | null = null;
-let globalHandlers: Map<string, Set<EventHandler>> = new Map();
+const globalHandlers: Map<string, Set<EventHandler>> = new Map();
 let activeUsers = 0;
 let healthCheckTimer: ReturnType<typeof setInterval> | null = null;
 let visibilityHandler: (() => void) | null = null;

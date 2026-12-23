@@ -64,7 +64,7 @@ export default function AllOrders() {
       const params: any = { page: p, limit: PAGE_LIMIT, status, type };
       if (search) params.search = search;
       if (isOwner && branchId !== 'all') params.branchId = branchId;
-      if (!isOwner) {} // branch auto-scoped server-side
+      // Non-owners are branch auto-scoped server-side
       if (dateFrom) params.dateFrom = dateFrom;
       if (dateTo) params.dateTo = dateTo;
 

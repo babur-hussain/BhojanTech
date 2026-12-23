@@ -116,9 +116,13 @@ export const getMyOrders = async () => {
 
 export const payOnlineOrder = async (orderId: string) => {
     const orderToken = useCartStore.getState().getOrderToken(orderId);
-    const { data } = await api.post(`/online-orders/${orderId}/pay`, undefined, {
-        headers: orderToken ? { 'x-order-token': orderToken } : undefined,
-    });
+    const { data } = await api.post(
+        `/online-orders/${orderId}/pay`,
+        { returnBaseUrl: typeof window !== 'undefined' ? window.location.origin : undefined },
+        {
+            headers: orderToken ? { 'x-order-token': orderToken } : undefined,
+        }
+    );
     return data;
 };
 

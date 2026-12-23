@@ -1,4 +1,5 @@
 import { getISTDateParts, getISTDayOfWeek, isWithinISTTimeWindow } from '../../utils/istDate';
+import { getZonedDateParts } from '../../utils/timezoneDate';
 import type { IRewardTemplate } from '../../models/rewardTemplate';
 import type { CouponEvalLine, CouponLineAllocation } from '../couponEngine/rules';
 
@@ -444,19 +445,20 @@ export function tierMeetsRequirement(currentTier?: string | null, minTier?: stri
 export function isCustomerBirthdayMatch(
   customer: { dob?: Date | string | null; birthdayMonth?: number | null },
   windowType: 'DAY' | 'MONTH',
-  now: Date
+  now: Date,
+  timeZone = 'Asia/Kolkata'
 ): boolean {
-  const istNow = getISTDateParts(now);
+  const zonedNow = getZonedDateParts(now, timeZone);
   if (customer.dob) {
     const dobDate = new Date(customer.dob);
     if (!Number.isNaN(dobDate.getTime())) {
-      const istDob = getISTDateParts(dobDate);
-      if (windowType === 'MONTH') return istDob.month === istNow.month;
-      return istDob.month === istNow.month && istDob.day === istNow.day;
+      const zonedDob = getZonedDateParts(dobDate, timeZone);
+      if (windowType === 'MONTH') return zonedDob.month === zonedNow.month;
+      return zonedDob.month === zonedNow.month && zonedDob.day === zonedNow.day;
     }
   }
   if (windowType === 'MONTH' && customer.birthdayMonth) {
-    return customer.birthdayMonth === istNow.month;
+    return customer.birthdayMonth === zonedNow.month;
   }
   return false;
 }

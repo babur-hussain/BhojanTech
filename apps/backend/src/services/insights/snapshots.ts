@@ -443,20 +443,39 @@ export async function computeDailySnapshotForRestaurant(params: {
  * Computes snapshots for all restaurants (restaurant-wide + active branches) for a given IST date
  * (defaults to yesterday in IST). Uses a cursor over restaurants so it scales cleanly and is safe to re-run.
  */
-export async function computeSnapshotsForAllRestaurants(dateStr?: string): Promise<{
+export async function computeSnapshotsForAllRestaurants(
+  dateStr?: string,
+  options?: { onlyMatchingHour?: number; now?: Date }
+): Promise<{
   date: string;
   restaurantsProcessed: number;
   snapshotsWritten: number;
 }> {
-  const targetDate = dateStr || shiftISTDateISO(getISTDateISO(new Date()), -1);
-  const cursor = Restaurant.find({}).select('_id').cursor({ batchSize: 100 });
+  const {
+    getZonedDateISO,
+    isLocalHourMatch,
+    sanitizeTimezone,
+    shiftZonedDateISO,
+  } = await import('../../utils/timezoneDate');
+
+  const now = options?.now || new Date();
+  const defaultTargetDate = dateStr || shiftZonedDateISO(getZonedDateISO(now, 'Asia/Kolkata'), -1);
+  const cursor = Restaurant.find({}).select('_id timezone').cursor({ batchSize: 100 });
 
   let restaurantsProcessed = 0;
   let snapshotsWritten = 0;
 
   for await (const rest of cursor) {
     try {
+      const tz = sanitizeTimezone((rest as any).timezone);
+      if (
+        options?.onlyMatchingHour !== undefined &&
+        !isLocalHourMatch(now, options.onlyMatchingHour, tz)
+      ) {
+        continue;
+      }
       const rid = rest._id;
+      const targetDate = dateStr || shiftZonedDateISO(getZonedDateISO(now, tz), -1);
       await computeDailySnapshotForRestaurant({ restaurantId: rid, branchId: null, dateStr: targetDate });
       snapshotsWritten += 1;
 
@@ -477,7 +496,7 @@ export async function computeSnapshotsForAllRestaurants(dateStr?: string): Promi
     }
   }
 
-  return { date: targetDate, restaurantsProcessed, snapshotsWritten };
+  return { date: defaultTargetDate, restaurantsProcessed, snapshotsWritten };
 }
 
 /**

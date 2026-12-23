@@ -29,9 +29,19 @@ export const GiftCards = () => {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const paymentStatus = params.get('payment');
+    const gcId = params.get('giftCardId');
     api
       .get('/customer/wallet')
-      .then((res) => setWalletInfo(res.data))
+      .then((res) => {
+        setWalletInfo(res.data);
+        if (paymentStatus === 'success' && gcId) {
+          void pollReveal(gcId);
+        } else if (paymentStatus === 'cancelled') {
+          setBuyError('Gift card payment was cancelled.');
+        }
+      })
       .catch((err) => {
         if (err?.response?.status === 401) navigate('/login');
       })
@@ -104,8 +114,13 @@ export const GiftCards = () => {
           phone: recipientPhone.replace(/\D/g, '').slice(-10),
           ...(message.trim() ? { message: message.trim() } : {}),
         },
+        returnBaseUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
         idempotencyKey: `gcbuy_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
       });
+      if (res.data?.checkoutUrl) {
+        window.location.assign(res.data.checkoutUrl);
+        return;
+      }
       const loaded = await loadRazorpay();
       if (!loaded) throw new Error('Razorpay failed to load');
 

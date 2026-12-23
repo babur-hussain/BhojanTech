@@ -20,7 +20,7 @@ import {
 } from '../services/walletService';
 import { withRedisLock as acquireRedisLock } from './redisCluster';
 import { markCronSuccess } from './metrics';
-import { getISTDateISO } from './istDate';
+import { getZonedDateISO, isLocalHourMatch, sanitizeTimezone } from './timezoneDate';
 import { Integration } from '../models/Integration';
 import { runWinbackCron, syncTemplatesFromLoomiFlow } from '../services/messaging';
 import { computeSnapshotsForAllRestaurants } from '../services/insights/snapshots';
@@ -58,18 +58,22 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Run every day at 9:00 AM IST
+  // Hourly UTC dispatcher (minute :05): runs daily AI insights for restaurants whose local hour is 9:00 AM
   cron.schedule(
-    '0 9 * * *',
+    '5 * * * *',
     async () => {
-      await withRedisLock('daily_ai_insights', 3600, async () => {
-        console.log('[Cron] Running daily AI insights job...');
+      await withRedisLock('daily_ai_insights', 3000, async () => {
+        console.log('[Cron] Checking per-timezone daily AI insights job...');
         try {
-          const today = getISTDateISO();
-          const restaurants = await Restaurant.find({}).select('_id name').lean();
+          const now = new Date();
+          const restaurants = await Restaurant.find({}).select('_id name timezone').lean();
 
           for (const restaurant of restaurants) {
             try {
+              const tz = sanitizeTimezone((restaurant as any).timezone);
+              if (!isLocalHourMatch(now, 9, tz)) continue;
+
+              const today = getZonedDateISO(now, tz);
               const already = await AIInsight.exists({ restaurantId: restaurant._id, date: today });
               if (already) continue;
 
@@ -93,7 +97,7 @@ export const initCronJobs = () => {
         }
       });
     },
-    { timezone: 'Asia/Kolkata' }
+    { timezone: 'UTC' }
   );
 
   // Run daily at 02:00 AM IST for lot backfill + lot-based loyalty points expiry
@@ -178,13 +182,15 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Daily at 06:00 AM IST: evaluate birthday milestones (DAY/MONTH window in IST)
+  // Hourly UTC dispatcher (minute :05): evaluate birthday milestones for restaurants at local 06:00 AM
   cron.schedule(
-    '0 6 * * *',
+    '5 * * * *',
     async () => {
-      await withRedisLock('loyalty_birthday_milestones', 3600, async () => {
+      await withRedisLock('loyalty_birthday_milestones', 3000, async () => {
         try {
-          const { grantedCount } = await processBirthdayMilestonesCron();
+          const { grantedCount } = await processBirthdayMilestonesCron(new Date(), {
+            onlyMatchingHour: 6,
+          });
           if (grantedCount > 0) {
             console.log(`[Cron] Granted ${grantedCount} birthday milestone(s)`);
           }
@@ -193,7 +199,7 @@ export const initCronJobs = () => {
         }
       });
     },
-    { timezone: 'Asia/Kolkata' }
+    { timezone: 'UTC' }
   );
 
   // Daily at 03:15 AM IST: expire wallet bonus lots & notify 3 days prior
@@ -302,22 +308,27 @@ export const initCronJobs = () => {
     { timezone: 'Asia/Kolkata' }
   );
 
-  // Nightly at 05:00 AM IST: compute previous IST day LoyaltyDailySnapshot per restaurant & branch
+  // Hourly UTC dispatcher (minute :05): compute yesterday's LoyaltyDailySnapshot for restaurants at local 05:00 AM
   cron.schedule(
-    '0 5 * * *',
+    '5 * * * *',
     async () => {
-      await withRedisLock('insights_daily_snapshot', 3600, async () => {
+      await withRedisLock('insights_daily_snapshot', 3000, async () => {
         try {
-          const res = await computeSnapshotsForAllRestaurants();
-          console.log(
-            `[Cron] Insights snapshots (${res.date}): ${res.restaurantsProcessed} restaurant(s), ${res.snapshotsWritten} snapshot(s)`
-          );
+          const res = await computeSnapshotsForAllRestaurants(undefined, {
+            onlyMatchingHour: 5,
+            now: new Date(),
+          });
+          if (res.restaurantsProcessed > 0) {
+            console.log(
+              `[Cron] Insights snapshots: ${res.restaurantsProcessed} restaurant(s), ${res.snapshotsWritten} snapshot(s)`
+            );
+          }
         } catch (err) {
           console.error('[Cron] Error in insights daily snapshot job:', err);
         }
       });
     },
-    { timezone: 'Asia/Kolkata' }
+    { timezone: 'UTC' }
   );
 
   // Nightly at 05:20 AM IST: recompute time-decayed CustomerMetrics (recency, churn, RFM) in cursor batches of 500

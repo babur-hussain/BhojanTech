@@ -10,6 +10,7 @@ export interface IGiftCard extends Document {
   codeLast4?: string;
   faceValuePaise: number;
   balancePaise: number;
+  minorScale?: 1 | 100 | 1000;
   status: GiftCardStatus;
   purchaserCustomerId?: mongoose.Types.ObjectId;
   purchaserPhone?: string;
@@ -28,6 +29,8 @@ export interface IGiftCard extends Document {
   paymentMode?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  stripeSessionId?: string;
+  stripePaymentIntentId?: string;
   activatedAt?: Date;
   revealedAt?: Date;
   revealFailed?: boolean;
@@ -49,8 +52,9 @@ const GiftCardSchema: Schema = new Schema(
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch' },
     codeHash: { type: String, default: null },
     codeLast4: { type: String },
-    faceValuePaise: { type: Number, required: true, min: 100, validate: Number.isInteger },
+    faceValuePaise: { type: Number, required: true, min: 1, validate: Number.isInteger },
     balancePaise: { type: Number, required: true, min: 0, validate: Number.isInteger },
+    minorScale: { type: Number, enum: [1, 100, 1000] },
     status: {
       type: String,
       enum: ['PENDING_PAYMENT', 'ACTIVE', 'REDEEMED', 'EXPIRED', 'VOID'],
@@ -77,6 +81,8 @@ const GiftCardSchema: Schema = new Schema(
     paymentMode: { type: String },
     razorpayOrderId: { type: String },
     razorpayPaymentId: { type: String },
+    stripeSessionId: { type: String, index: true, sparse: true },
+    stripePaymentIntentId: { type: String },
     activatedAt: { type: Date },
     revealedAt: { type: Date },
     revealFailed: { type: Boolean, default: false },

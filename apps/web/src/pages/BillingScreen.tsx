@@ -281,7 +281,9 @@ export default function BillingScreen() {
             });
           });
           setCatalogItems(combined);
-        } catch {}
+        } catch {
+          // Optional add-on catalog load failure is non-fatal
+        }
       } catch (e: any) {
         setError(e?.response?.data?.error || 'Failed to load bill');
       } finally {

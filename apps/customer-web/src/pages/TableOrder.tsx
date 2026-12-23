@@ -117,6 +117,10 @@ export const TableOrder = () => {
         setProcessing(true);
         try {
             const res = await payOnlineOrder(order._id);
+            if (res.checkoutUrl) {
+                window.location.assign(res.checkoutUrl);
+                return;
+            }
             const scriptLoaded = await loadRazorpay();
             if (!scriptLoaded) throw new Error('Razorpay load failed');
             const options = {

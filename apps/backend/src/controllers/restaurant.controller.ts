@@ -6,10 +6,12 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import {
   CURRENCY_CATALOG,
   DEFAULT_INDIA_TAX_CONFIG,
+  PaymentGatewayProvider,
   getCountryPreset,
   getCurrencyMeta,
   normalizeTaxConfig,
 } from '@restaurant/types';
+import { isStripeConfigured, resolveOnlineGateway } from '../services/paymentGateway';
 import { sanitizeTimezone } from '../utils/timezoneDate';
 import { redis } from '../config/redis';
 
@@ -201,6 +203,11 @@ export const getRestaurantPrintInfo = async (req: AuthRequest, res: Response) =>
           ? normalizeTaxConfig(null, countryCode)
           : DEFAULT_INDIA_TAX_CONFIG;
 
+    const paymentGateway: PaymentGatewayProvider =
+      restaurant.paymentGateway === 'STRIPE' || restaurant.paymentGateway === 'RAZORPAY'
+        ? restaurant.paymentGateway
+        : 'AUTO';
+
     return res.json({
       ...restaurant,
       countryCode,
@@ -208,6 +215,9 @@ export const getRestaurantPrintInfo = async (req: AuthRequest, res: Response) =>
       currencySymbol: meta.symbol,
       locale: branch?.locale || restaurant.locale || meta.locale,
       timezone: sanitizeTimezone(branch?.timezone || restaurant.timezone || preset.timezone),
+      paymentGateway,
+      activeOnlineGateway: resolveOnlineGateway(paymentGateway, currencyCode),
+      stripeConfigured: isStripeConfigured(),
       taxConfig: {
         ...taxConfig,
         registrationNumber:
@@ -235,7 +245,7 @@ export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
       name, address, contactNumber, gstin, fssaiNumber, logoUrl, upiId,
       printerName, businessType, bookingCategories, defaultBookingCategory,
       autoCloseSettings, gstLineLevelDiscountAllocation,
-      countryCode, currencyCode, locale, timezone, taxConfig,
+      countryCode, currencyCode, locale, timezone, taxConfig, paymentGateway,
     } = req.body;
 
     const updates: Record<string, any> = {};
@@ -274,6 +284,13 @@ export const updateRestaurantInfo = async (req: AuthRequest, res: Response) => {
     }
     if (typeof timezone === 'string' && timezone.trim()) {
       updates.timezone = sanitizeTimezone(timezone);
+    }
+    if (paymentGateway !== undefined) {
+      const gw = String(paymentGateway).trim().toUpperCase();
+      if (!['AUTO', 'RAZORPAY', 'STRIPE'].includes(gw)) {
+        return res.status(400).json({ error: 'paymentGateway must be AUTO, RAZORPAY, or STRIPE' });
+      }
+      updates.paymentGateway = gw;
     }
     if (taxConfig && typeof taxConfig === 'object') {
       const normalizedTax = normalizeTaxConfig(taxConfig, updates.countryCode || 'IN');

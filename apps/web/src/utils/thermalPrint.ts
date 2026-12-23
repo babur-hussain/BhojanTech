@@ -1171,7 +1171,7 @@ function popupPrintHtml(bodyContent: string) {
       window.print();
       setTimeout(function () { window.close(); }, 1200);
     };
-  <\/script>
+  ${'</script>'}
 </body>
 </html>`;
 
