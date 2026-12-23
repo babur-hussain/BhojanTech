@@ -156,6 +156,7 @@ export default function ReportsPage() {
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                   <div className="bg-green-50 px-4 py-3 border-b font-bold text-green-800">🏆 Top 10 Selling Items</div>
+                  <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="text-xs text-gray-500 bg-gray-50 border-b">
                       <th className="px-4 py-2 text-left">Item</th>
@@ -176,10 +177,12 @@ export default function ReportsPage() {
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
 
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                   <div className="bg-red-50 px-4 py-3 border-b font-bold text-red-700">⚠️ Slow-Moving Items</div>
+                  <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="text-xs text-gray-500 bg-gray-50 border-b">
                       <th className="px-4 py-2 text-left">Item</th>
@@ -200,6 +203,7 @@ export default function ReportsPage() {
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
             </div>
@@ -247,6 +251,7 @@ export default function ReportsPage() {
               {/* Rate Breakup */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="bg-gray-50 px-4 py-3 border-b font-bold text-gray-700">{taxLabel} Rate-wise Breakup</div>
+                <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead><tr className="text-xs text-gray-500 bg-gray-50 border-b uppercase">
                     <th className="px-4 py-3 text-left">{taxLabel} Rate</th>
@@ -282,6 +287,7 @@ export default function ReportsPage() {
                     </tfoot>
                   )}
                 </table>
+                </div>
               </div>
             </div>
           )}

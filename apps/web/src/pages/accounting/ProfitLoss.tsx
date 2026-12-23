@@ -31,16 +31,16 @@ export default function ProfitLoss() {
     };
 
     return (
-        <div className="p-6 max-w-4xl mx-auto">
-            <div className="flex justify-between items-center mb-6">
+        <div className="p-3 sm:p-6 max-w-4xl mx-auto">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-800 flex items-center">
-                        <PiggyBank className="w-6 h-6 mr-2 text-turmeric" />
+                    <h1 className="text-xl sm:text-2xl font-bold text-gray-800 flex items-center">
+                        <PiggyBank className="w-6 h-6 mr-2 text-turmeric shrink-0" />
                         Profit & Loss Statement
                     </h1>
-                    <p className="text-sm text-gray-500">Income, COGS, and Operational Expenses</p>
+                    <p className="text-xs sm:text-sm text-gray-500">Income, COGS, and Operational Expenses</p>
                 </div>
-                <div className="flex space-x-3">
+                <div className="flex flex-wrap gap-2 sm:gap-3 w-full sm:w-auto">
                     <select
                         value={month}
                         onChange={(e) => setMonth(parseInt(e.target.value))}

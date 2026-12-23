@@ -61,8 +61,8 @@ export default function BranchSelector() {
       : 'bg-rose-500';
 
   return (
-    <div className="relative inline-flex items-center">
-      <div className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-full bg-black/[0.04] hover:bg-black/[0.07] border border-black/[0.05] transition-colors">
+    <div className="relative inline-flex items-center min-w-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 pl-1.5 sm:pl-2 pr-2 sm:pr-2.5 py-1 sm:py-1.5 rounded-full bg-black/[0.04] hover:bg-black/[0.07] border border-black/[0.05] transition-colors">
         <span className="relative flex items-center justify-center w-6 h-6 rounded-full bg-white shadow-apple-sm text-maroon shrink-0">
           <Building2 size={13} />
           <span
@@ -72,7 +72,7 @@ export default function BranchSelector() {
         <select
           value={selectedBranchId || ''}
           onChange={(e) => setSelectedBranchId(e.target.value)}
-          className="appearance-none bg-transparent font-semibold text-[#1D1D1F] pr-5 py-0.5 cursor-pointer outline-none focus:outline-none text-sm border-0 max-w-[185px] truncate"
+          className="appearance-none bg-transparent font-semibold text-[#1D1D1F] pr-4 sm:pr-5 py-0.5 cursor-pointer outline-none focus:outline-none text-xs sm:text-sm border-0 max-w-[108px] sm:max-w-[185px] truncate"
           aria-label="Select branch"
         >
           {isOwner && branches.length > 1 && (

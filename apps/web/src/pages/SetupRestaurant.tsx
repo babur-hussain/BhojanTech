@@ -595,7 +595,7 @@ export default function SetupRestaurant() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col">
+    <div className="min-h-[100dvh] bg-[#F5F5F7] text-[#1D1D1F] flex flex-col">
       {/* Top Bar */}
       <header className="bg-white border-b border-black/[0.08] px-4 sm:px-8 h-16 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">

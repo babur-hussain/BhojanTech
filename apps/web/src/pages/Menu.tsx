@@ -83,17 +83,17 @@ export default function MenuManagement() {
             <Plus size={18} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+        <div className="flex flex-row lg:flex-col overflow-x-auto lg:overflow-y-auto p-2 sm:p-2.5 gap-1.5 lg:gap-0 lg:space-y-1 no-scrollbar shrink-0 lg:flex-1">
           <button
             type="button"
             onClick={() => setSelectedCategoryId(null)}
-            className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-bold transition-colors ${
+            className={`whitespace-nowrap lg:whitespace-normal shrink-0 lg:w-full text-left px-3 py-2 lg:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors ${
               selectedCategoryId === null
                 ? 'bg-maroon/[0.1] text-maroon'
                 : 'text-[#2C2C2E] hover:bg-black/[0.04]'
             }`}
           >
-            All Categories ({items.length})
+            All ({items.length})
           </button>
           {categories.map(cat => {
             const catId = (cat as any)._id || cat.id;
@@ -101,25 +101,25 @@ export default function MenuManagement() {
             return (
               <div
                 key={catId}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
-                  active ? 'bg-maroon/[0.1] text-maroon' : 'hover:bg-black/[0.04]'
+                className={`shrink-0 flex items-center justify-between gap-2 px-3 py-2 lg:py-2.5 rounded-xl cursor-pointer transition-colors ${
+                  active ? 'bg-maroon/[0.1] text-maroon' : 'bg-black/[0.03] lg:bg-transparent hover:bg-black/[0.04]'
                 }`}
                 onClick={() => setSelectedCategoryId(catId)}
               >
                 <div className="flex items-center min-w-0">
-                  <GripVertical size={15} className="text-gray-400 mr-2 cursor-grab shrink-0" />
-                  <span className={`text-sm truncate ${active ? 'font-bold text-maroon' : 'font-semibold text-[#1D1D1F]'}`}>{cat.name}</span>
+                  <GripVertical size={15} className="hidden lg:block text-gray-400 mr-2 cursor-grab shrink-0" />
+                  <span className={`text-xs sm:text-sm whitespace-nowrap lg:truncate ${active ? 'font-bold text-maroon' : 'font-semibold text-[#1D1D1F]'}`}>{cat.name}</span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     onClick={(e) => { e.stopPropagation(); setEditingCategory(cat); setIsCategoryModalOpen(true); }}
-                    className="text-xs px-2.5 py-1 text-gray-600 bg-black/[0.04] hover:bg-black/[0.08] font-semibold rounded-full transition-colors"
+                    className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 sm:py-1 text-gray-600 bg-black/[0.05] hover:bg-black/[0.08] font-semibold rounded-full transition-colors"
                   >
                     Edit
                   </button>
                   <label className="relative inline-flex items-center cursor-pointer" onClick={e => e.stopPropagation()}>
                     <input type="checkbox" className="sr-only peer" checked={cat.isAvailable} onChange={() => handleToggleCategory(catId, cat.isAvailable)} />
-                    <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                    <div className="w-8 sm:w-9 h-4.5 sm:h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3.5 sm:after:h-4 after:w-3.5 sm:after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
                   </label>
                 </div>
               </div>
@@ -160,13 +160,13 @@ export default function MenuManagement() {
             </button>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
             {filteredItems.map(item => (
-              <div key={(item as any)._id || item.id} className={`rounded-2xl border border-black/[0.06] shadow-apple-sm hover:shadow-apple-card transition-all p-3.5 flex flex-col ${!item.isAvailable ? 'opacity-60 bg-black/[0.02]' : 'bg-white'}`}>
+              <div key={(item as any)._id || item.id} className={`cv-auto rounded-2xl border border-black/[0.06] shadow-apple-sm hover:shadow-apple-card transition-all p-3.5 flex flex-col ${!item.isAvailable ? 'opacity-60 bg-black/[0.02]' : 'bg-white'}`}>
                 {item.imageUrls?.[0] || item.imageUrl ? (
                   <div className="relative mb-3 rounded-xl overflow-hidden ring-1 ring-black/[0.05] aspect-[16/10] bg-gray-50">
-                    <img src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)} alt={item.name} className="w-full h-full object-cover" />
+                    <img src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                     <div className={`absolute top-2 left-2 w-4 h-4 bg-white/95 rounded border-2 flex items-center justify-center shadow-sm ${item.isVeg ? 'border-emerald-600' : 'border-rose-600'}`}>
                       <div className={`w-2 h-2 rounded-full ${item.isVeg ? 'bg-emerald-600' : 'bg-rose-600'}`}></div>
                     </div>

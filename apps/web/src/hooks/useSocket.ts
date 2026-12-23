@@ -89,6 +89,7 @@ function startHealthCheck() {
   if (healthCheckTimer) return; // Already running
 
   healthCheckTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
     if (!globalSocket || !cachedRestaurantId) return;
 
     if (!globalSocket.connected) {

@@ -215,13 +215,13 @@ export default function FloatingChatWidget() {
             <button
                 onClick={() => setIsOpen(true)}
                 aria-label="Open AI Assistant"
-                className={`fixed bottom-6 right-6 w-13 h-13 p-3.5 rounded-2xl shadow-apple-float transition-all duration-200 hover:scale-105 z-50 focus:outline-none ${isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100'} bg-gradient-to-br from-maroon to-saffron text-white`}
+                className={`fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-6 right-3 sm:right-6 w-12 h-12 sm:w-13 sm:h-13 p-3 sm:p-3.5 rounded-2xl shadow-apple-float transition-all duration-200 hover:scale-105 z-40 focus:outline-none ${isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100'} bg-gradient-to-br from-maroon to-saffron text-white`}
             >
-                <MessageSquare size={22} />
+                <MessageSquare size={20} className="sm:w-[22px] sm:h-[22px]" />
             </button>
 
             {/* Chat Drawer Widget */}
-            <div className={`fixed bottom-6 right-6 w-[390px] max-w-[calc(100vw-2rem)] h-[580px] max-h-[calc(100vh-5rem)] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] flex flex-col z-50 transition-all duration-300 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'} overflow-hidden`}>
+            <div className={`fixed inset-x-2 sm:inset-x-auto bottom-[calc(1rem+env(safe-area-inset-bottom))] sm:bottom-6 sm:right-6 sm:w-[390px] h-[min(76dvh,580px)] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] flex flex-col z-50 transition-all duration-300 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'} overflow-hidden`}>
 
                 {/* Header */}
                 <div className="bg-gradient-to-r from-maroon to-[#9E2A2B] text-white px-4 py-3.5 flex justify-between items-center z-30 relative">

@@ -470,14 +470,14 @@ export default function Bookings() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Reservations</h1>
-          <p className="text-sm text-gray-500 mt-1">Manage table bookings and guest assignments</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Reservations</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-1">Manage table bookings and guest assignments</p>
         </div>
         <button
           onClick={() => setShowModal(true)}
-          className="flex items-center gap-2 px-5 py-2.5 bg-maroon text-white rounded-xl font-medium hover:bg-opacity-90 transition-all shadow-md"
+          className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-maroon text-white rounded-xl font-medium hover:bg-opacity-90 transition-all shadow-md shrink-0"
         >
           <Plus size={18} /> New Booking
         </button>
@@ -913,7 +913,7 @@ export default function Bookings() {
             </div>
             <div className="mb-4 flex items-center gap-3">
                {itemForVariant.imageUrls?.[0] || itemForVariant.imageUrl ? (
-                 <img src={getMediaUrl(itemForVariant.imageUrls?.[0] || itemForVariant.imageUrl)} alt={itemForVariant.name} className="w-16 h-16 object-cover rounded-lg border border-gray-100" />
+                 <img src={getMediaUrl(itemForVariant.imageUrls?.[0] || itemForVariant.imageUrl)} alt={itemForVariant.name} loading="lazy" decoding="async" className="w-16 h-16 object-cover rounded-lg border border-gray-100" />
                ) : (
                  <div className="w-16 h-16 bg-gray-50 border border-dashed border-gray-200 rounded-lg flex items-center justify-center text-gray-300">
                    <span className="text-gray-300 text-2xl font-black">{itemForVariant.name.charAt(0)}</span>
@@ -1092,7 +1092,7 @@ export default function Bookings() {
                     className="flex flex-col items-center text-center p-4 bg-white rounded-2xl border border-gray-200 hover:border-maroon hover:shadow-lg transition-all group"
                   >
                     {img ? (
-                      <img src={getMediaUrl(img)} alt={item.name} className="w-20 h-20 object-cover rounded-xl mb-3 shadow-sm" />
+                      <img src={getMediaUrl(img)} alt={item.name} loading="lazy" decoding="async" className="w-20 h-20 object-cover rounded-xl mb-3 shadow-sm" />
                     ) : (
                       <div className="w-20 h-20 bg-gray-50 border border-gray-100 rounded-xl mb-3 flex items-center justify-center">
                         <span className="text-gray-300 text-3xl font-black">{item.name.charAt(0)}</span>

@@ -91,7 +91,7 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
       {/* Toast Stack */}
       <div
         aria-live="polite"
-        className="fixed top-4 right-4 z-[9999] flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none"
+        className="fixed top-3 sm:top-4 inset-x-3 sm:inset-x-auto sm:right-4 z-[9999] flex flex-col gap-2 sm:w-80 pointer-events-none"
       >
         {toasts.map((t) => {
           const meta = VARIANT_META[t.variant];
@@ -122,7 +122,7 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
           onClick={() => closeConfirm(false)}
         >
           <div
-            className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] max-w-md w-full p-6 space-y-4 animate-fadeIn"
+            className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] max-w-md w-full p-5 sm:p-6 space-y-4 animate-fadeIn max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-lg font-bold tracking-tight text-[#1D1D1F]">

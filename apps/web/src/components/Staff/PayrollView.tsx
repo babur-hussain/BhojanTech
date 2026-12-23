@@ -280,7 +280,8 @@ export default function PayrollView({ staff }: Props) {
           {advancesLoading ? (
             <div className="p-8 text-center text-orange-400 text-sm">Loading advances...</div>
           ) : allAdvances?.advances?.length > 0 ? (
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[560px]">
               <thead className="bg-orange-100/50 text-xs text-orange-700 uppercase">
                 <tr>
                   {['Staff', 'Amount', 'Reason', 'Date', 'Status', 'Actions'].map(h => (
@@ -315,6 +316,7 @@ export default function PayrollView({ staff }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : (
             <div className="p-8 text-center text-orange-400 text-sm">No advance payments recorded yet.</div>
           )}
@@ -338,6 +340,7 @@ export default function PayrollView({ staff }: Props) {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <img src={`https://api.dicebear.com/7.x/initials/svg?seed=${r.staffName}`}
+                        loading="lazy" decoding="async"
                         className="w-8 h-8 rounded-full" alt=""/>
                       <div>
                         <p className="font-medium">{r.staffName}</p>

@@ -27,6 +27,7 @@ export default function OrderDetails() {
   
   // Variant selection modal
   const [selectedMenuItem, setSelectedMenuItem] = useState<MenuItem | null>(null);
+  const [mobilePane, setMobilePane] = useState<'menu' | 'order'>('menu');
 
   const fetchMenu = async () => {
     const [catsRes, itemsRes] = await Promise.all([
@@ -199,19 +200,40 @@ export default function OrderDetails() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-2rem)] bg-white rounded-lg shadow-lg overflow-hidden border border-gray-200">
-      
+    <div className="flex flex-col lg:flex-row min-h-[calc(100dvh-5.5rem)] lg:h-[calc(100dvh-5.5rem)] bg-white rounded-xl shadow-lg overflow-hidden border border-gray-200">
+      {/* Mobile Pane Switcher */}
+      <div className="lg:hidden grid grid-cols-2 gap-1.5 p-2 bg-[#F5F5F7] border-b border-gray-200 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobilePane('menu')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+            mobilePane === 'menu' ? 'bg-maroon text-white shadow-sm' : 'bg-white text-gray-700 border border-gray-200'
+          }`}
+        >
+          Browse Menu
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('order')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+            mobilePane === 'order' ? 'bg-maroon text-white shadow-sm' : 'bg-white text-gray-700 border border-gray-200'
+          }`}
+        >
+          Order ({orderItems.reduce((s, i) => s + i.quantity, 0)}) · {formatMoney(totalAmount)}
+        </button>
+      </div>
+
       {/* Left Panel: Order Summary */}
-      <div className="w-1/3 flex flex-col border-r border-gray-200 bg-gray-50">
-        <div className="p-4 bg-maroon text-white flex items-center justify-between">
-          <div className="flex items-center">
-            <button onClick={() => navigate('/tables')} className="mr-3 hover:bg-white hover:bg-opacity-20 p-1 rounded">
+      <div className={`${mobilePane === 'order' ? 'flex' : 'hidden lg:flex'} w-full lg:w-1/3 flex-1 lg:flex-none flex-col border-b lg:border-b-0 lg:border-r border-gray-200 bg-gray-50 min-h-0`}>
+        <div className="p-3 sm:p-4 bg-maroon text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center min-w-0">
+            <button onClick={() => navigate('/tables')} className="mr-2.5 sm:mr-3 hover:bg-white hover:bg-opacity-20 p-1 rounded shrink-0" aria-label="Back to tables">
               <ArrowLeft size={20} />
             </button>
-            <h2 className="text-lg font-bold">Table {tableName || tableId}</h2>
+            <h2 className="text-base sm:text-lg font-bold truncate">Table {tableName || tableId}</h2>
           </div>
-          <span className="text-sm bg-white text-maroon px-2 py-1 rounded font-bold">
-            Total: {formatMoney(totalAmount)}
+          <span className="text-xs sm:text-sm bg-white text-maroon px-2 py-1 rounded font-bold shrink-0 tabular-nums">
+            {formatMoney(totalAmount)}
           </span>
         </div>
 
@@ -276,10 +298,18 @@ export default function OrderDetails() {
       </div>
 
       {/* Right Panel: Menu */}
-      <div className="flex-1 flex flex-col bg-cream">
-        <div className="p-4 border-b bg-white flex gap-4 items-center">
+      <div className={`${mobilePane === 'menu' ? 'flex' : 'hidden lg:flex'} flex-1 flex-col bg-cream min-h-0`}>
+        <div className="p-3 sm:p-4 border-b bg-white flex gap-3 items-center shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/tables')}
+            className="lg:hidden p-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 shrink-0"
+            aria-label="Back to tables"
+          >
+            <ArrowLeft size={18} />
+          </button>
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-3 text-gray-400" size={20} />
+            <Search className="absolute left-3 top-3 text-gray-400" size={18} />
             <input 
               type="text" 
               placeholder="Search menu..." 
@@ -290,14 +320,18 @@ export default function OrderDetails() {
           </div>
         </div>
 
-        <div className="flex flex-1 overflow-hidden">
+        <div className="flex flex-col lg:flex-row flex-1 overflow-hidden min-h-0">
           {/* Category Tabs */}
-          <div className="w-48 bg-white border-r overflow-y-auto">
+          <div className="flex lg:flex-col w-full lg:w-48 bg-white border-b lg:border-b-0 lg:border-r overflow-x-auto lg:overflow-y-auto shrink-0 no-scrollbar">
             {categories.map(cat => (
               <button 
                 key={(cat as any)._id || cat.id}
                 onClick={() => setSelectedCategory((cat as any)._id || cat.id)}
-                className={`w-full text-left px-4 py-4 border-b font-medium transition-colors ${selectedCategory === ((cat as any)._id || cat.id) ? 'bg-orange-50 text-maroon border-l-4 border-l-saffron' : 'text-gray-600 hover:bg-gray-50'}`}
+                className={`whitespace-nowrap lg:whitespace-normal shrink-0 lg:w-full text-left px-3.5 py-2.5 lg:px-4 lg:py-4 border-b-2 lg:border-b lg:border-l-4 font-medium text-xs sm:text-sm transition-colors ${
+                  selectedCategory === ((cat as any)._id || cat.id)
+                    ? 'bg-orange-50 text-maroon border-b-saffron lg:border-b-gray-200 lg:border-l-saffron font-bold'
+                    : 'text-gray-600 border-b-transparent lg:border-l-transparent hover:bg-gray-50'
+                }`}
               >
                 {cat.name}
               </button>
@@ -305,8 +339,8 @@ export default function OrderDetails() {
           </div>
 
           {/* Menu Items Grid */}
-          <div className="flex-1 p-4 overflow-y-auto">
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="flex-1 p-3 sm:p-4 overflow-y-auto">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
               {filteredMenu.map(item => (
                 <div 
                   key={(item as any)._id || item.id} 

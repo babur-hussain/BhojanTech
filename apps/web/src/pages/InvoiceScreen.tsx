@@ -97,31 +97,31 @@ export default function InvoiceScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col items-center py-8 px-4">
-      <div className="flex flex-col items-center mb-8">
-        <CheckCircle size={64} className="text-green-500 mb-2" />
-        <h2 className="text-2xl font-black text-gray-800">Invoice Generated!</h2>
-        <p className="text-gray-500 mt-1">Invoice {invoice.invoiceNumber} — Table {invoice.tableNumber || 'Takeaway'} cleared.</p>
-        <div className="flex gap-4 mt-6">
+    <div className="min-h-[100dvh] bg-gray-50 flex flex-col items-center py-6 sm:py-8 px-3 sm:px-4">
+      <div className="flex flex-col items-center mb-6 sm:mb-8 text-center w-full max-w-lg">
+        <CheckCircle size={56} className="text-green-500 mb-2 sm:w-16 sm:h-16" />
+        <h2 className="text-xl sm:text-2xl font-black text-gray-800">Invoice Generated!</h2>
+        <p className="text-sm text-gray-500 mt-1">Invoice {invoice.invoiceNumber} — Table {invoice.tableNumber || 'Takeaway'} cleared.</p>
+        <div className="flex flex-wrap justify-center gap-2.5 sm:gap-4 mt-5 sm:mt-6 w-full">
           <button
             onClick={handlePrint}
-            className="flex items-center gap-2 px-8 py-3 bg-maroon text-white rounded-xl font-bold shadow-lg hover:bg-opacity-90 transition-transform active:scale-95"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 sm:px-8 py-3 bg-maroon text-white rounded-xl font-bold shadow-lg hover:bg-opacity-90 transition-transform active:scale-95 text-sm sm:text-base"
           >
-            <Printer size={20} /> Print Receipt
+            <Printer size={18} /> Print Receipt
           </button>
           <button 
             onClick={() => navigate(`/pos?edit=${invoice._id}`)} 
-            className="px-8 py-3 border-2 border-orange-300 text-orange-600 rounded-xl font-bold bg-white shadow-sm hover:bg-orange-50 transition-transform active:scale-95"
+            className="flex-1 sm:flex-none px-5 sm:px-8 py-3 border-2 border-orange-300 text-orange-600 rounded-xl font-bold bg-white shadow-sm hover:bg-orange-50 transition-transform active:scale-95 text-sm sm:text-base"
           >
             Edit Invoice
           </button>
-          <button onClick={() => navigate('/pos')} className="px-8 py-3 border-2 border-gray-300 rounded-xl font-bold text-gray-700 bg-white shadow-sm hover:bg-gray-50 transition-transform active:scale-95">
+          <button onClick={() => navigate('/pos')} className="w-full sm:w-auto px-5 sm:px-8 py-3 border-2 border-gray-300 rounded-xl font-bold text-gray-700 bg-white shadow-sm hover:bg-gray-50 transition-transform active:scale-95 text-sm sm:text-base">
             Close
           </button>
         </div>
       </div>
 
-      <div className="relative">
+      <div className="relative w-full max-w-full overflow-x-auto flex justify-center">
         <div className="absolute -inset-4 bg-gradient-to-b from-gray-200/50 to-transparent blur-xl -z-10 rounded-full"></div>
         <div ref={receiptRef}>
           <InvoicePrint

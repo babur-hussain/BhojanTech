@@ -2,7 +2,7 @@ import React from 'react';
 
 export default function PrivacyPolicy() {
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-800 py-12 px-4 sm:px-6 lg:px-8">
+        <div className="min-h-[100dvh] bg-slate-50 text-slate-800 py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-8 sm:p-10 space-y-6">
                 <header className="border-b border-slate-200 pb-6">
                     <h1 className="text-3xl font-bold text-slate-900">Privacy Policy</h1>

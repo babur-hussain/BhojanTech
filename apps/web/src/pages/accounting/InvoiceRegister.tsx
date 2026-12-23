@@ -114,7 +114,7 @@ export default function InvoiceRegister() {
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto">
+        <div className="p-3 sm:p-6 max-w-7xl mx-auto">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-800">Invoice Register</h1>
@@ -148,6 +148,7 @@ export default function InvoiceRegister() {
             </div>
 
             <div className="bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm whitespace-nowrap">
                     <thead className="bg-gray-50 text-gray-600 uppercase">
                         <tr>
@@ -194,6 +195,7 @@ export default function InvoiceRegister() {
                         )}
                     </tbody>
                 </table>
+                </div>
 
                 {/* Pagination */}
                 {totalPages > 1 && (

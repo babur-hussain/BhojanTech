@@ -755,6 +755,7 @@ export default function WalletPage({
                   </div>
                 </div>
                 {dailyReport.byCashier?.length > 0 && (
+                  <div className="overflow-x-auto">
                   <table className="w-full text-xs border-t pt-2">
                     <thead className="text-gray-500 uppercase">
                       <tr><th className="py-2 text-left">Cashier</th><th className="text-right">Cash</th><th className="text-right">UPI</th><th className="text-right">Card</th><th className="text-right">Total</th></tr>
@@ -765,6 +766,7 @@ export default function WalletPage({
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 )}
               </>
             )}

@@ -236,7 +236,7 @@ export default function Login() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4 sm:p-6 lg:p-8 overflow-hidden">
+    <div className="relative min-h-[100dvh] bg-[#F5F5F7] flex items-center justify-center p-4 sm:p-6 lg:p-8 overflow-hidden">
       {/* Subtle Apple ambient mesh background accents */}
       <div
         aria-hidden="true"

@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import {
   ShoppingBag, Plus, Package, AlertTriangle, Search, TrendingDown, TrendingUp,
   Edit2, Trash2, X, Check, ChevronDown, BarChart2, Loader2, Camera, 
   History, ArrowDownToLine, ScanLine, FileText
 } from 'lucide-react';
 import { api } from '../utils/api';
-import CameraScanner from '../components/CameraScanner';
+const CameraScanner = lazy(() => import('../components/CameraScanner'));
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { useBranchStore } from '../store/branchStore';
 import { toast, confirmDialog } from '../utils/feedback';
@@ -569,7 +569,7 @@ export default function RetailItems() {
                   </td>
                 </tr>
               ) : filtered.map(item => (
-                <tr key={item._id} className="hover:bg-black/[0.02] transition-colors">
+                <tr key={item._id} className="cv-auto hover:bg-black/[0.02] transition-colors">
                   <td className="px-4 py-3.5">
                     <p className="font-bold text-[#1D1D1F]">{item.name}</p>
                     {(item.barcode || item.sku) && (
@@ -645,8 +645,8 @@ export default function RetailItems() {
 
       {/* Create/Edit Modal */}
       {showForm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl flex flex-col max-h-[90dvh]">
             <div className="flex items-center justify-between px-6 py-4 border-b shrink-0">
               <h2 className="text-xl font-black text-gray-800">{editItem ? 'Edit Retail Item' : 'Add Retail Item'}</h2>
               <button onClick={() => setShowForm(false)} className="p-2 hover:bg-gray-100 rounded-lg transition-colors"><X size={20} /></button>
@@ -871,29 +871,31 @@ export default function RetailItems() {
 
       {/* Camera Scanner Modal */}
       {showCamera && (
-        <CameraScanner 
-          title={scanTarget === 'form' ? 'Scan to Add' : 'Scan to Search'}
-          onScan={(barcode) => {
-            if (scanTarget === 'form') {
-              setForm({ ...form, barcode });
-            } else {
-              const existing = items.find(i => i.barcode === barcode && i.isActive);
-              if (existing) {
-                // Open GRN modal instead of just searching
-                setGrnModal(existing);
-                setGrnQty('');
-                setGrnNote('');
-                setGrnCostPrice(existing.costPriceINR != null ? String(existing.costPriceINR) : '');
+        <Suspense fallback={null}>
+          <CameraScanner
+            title={scanTarget === 'form' ? 'Scan to Add' : 'Scan to Search'}
+            onScan={(barcode) => {
+              if (scanTarget === 'form') {
+                setForm({ ...form, barcode });
               } else {
-                setForm({ ...EMPTY_FORM, barcode });
-                setEditItem(null);
-                setShowForm(true);
+                const existing = items.find(i => i.barcode === barcode && i.isActive);
+                if (existing) {
+                  // Open GRN modal instead of just searching
+                  setGrnModal(existing);
+                  setGrnQty('');
+                  setGrnNote('');
+                  setGrnCostPrice(existing.costPriceINR != null ? String(existing.costPriceINR) : '');
+                } else {
+                  setForm({ ...EMPTY_FORM, barcode });
+                  setEditItem(null);
+                  setShowForm(true);
+                }
               }
-            }
-            setShowCamera(false);
-          }}
-          onClose={() => setShowCamera(false)}
-        />
+              setShowCamera(false);
+            }}
+            onClose={() => setShowCamera(false)}
+          />
+        </Suspense>
       )}
 
       {/* ── GRN Modal (Stock Receive) ───────────────────────────────────────── */}
@@ -1007,7 +1009,7 @@ export default function RetailItems() {
       {/* ── Stock Audit Log Drawer ─────────────────────────────────────────────── */}
       {logDrawer && (
         <div className="fixed inset-0 z-50 bg-black/25 backdrop-blur-sm flex justify-end" onClick={() => setLogDrawer(null)}>
-          <div className="w-full max-w-lg bg-white/95 backdrop-blur-2xl shadow-apple-float border-l border-black/[0.08] flex flex-col h-full animate-fadeIn" onClick={e => e.stopPropagation()}>
+          <div className="w-full sm:max-w-lg bg-white/95 backdrop-blur-2xl shadow-apple-float sm:border-l border-black/[0.08] flex flex-col h-[100dvh] animate-fadeIn" onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div className="px-6 py-4 border-b border-black/[0.06] bg-[#FBFBFD] flex items-center justify-between">
               <div>

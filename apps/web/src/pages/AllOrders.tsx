@@ -507,7 +507,7 @@ export default function AllOrders() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between apple-card px-5 py-3.5">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 apple-card px-4 sm:px-5 py-3.5">
           <p className="text-sm font-medium text-gray-600 tabular-nums">
             Showing <span className="font-bold text-[#1D1D1F]">{(page - 1) * PAGE_LIMIT + 1}–{Math.min(page * PAGE_LIMIT, total)}</span> of <span className="font-bold text-[#1D1D1F]">{total}</span> orders
           </p>

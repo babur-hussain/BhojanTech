@@ -59,7 +59,7 @@ function OrderCard({ order, onClick }: { order: any; onClick: () => void }) {
   return (
     <div
       onClick={onClick}
-      className={`bg-white rounded-2xl border-2 shadow-sm p-5 cursor-pointer hover:shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${urgencyClass(order.createdAt)}`}
+      className={`cv-auto bg-white rounded-2xl border-2 shadow-sm p-4 sm:p-5 cursor-pointer hover:shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${urgencyClass(order.createdAt)}`}
     >
       {/* Card Header */}
       <div className="flex items-start justify-between mb-4">
@@ -150,7 +150,7 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
         onClick={onClose}
       />
       {/* Drawer */}
-      <div className="fixed right-4 top-20 bottom-24 z-50 w-[400px] max-w-[calc(100vw-2rem)] flex flex-col bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden">
+      <div className="fixed inset-x-2 sm:inset-x-auto sm:right-4 top-16 sm:top-20 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:bottom-24 z-50 w-auto sm:w-[400px] sm:max-w-[calc(100vw-2rem)] flex flex-col bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="bg-gray-900 text-white px-6 py-5">
           <div className="flex items-center justify-between mb-1">
@@ -444,7 +444,7 @@ export default function LiveOrders() {
       </div>
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex items-center gap-4">
           <div className="p-2.5 bg-blue-50 rounded-xl"><Utensils size={20} className="text-blue-600" /></div>
           <div>
@@ -480,7 +480,7 @@ export default function LiveOrders() {
             className="pl-9 pr-4 py-2 w-full border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-maroon focus:border-transparent"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
           {(['all', 'OPEN', 'BILLED', 'PAID'] as const).map(s => (
             <button
               key={s}

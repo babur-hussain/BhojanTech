@@ -472,8 +472,8 @@ export default function Insights({
                       <YAxis tick={{ fontSize: 10 }} />
                       <Tooltip />
                       <Legend />
-                      <Area type="monotone" dataKey="activeMembers30d" name="Active 30d" stroke="#7C1D1D" fill="#7C1D1D22" />
-                      <Area type="monotone" dataKey="memberOrders" name="Member Orders" stroke="#2563eb" fill="#2563eb22" />
+                      <Area type="monotone" dataKey="activeMembers30d" name="Active 30d" stroke="#7C1D1D" fill="#7C1D1D22" isAnimationActive={false} />
+                      <Area type="monotone" dataKey="memberOrders" name="Member Orders" stroke="#2563eb" fill="#2563eb22" isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -489,9 +489,9 @@ export default function Insights({
                       <YAxis tick={{ fontSize: 10 }} />
                       <Tooltip />
                       <Legend />
-                      <Bar dataKey="pointsIssued" name="Issued" fill="#16a34a" />
-                      <Bar dataKey="pointsRedeemed" name="Redeemed" fill="#7C1D1D" />
-                      <Bar dataKey="pointsExpired" name="Expired" fill="#9ca3af" />
+                      <Bar dataKey="pointsIssued" name="Issued" fill="#16a34a" isAnimationActive={false} />
+                      <Bar dataKey="pointsRedeemed" name="Redeemed" fill="#7C1D1D" isAnimationActive={false} />
+                      <Bar dataKey="pointsExpired" name="Expired" fill="#9ca3af" isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -507,9 +507,9 @@ export default function Insights({
                       <YAxis tick={{ fontSize: 10 }} />
                       <Tooltip />
                       <Legend />
-                      <Bar dataKey="walletLiabilityPaidINR" stackId="w" name="Paid" fill="#2563eb" />
-                      <Bar dataKey="walletLiabilityGiftINR" stackId="w" name="Gift" fill="#f59e0b" />
-                      <Bar dataKey="walletLiabilityBonusINR" stackId="w" name="Bonus" fill="#10b981" />
+                      <Bar dataKey="walletLiabilityPaidINR" stackId="w" name="Paid" fill="#2563eb" isAnimationActive={false} />
+                      <Bar dataKey="walletLiabilityGiftINR" stackId="w" name="Gift" fill="#f59e0b" isAnimationActive={false} />
+                      <Bar dataKey="walletLiabilityBonusINR" stackId="w" name="Bonus" fill="#10b981" isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

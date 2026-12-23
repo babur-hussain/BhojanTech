@@ -72,11 +72,11 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[9990] bg-black/25 backdrop-blur-sm flex items-start justify-center pt-[13vh] px-4"
+      className="fixed inset-0 z-[9990] bg-black/25 backdrop-blur-sm flex items-start justify-center pt-[8dvh] sm:pt-[13vh] px-3 sm:px-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] overflow-hidden animate-fadeIn"
+        className="w-full max-w-lg bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] overflow-hidden animate-fadeIn max-h-[80dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-black/[0.06]">

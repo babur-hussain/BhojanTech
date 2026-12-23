@@ -256,6 +256,7 @@ export default function ShiftPlanner({ staff }: Props) {
               className="flex items-center gap-1.5 bg-white border rounded-lg px-2 py-1 text-xs font-medium shadow-sm"
             >
               <img src={s.photoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${s.name}`}
+                loading="lazy" decoding="async"
                 className="w-5 h-5 rounded-full" alt={s.name}/>
               {s.name.split(' ')[0]}
               <span className="text-gray-400 text-[10px]">{s.role.replace('_', ' ')}</span>

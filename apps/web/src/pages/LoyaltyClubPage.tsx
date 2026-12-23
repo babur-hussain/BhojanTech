@@ -800,7 +800,7 @@ export default function LoyaltyClubPage() {
                     value={selectedBranchId}
                     onChange={(e) => setSelectedBranchId(e.target.value)}
                     aria-label="Scope Loyalty Club by branch"
-                    className="bg-transparent border-0 outline-none focus:outline-none text-xs font-bold text-gray-800 cursor-pointer pr-1 max-w-[180px]"
+                    className="bg-transparent border-0 outline-none focus:outline-none text-xs font-bold text-gray-800 cursor-pointer pr-1 max-w-[130px] sm:max-w-[180px] truncate"
                   >
                     <option value="ALL">All Branches ({allowedBranches.length})</option>
                     {allowedBranches.map((b) => (

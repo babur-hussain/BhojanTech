@@ -216,6 +216,7 @@ export default function ExpenseTds() {
                 </div>
 
                 <div className="md:w-2/3 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-gray-50 text-gray-600 uppercase">
                             {activeTab === 'EXPENSE' ? (
@@ -270,6 +271,7 @@ export default function ExpenseTds() {
                             )}
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         </div>

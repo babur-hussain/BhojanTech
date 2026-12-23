@@ -565,7 +565,7 @@ export default function RewardsPage({
                         <XAxis dataKey="type" tick={{ fontSize: 11 }} />
                         <YAxis tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="#800000" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="count" fill="#800000" radius={[6, 6, 0, 0]} isAnimationActive={false} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -765,6 +765,7 @@ export default function RewardsPage({
             </button>
           </div>
           <div className="bg-white border rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
                 <tr>
@@ -816,6 +817,7 @@ export default function RewardsPage({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}
@@ -855,6 +857,7 @@ export default function RewardsPage({
           </div>
 
           <div className="bg-white border rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
                 <tr>
@@ -898,6 +901,7 @@ export default function RewardsPage({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
           {vouchersNextCursor && (
             <div className="flex justify-center">

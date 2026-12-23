@@ -75,6 +75,7 @@ export default function TablePosDrawer({
   const tableId = (table as any)._id || table.id;
 
   const [activeTab, setActiveTab] = useState<DrawerTab>(initialTab);
+  const [mobilePane, setMobilePane] = useState<'menu' | 'ticket'>(initialTab === 'order' ? 'menu' : 'ticket');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [vegOnly, setVegOnly] = useState(false);
@@ -565,10 +566,32 @@ export default function TablePosDrawer({
           </div>
         </header>
 
+        {/* Mobile Pane Switcher */}
+        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-2 bg-[#F5F5F7] border-b border-gray-200 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobilePane('menu')}
+            className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+              mobilePane === 'menu' ? 'bg-maroon text-white shadow-sm' : 'bg-white text-gray-700 border border-gray-200'
+            }`}
+          >
+            Add Dishes
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('ticket')}
+            className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+              mobilePane === 'ticket' ? 'bg-maroon text-white shadow-sm' : 'bg-white text-gray-700 border border-gray-200'
+            }`}
+          >
+            Ticket & Bill ({savedItems.length + draftItems.length})
+          </button>
+        </div>
+
         {/* Main Split Body */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
           {/* Left: Fast Menu Picker */}
-          <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-gray-200 bg-[#F5F5F7] min-h-0">
+          <div className={`${mobilePane === 'menu' ? 'flex' : 'hidden lg:flex'} lg:col-span-7 flex-col border-b lg:border-b-0 lg:border-r border-gray-200 bg-[#F5F5F7] min-h-0`}>
             {/* Search & Veg Filter */}
             <div className="p-3.5 bg-white border-b border-gray-200 space-y-2.5 shrink-0">
               <div className="flex gap-2">
@@ -704,7 +727,7 @@ export default function TablePosDrawer({
           </div>
 
           {/* Right: Order / KOT / Quick Invoice */}
-          <div className="lg:col-span-5 flex flex-col bg-white min-h-0">
+          <div className={`${mobilePane === 'ticket' ? 'flex' : 'hidden lg:flex'} lg:col-span-5 flex-col bg-white min-h-0`}>
             {/* Sub-Tabs */}
             <div className="flex border-b border-gray-200 px-3 pt-2 gap-1 bg-gray-50/70 shrink-0">
               <button
@@ -1040,7 +1063,7 @@ export default function TablePosDrawer({
                         <span className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
                           Payment Mode
                         </span>
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                           {(['CASH', 'UPI', 'CARD', 'SPLIT'] as PaymentMode[]).map((mode) => (
                             <button
                               key={mode}

@@ -262,12 +262,13 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map(s => (
             <div key={s.id || s._id}
-              className={`bg-white rounded-xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${detailStaff && (detailStaff.id === s.id || detailStaff._id === s._id) ? 'ring-2 ring-maroon border-maroon' : ''}`}
+              className={`cv-auto bg-white rounded-xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${detailStaff && (detailStaff.id === s.id || detailStaff._id === s._id) ? 'ring-2 ring-maroon border-maroon' : ''}`}
               onClick={() => openDetailPanel(s)}
             >
               <div>
                 <div className="flex items-start gap-3 mb-3">
                   <img src={s.photoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${s.name}`}
+                    loading="lazy" decoding="async"
                     className="w-12 h-12 rounded-full object-cover border-2 border-gray-100" alt={s.name} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -347,13 +348,21 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
 
       {/* Detail Panel */}
       {detailStaff && (
-        <div className="w-[370px] bg-white border border-gray-200 rounded-xl shadow-lg overflow-y-auto max-h-[calc(100vh-200px)] sticky top-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 lg:static lg:inset-auto lg:bg-transparent flex justify-end lg:block p-0 lg:p-0"
+          onClick={() => setDetailStaff(null)}
+        >
+        <div
+          className="w-full sm:max-w-[390px] lg:w-[370px] bg-white border border-gray-200 lg:rounded-xl shadow-lg overflow-y-auto h-full lg:h-auto lg:max-h-[calc(100dvh-200px)] lg:sticky lg:top-4"
+          onClick={(e) => e.stopPropagation()}
+        >
           <div className="p-4 border-b bg-gradient-to-r from-maroon to-red-800 text-white rounded-t-xl relative">
             <button onClick={() => setDetailStaff(null)} className="absolute top-3 right-3 text-white/70 hover:text-white">
               <X size={18} />
             </button>
             <div className="flex items-center gap-3">
               <img src={detailStaff.photoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${detailStaff.name}`}
+                loading="lazy" decoding="async"
                 className="w-14 h-14 rounded-full border-2 border-white/30" alt="" />
               <div>
                 <h3 className="font-bold text-lg">{detailStaff.name}</h3>
@@ -505,12 +514,13 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
             </div>
           </div>
         </div>
+        </div>
       )}
 
       {/* Add/Edit Staff Modal */}
       {showAdd && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4" onClick={() => setShowAdd(false)}>
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-3 sm:p-4" onClick={() => setShowAdd(false)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b bg-cream rounded-t-xl flex items-center justify-between">
               <div>
                 <h2 className="font-bold text-maroon text-lg">{editingStaffId ? 'Edit Staff Member' : 'Create Staff Member'}</h2>

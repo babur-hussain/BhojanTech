@@ -215,11 +215,11 @@ export default function CustomerAnalytics() {
         {/* Segment Breakdown */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
           <h2 className="font-bold text-gray-700 mb-4 flex items-center gap-2"><Users size={16} className="text-gray-400" /> Customer Segments</h2>
-          <div className="flex gap-4 items-center">
+          <div className="flex flex-col sm:flex-row gap-4 items-center">
             <div className="w-44 h-44 flex-shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={segmentPieData} cx="50%" cy="50%" innerRadius={45} outerRadius={70} dataKey="value" paddingAngle={2}>
+                  <Pie data={segmentPieData} cx="50%" cy="50%" innerRadius={45} outerRadius={70} dataKey="value" paddingAngle={2} isAnimationActive={false}>
                     {segmentPieData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
                   </Pie>
                   <Tooltip formatter={(v: any, n: any) => [v, n]} />
@@ -249,11 +249,11 @@ export default function CustomerAnalytics() {
         {/* Tier Breakdown */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
           <h2 className="font-bold text-gray-700 mb-4 flex items-center gap-2"><Crown size={16} className="text-gray-400" /> Loyalty Tiers</h2>
-          <div className="flex gap-4 items-center">
+          <div className="flex flex-col sm:flex-row gap-4 items-center">
             <div className="w-44 h-44 flex-shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={tierPieData} cx="50%" cy="50%" outerRadius={70} dataKey="value" paddingAngle={2}>
+                  <Pie data={tierPieData} cx="50%" cy="50%" outerRadius={70} dataKey="value" paddingAngle={2} isAnimationActive={false}>
                     {tierPieData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
                   </Pie>
                   <Tooltip formatter={(v: any, n: any) => [v, n]} />
@@ -295,8 +295,8 @@ export default function CustomerAnalytics() {
                 <YAxis yAxisId="left" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
                 <YAxis yAxisId="right" orientation="right" tickFormatter={v => `${getActiveCurrencySymbol()}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip content={<ChartTooltip />} />
-                <Bar yAxisId="left" dataKey="count" fill="#7c3aed" radius={[6, 6, 0, 0]} />
-                <Line yAxisId="right" type="monotone" dataKey="revenue" stroke="#16a34a" strokeWidth={2.5} dot={{ r: 4, fill: '#16a34a' }} activeDot={{ r: 6 }} />
+                <Bar yAxisId="left" dataKey="count" fill="#7c3aed" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+                <Line yAxisId="right" type="monotone" dataKey="revenue" stroke="#16a34a" strokeWidth={2.5} dot={{ r: 4, fill: '#16a34a' }} activeDot={{ r: 6 }} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -312,7 +312,7 @@ export default function CustomerAnalytics() {
               <XAxis dataKey="label" tick={{ fontSize: 12, fontWeight: 'bold' }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
               <Tooltip content={<ChartTooltip />} />
-              <Bar dataKey="count" radius={[8, 8, 0, 0]}>
+              <Bar dataKey="count" radius={[8, 8, 0, 0]} isAnimationActive={false}>
                 {visitFreqData.map((_, i) => (
                   <Cell key={i} fill={['#e0e7ff', '#a5b4fc', '#6366f1', '#4338ca'][i]} />
                 ))}
@@ -325,7 +325,7 @@ export default function CustomerAnalytics() {
       {/* ── Spend Distribution ── */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <h2 className="font-bold text-gray-700 mb-4 flex items-center gap-2"><IndianRupee size={16} className="text-gray-400" /> Spend Distribution</h2>
-        <div className="grid grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {data.spendBuckets.map((b: any, i: number) => {
             const pct = data.totalCustomers > 0 ? Math.round((b.count / data.totalCustomers) * 100) : 0;
             const colors = ['#dbeafe', '#93c5fd', '#3b82f6', '#1d4ed8', '#1e3a8a'];

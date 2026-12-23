@@ -441,6 +441,7 @@ export default function CouponsPage({
           ) : coupons.length === 0 ? (
             <div className="p-12 text-center text-gray-500">No coupons created yet.</div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
                 <tr>
@@ -530,6 +531,7 @@ export default function CouponsPage({
                 })}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       )}

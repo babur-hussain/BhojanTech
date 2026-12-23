@@ -79,9 +79,9 @@ export function useQZTray() {
       }
     });
 
-    // 3. Periodic health-check only when QZ Tray is configured or was previously detected
+    // 3. Periodic health-check only when QZ Tray is configured or was previously detected and tab is active
     const healthInterval = setInterval(() => {
-      if (mountedRef.current && shouldAutoConnectQZ()) {
+      if (mountedRef.current && document.visibilityState === 'visible' && shouldAutoConnectQZ()) {
         checkStatus(false);
       }
     }, HEALTH_CHECK_INTERVAL_MS);

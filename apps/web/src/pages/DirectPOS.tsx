@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { MenuCategory, MenuItem, PaymentMode, PaymentSplit, Permission } from '@restaurant/types';
 import {
   Search,
@@ -38,7 +38,7 @@ import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
-import CameraScanner from '../components/CameraScanner';
+const CameraScanner = lazy(() => import('../components/CameraScanner'));
 import { useBranchStore } from '../store/branchStore';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -218,6 +218,7 @@ export default function DirectPOS() {
   const [showCamera, setShowCamera] = useState(false);
 
   const [showCustomItemForm, setShowCustomItemForm] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'menu' | 'cart'>('menu');
   const [customItemName, setCustomItemName] = useState('');
   const [customItemPrice, setCustomItemPrice] = useState('');
   const [customItemGst, setCustomItemGst] = useState('0');
@@ -581,24 +582,30 @@ export default function DirectPOS() {
   const splitsTotal = splits.reduce((s, sp) => s + (Number(sp.amountINR) || 0), 0);
   const splitInvalid = paymentMode === 'SPLIT' && splitsTotal !== remainingAfterWallet;
 
+  const deferredSearch = useDeferredValue(searchQuery);
+
   const filteredMenu = useMemo(
-    () =>
-      menuItems.filter(
+    () => {
+      const q = deferredSearch.toLowerCase();
+      return menuItems.filter(
         (i) =>
           (selectedCategory === 'all' || i.categoryId === selectedCategory) &&
-          i.name.toLowerCase().includes(searchQuery.toLowerCase())
-      ),
-    [menuItems, selectedCategory, searchQuery]
+          i.name.toLowerCase().includes(q)
+      );
+    },
+    [menuItems, selectedCategory, deferredSearch]
   );
 
   const filteredRetail = useMemo(
-    () =>
-      retailItems.filter(
+    () => {
+      const q = deferredSearch.toLowerCase();
+      return retailItems.filter(
         (i) =>
-          i.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (i.barcode && i.barcode.includes(searchQuery))
-      ),
-    [retailItems, searchQuery]
+          i.name.toLowerCase().includes(q) ||
+          (i.barcode && i.barcode.includes(deferredSearch))
+      );
+    },
+    [retailItems, deferredSearch]
   );
 
   const visibleCatalog = showRetailTab ? filteredRetail : filteredMenu;
@@ -893,12 +900,36 @@ export default function DirectPOS() {
   if (loading) return <PageLoader message="Loading POS..." />;
 
   return (
-    <div className="flex flex-col lg:flex-row gap-4 min-h-[calc(100vh-80px)] -m-2 md:-m-4 p-2 md:p-4">
+    <div className="flex flex-col lg:flex-row gap-3 sm:gap-4 min-h-[calc(100dvh-72px)] lg:h-[calc(100dvh-88px)] -m-1 sm:-m-2 md:-m-4 p-1 sm:p-2 md:p-4">
+      {/* Mobile Menu / Cart Switcher */}
+      <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-black/[0.06] shadow-apple-sm shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobilePane('menu')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+            mobilePane === 'menu' ? 'bg-maroon text-white shadow-sm' : 'text-gray-600'
+          }`}
+        >
+          Browse Menu
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('cart')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+            mobilePane === 'cart' ? 'bg-maroon text-white shadow-sm' : 'text-gray-600'
+          }`}
+        >
+          <ShoppingCart size={14} />
+          <span>Cart ({totalItems})</span>
+          {cart.length > 0 && <span className="tabular-nums">· {formatMoney(payableTotal)}</span>}
+        </button>
+      </div>
+
       {/* ── Left: Menu + Retail ── */}
-      <div className="flex-1 flex flex-col bg-white rounded-2xl shadow-apple-card border border-black/[0.06] overflow-hidden min-h-[55vh] lg:min-h-0">
+      <div className={`${mobilePane === 'menu' ? 'flex' : 'hidden lg:flex'} flex-1 flex-col bg-white rounded-2xl shadow-apple-card border border-black/[0.06] overflow-hidden min-h-0`}>
         <div className="p-4 border-b border-black/[0.06] space-y-3 bg-[#FBFBFD]">
           {/* Customer */}
-          <div className="flex gap-2 relative" ref={suggRef}>
+          <div className="flex flex-wrap sm:flex-nowrap gap-2 relative" ref={suggRef}>
             <input
               type="tel"
               maxLength={10}
@@ -915,7 +946,7 @@ export default function DirectPOS() {
                   setCustomer(null);
                 }
               }}
-              className={`flex-1 bg-white border rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm tabular-nums ${
+              className={`flex-1 min-w-[140px] bg-white border rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm tabular-nums ${
                 customer ? 'border-emerald-400 bg-emerald-50/50' : 'border-black/[0.08]'
               }`}
             />
@@ -927,7 +958,7 @@ export default function DirectPOS() {
                 const capitalized = e.target.value.replace(/\b\w/g, (c) => c.toUpperCase());
                 updateActiveTab({ customerName: capitalized });
               }}
-              className="w-1/3 bg-white border border-black/[0.08] rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm capitalize"
+              className="flex-1 sm:flex-none sm:w-1/3 min-w-[120px] bg-white border border-black/[0.08] rounded-xl px-3.5 py-2 text-sm font-medium text-[#1D1D1F] placeholder-gray-400 focus:ring-2 focus:ring-maroon/30 focus:border-maroon/40 outline-none shadow-apple-sm capitalize"
             />
             <input
               type="text"
@@ -1302,7 +1333,7 @@ export default function DirectPOS() {
                           addMenuToCart(item, 0);
                         }
                       }}
-                      className={`bg-white border rounded-2xl p-3 cursor-pointer hover:shadow-apple-card hover:-translate-y-0.5 transition-all flex flex-col ${
+                      className={`cv-auto bg-white border rounded-2xl p-3 cursor-pointer hover:shadow-apple-card hover:-translate-y-0.5 transition-all flex flex-col ${
                         isHighlighted
                           ? 'border-maroon ring-2 ring-maroon/20 shadow-apple-card'
                           : 'border-black/[0.06] shadow-apple-sm'
@@ -1313,6 +1344,8 @@ export default function DirectPOS() {
                           <img
                             src={getMediaUrl(item.imageUrls?.[0] || item.imageUrl)}
                             alt={item.name}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover"
                           />
                           <div
@@ -1391,7 +1424,7 @@ export default function DirectPOS() {
                     return (
                       <div
                         key={item._id}
-                        className={`bg-white border-2 rounded-xl p-3 cursor-pointer transition-all flex flex-col ${
+                        className={`cv-auto bg-white border-2 rounded-xl p-3 cursor-pointer transition-all flex flex-col ${
                           inCart
                             ? 'border-blue-500 bg-blue-50 shadow-md'
                             : isHighlighted
@@ -1471,8 +1504,27 @@ export default function DirectPOS() {
         </div>
       </div>
 
+      {/* Mobile Sticky Bottom Cart Pill while browsing menu */}
+      {mobilePane === 'menu' && (
+        <div className="lg:hidden sticky bottom-2 z-20 px-1 pt-1 pb-safe">
+          <button
+            type="button"
+            onClick={() => setMobilePane('cart')}
+            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-maroon to-[#9E2A2B] text-white shadow-apple-float flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+          >
+            <span className="flex items-center gap-2 text-sm font-bold">
+              <ShoppingCart size={17} />
+              <span>{totalItems === 0 ? 'Cart is empty' : `${totalItems} item${totalItems > 1 ? 's' : ''}`}</span>
+            </span>
+            <span className="text-sm font-extrabold tabular-nums">
+              {cart.length > 0 ? `Review & Pay · ${formatMoney(payableTotal)}` : 'Open Cart →'}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* ── Right: Cart, Discount, Split Payment & Checkout ── */}
-      <div className="w-full lg:w-[390px] flex flex-col gap-3 h-full max-h-[calc(100vh-80px)]">
+      <div className={`${mobilePane === 'cart' ? 'flex' : 'hidden lg:flex'} w-full lg:w-[390px] flex-col gap-3 flex-1 lg:flex-none lg:h-full lg:max-h-[calc(100dvh-88px)] min-h-0`}>
         {/* Tabs */}
         <div className="flex gap-2 overflow-x-auto pb-1 items-center shrink-0 w-full no-scrollbar">
           {tabs.map((tab, idx) => (
@@ -1924,7 +1976,7 @@ export default function DirectPOS() {
             </div>
 
             {/* Payment Mode Grid */}
-            <div className="grid grid-cols-5 gap-1">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-1">
               {(['CASH', 'UPI', 'CARD', 'SPLIT', 'ADVANCE'] as const).map((mode) => (
                 <button
                   key={mode}
@@ -2041,14 +2093,16 @@ export default function DirectPOS() {
       </div>
 
       {showCamera && (
-        <CameraScanner
-          title="Scan Retail Barcode"
-          onScan={(barcode) => {
-            handleBarcodeScan(barcode);
-            setShowCamera(false);
-          }}
-          onClose={() => setShowCamera(false)}
-        />
+        <Suspense fallback={null}>
+          <CameraScanner
+            title="Scan Retail Barcode"
+            onScan={(barcode) => {
+              handleBarcodeScan(barcode);
+              setShowCamera(false);
+            }}
+            onClose={() => setShowCamera(false)}
+          />
+        </Suspense>
       )}
 
       {itemForVariant && (

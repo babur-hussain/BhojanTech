@@ -153,7 +153,7 @@ export default function DeliveryOrdersLive() {
             No live delivery orders at the moment.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
             {orders.map((order: Order & { _id?: string }) => {
               const orderKey = order._id || order.externalOrderId || order.id;
               const platformColors = getPlatformColors(order.deliveryPlatform);
@@ -162,7 +162,7 @@ export default function DeliveryOrdersLive() {
               return (
                 <div
                   key={orderKey}
-                  className={`rounded-xl border shadow-sm bg-white overflow-hidden flex flex-col ${
+                  className={`cv-auto rounded-xl border shadow-sm bg-white overflow-hidden flex flex-col ${
                     isCancelled ? 'opacity-60' : ''
                   }`}
                 >

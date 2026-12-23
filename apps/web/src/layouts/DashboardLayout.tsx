@@ -1,5 +1,5 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Outlet, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
 import BranchSelector from '../components/BranchSelector';
@@ -12,9 +12,9 @@ const CommandPalette = lazy(() => import('../components/CommandPalette'));
 const FloatingChatWidget = lazy(() => import('../components/AI/FloatingChatWidget'));
 import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 import { api } from '../utils/api';
-import { resolveEffectivePermissions } from '../config/navigation';
+import { getFilteredNavCategories, resolveEffectivePermissions } from '../config/navigation';
 import { useQZTray } from '../hooks/useQZTray';
-import { Menu as MenuIcon, Printer, Search, Volume2, VolumeX } from 'lucide-react';
+import { LayoutGrid, Menu as MenuIcon, Printer, Search, Volume2, VolumeX } from 'lucide-react';
 import { playNewOrderAlert } from '../utils/audio';
 
 export default function DashboardLayout() {
@@ -59,6 +59,29 @@ export default function DashboardLayout() {
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
+
+  const mobileQuickTabs = useMemo(() => {
+    const accessible = getFilteredNavCategories(user).flatMap((cat) => cat.items);
+    const preferredOrder = ['/', '/pos', '/tables', '/live-orders', '/orders', '/ca', '/ca/invoices'];
+    const picked: typeof accessible = [];
+    for (const path of preferredOrder) {
+      const match = accessible.find((item) => item.to === path);
+      if (match && !picked.some((p) => p.to === match.to)) picked.push(match);
+      if (picked.length === 4) break;
+    }
+    if (picked.length < 4) {
+      for (const item of accessible) {
+        if (!picked.some((p) => p.to === item.to)) picked.push(item);
+        if (picked.length === 4) break;
+      }
+    }
+    return picked;
+  }, [user]);
+
+  const hideMobileBottomNav =
+    location.pathname.startsWith('/pos') ||
+    location.pathname.startsWith('/bill/') ||
+    location.pathname.startsWith('/order/');
 
   // Hydrate live Loyalty Club programName for Sidebar/CommandPalette
   useEffect(() => {
@@ -107,7 +130,7 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className="flex h-screen bg-[#F5F5F7] overflow-hidden">
+    <div className="flex h-[100dvh] bg-[#F5F5F7] overflow-hidden">
       <Sidebar
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -115,17 +138,17 @@ export default function DashboardLayout() {
       />
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <header className="h-16 bg-white/80 backdrop-blur-xl border-b border-black/[0.06] flex items-center justify-between px-4 md:px-6 z-20 shrink-0 gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-14 sm:h-16 pt-safe bg-white/85 backdrop-blur-xl border-b border-black/[0.06] flex items-center justify-between px-3 sm:px-4 md:px-6 z-20 shrink-0 gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-black/[0.05] transition-colors"
+              className="lg:hidden p-2 -ml-1 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-black/[0.05] transition-colors shrink-0"
               aria-label="Open navigation menu"
             >
               <MenuIcon size={20} />
             </button>
-            <div className="lg:hidden text-[18px] font-bold tracking-tight text-[#1D1D1F] truncate">
+            <div className="lg:hidden text-[17px] sm:text-[18px] font-bold tracking-tight text-[#1D1D1F] truncate">
               Resto<span className="text-saffron">OS</span>
             </div>
             <button
@@ -144,7 +167,17 @@ export default function DashboardLayout() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 md:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 md:gap-3 shrink-0">
+            {/* Compact Mobile Quick Jump Search */}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="sm:hidden p-2 rounded-full bg-black/[0.04] hover:bg-black/[0.07] border border-black/[0.06] text-gray-700 transition-colors"
+              aria-label="Search pages"
+            >
+              <Search size={16} />
+            </button>
+
             {/* Printer / QZ Tray Status Capsule */}
             <button
               type="button"
@@ -172,7 +205,7 @@ export default function DashboardLayout() {
               <button
                 type="button"
                 onClick={() => setSoundPopoverOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] font-semibold transition-colors ${globalMuted
+                className={`inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full border text-[13px] font-semibold transition-colors ${globalMuted
                     ? 'bg-rose-50 text-rose-600 border-rose-200/70'
                     : 'bg-black/[0.04] hover:bg-black/[0.07] text-[#1D1D1F] border-black/[0.06]'
                   }`}
@@ -231,7 +264,11 @@ export default function DashboardLayout() {
           </div>
         </header>
 
-        <main className="flex-1 overflow-x-hidden overflow-y-auto bg-[#F5F5F7] p-4 md:p-6">
+        <main
+          className={`flex-1 overflow-x-hidden overflow-y-auto bg-[#F5F5F7] p-3 sm:p-4 md:p-6 ${
+            hideMobileBottomNav ? 'pb-safe' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-6'
+          }`}
+        >
           <GlobalSoundPlayer />
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoader />}>
@@ -239,6 +276,44 @@ export default function DashboardLayout() {
             </Suspense>
           </ErrorBoundary>
         </main>
+
+        {/* Mobile Bottom Quick-Navigation Bar */}
+        {!hideMobileBottomNav && mobileQuickTabs.length > 0 && (
+          <nav
+            aria-label="Mobile quick navigation"
+            className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/90 backdrop-blur-2xl border-t border-black/[0.08] pb-safe"
+          >
+            <div className="grid grid-flow-col auto-cols-fr h-14 px-1">
+              {mobileQuickTabs.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  className={({ isActive }) =>
+                    `flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                      isActive ? 'text-maroon' : 'text-gray-500 hover:text-[#1D1D1F]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <item.icon size={18} strokeWidth={isActive ? 2.3 : 1.9} />
+                      <span className="truncate max-w-[68px]">{item.name.replace('Direct ', '').replace(' Orders', '')}</span>
+                    </>
+                  )}
+                </NavLink>
+              ))}
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-gray-500 hover:text-[#1D1D1F] transition-colors"
+              >
+                <LayoutGrid size={18} strokeWidth={1.9} />
+                <span>More</span>
+              </button>
+            </div>
+          </nav>
+        )}
       </div>
 
       {(user.role === UserRole.SUPER_OWNER ||

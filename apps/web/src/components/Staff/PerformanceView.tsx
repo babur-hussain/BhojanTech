@@ -95,7 +95,7 @@ export default function PerformanceView({ staff }: { staff?: any[] }) {
           const isExpanded = expandedCard === p.staffName;
           return (
             <div key={p.staffName}
-              className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-all overflow-hidden">
+              className="cv-auto bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-all overflow-hidden">
               {/* Card Header */}
               <div className="p-4">
                 <div className="flex items-center gap-3 mb-4">
@@ -104,6 +104,7 @@ export default function PerformanceView({ staff }: { staff?: any[] }) {
                     {i < 3 ? ['🥇','🥈','🥉'][i] : i+1}
                   </div>
                   <img src={`https://api.dicebear.com/7.x/initials/svg?seed=${p.staffName}`}
+                    loading="lazy" decoding="async"
                     className="w-10 h-10 rounded-full border-2 border-gray-100" alt=""/>
                   <div className="flex-1">
                     <p className="font-bold text-gray-800">{p.staffName}</p>

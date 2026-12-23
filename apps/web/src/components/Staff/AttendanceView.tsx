@@ -246,7 +246,8 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
             </button>
           </div>
 
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[540px]">
             <thead className="bg-gray-50 border-b text-xs text-gray-500 uppercase">
               <tr>
                 <th className="px-4 py-2 text-left">Staff</th>
@@ -263,6 +264,7 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
                   <tr key={staffId} className="hover:bg-gray-50">
                     <td className="px-4 py-2.5 flex items-center gap-2">
                       <img src={s.photoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${s.name}`}
+                        loading="lazy" decoding="async"
                         className="w-7 h-7 rounded-full" alt="" />
                       <span className="font-medium text-gray-800">{s.name}</span>
                     </td>
@@ -303,6 +305,7 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -324,7 +327,8 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
           </div>
 
           {/* Calendar Grid */}
-          <div className={`bg-white rounded-xl border border-gray-200 overflow-hidden transition-opacity ${loading ? 'opacity-50' : ''}`}>
+          <div className={`bg-white rounded-xl border border-gray-200 overflow-x-auto transition-opacity ${loading ? 'opacity-50' : ''}`}>
+            <div className="min-w-[520px]">
             <div className="grid grid-cols-7 border-b">
               {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => (
                 <div key={d} className="text-center text-xs font-semibold text-gray-500 py-2">{d}</div>
@@ -371,6 +375,7 @@ export default function AttendanceView({ staff, fetchStaff }: Props) {
                   </div>
                 );
               })}
+            </div>
             </div>
           </div>
 

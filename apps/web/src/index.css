@@ -7,16 +7,41 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", ui-sans-serif, system-ui, sans-serif;
     font-size: 16px;
     text-rendering: optimizeLegibility;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
   }
   body {
-    @apply bg-[#F5F5F7] text-[#1D1D1F] font-medium;
+    @apply bg-[#F5F5F7] text-[#1D1D1F] font-medium antialiased;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, a, [role="button"], select {
+    touch-action: manipulation;
   }
   :where(input, select, textarea) {
     @apply text-gray-900 border border-gray-200 font-medium;
   }
+  @media (max-width: 767px) {
+    :where(input, select, textarea) {
+      font-size: 16px;
+    }
+  }
 }
 
 @layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
+  .overscroll-contain-y {
+    overscroll-behavior-y: contain;
+  }
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }

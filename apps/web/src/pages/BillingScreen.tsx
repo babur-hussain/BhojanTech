@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   GSTSlabBreakup, InvoiceLineItem, PaymentMode, PaymentSplit, Permission,
@@ -31,7 +31,7 @@ import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { printReceipt, toWordsEN, type ReceiptData } from '../utils/thermalPrint';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
-import CameraScanner from '../components/CameraScanner';
+const CameraScanner = lazy(() => import('../components/CameraScanner'));
 import { toast } from '../utils/feedback';
 
 interface BillPreview {
@@ -731,15 +731,15 @@ export default function BillingScreen() {
 
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-[100dvh] bg-gray-50 flex flex-col">
       {/* Header */}
-      <div className="bg-maroon text-white px-6 py-4 flex items-center gap-4 shadow">
-        <button onClick={() => navigate(-1)} className="hover:bg-white hover:bg-opacity-20 p-1 rounded"><ArrowLeft size={22} /></button>
-        <h1 className="text-xl font-bold flex-1">Bill — Table {preview.order.tableNumber}</h1>
-        <span className="text-sm bg-white bg-opacity-20 px-3 py-1 rounded">{preview.order.waiterName}</span>
+      <div className="bg-maroon text-white px-3 sm:px-6 py-3 sm:py-4 flex items-center gap-2.5 sm:gap-4 shadow shrink-0">
+        <button onClick={() => navigate(-1)} className="hover:bg-white hover:bg-opacity-20 p-1.5 rounded shrink-0" aria-label="Go back"><ArrowLeft size={20} /></button>
+        <h1 className="text-base sm:text-xl font-bold flex-1 truncate">Bill — Table {preview.order.tableNumber}</h1>
+        <span className="text-xs sm:text-sm bg-white bg-opacity-20 px-2.5 sm:px-3 py-1 rounded truncate max-w-[110px] sm:max-w-none">{preview.order.waiterName}</span>
       </div>
 
-      <div className="flex-1 flex flex-col lg:flex-row lg:h-[calc(100vh-64px)] lg:overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row lg:h-[calc(100dvh-64px)] lg:overflow-hidden">
         {/* Left: Order & GST */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {/* Customer Section - Beautiful Live Search */}
@@ -931,6 +931,7 @@ export default function BillingScreen() {
           {/* Line Items */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="bg-gray-50 px-4 py-3 border-b"><h2 className="font-bold text-gray-700">Order Items</h2></div>
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b text-gray-500 text-xs uppercase tracking-wide">
                 <tr>
@@ -958,6 +959,7 @@ export default function BillingScreen() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
 
           {/* Additional Items Section (Menu + Retail) */}
@@ -1103,6 +1105,7 @@ export default function BillingScreen() {
                 {taxConfig.mode === 'INDIA_GST' ? 'GST Breakup (HSN: 9963)' : `${taxConfig.taxLabel || 'Tax'} Breakdown`}
               </h2>
             </div>
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b text-gray-500 text-xs uppercase tracking-wide">
                 <tr>
@@ -1128,6 +1131,7 @@ export default function BillingScreen() {
                 <tr><td className="px-4 py-2 font-bold" colSpan={4}>Total {taxConfig.taxLabel || 'Tax'}</td><td className="px-4 py-2 text-right font-bold text-maroon">{formatMoney(combinedTotalGST)}</td></tr>
               </tfoot>
             </table>
+            </div>
           </div>
           )}
 
@@ -1355,7 +1359,7 @@ export default function BillingScreen() {
                     className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-base font-bold text-gray-900 focus:ring-2 focus:ring-maroon outline-none"
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   <button
                     type="button"
                     onClick={() => setCash(String(finalTotal))}
@@ -1498,13 +1502,15 @@ export default function BillingScreen() {
 
       {/* Camera Scanner Modal */}
       {showCamera && (
-        <CameraScanner 
-          onScan={(barcode) => {
-            handleBarcodeScan(barcode);
-            setShowCamera(false);
-          }}
-          onClose={() => setShowCamera(false)}
-        />
+        <Suspense fallback={null}>
+          <CameraScanner 
+            onScan={(barcode) => {
+              handleBarcodeScan(barcode);
+              setShowCamera(false);
+            }}
+            onClose={() => setShowCamera(false)}
+          />
+        </Suspense>
       )}
 
     </div>

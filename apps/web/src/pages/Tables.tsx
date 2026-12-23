@@ -657,7 +657,7 @@ export default function Tables() {
       {/* Segmented Status Filter + Floor Group Strip + Search */}
       <div className="bg-white rounded-2xl border border-black/[0.06] shadow-apple-sm p-2.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="bg-[#F2F2F4] p-1 rounded-xl flex flex-wrap items-center gap-0.5">
+          <div className="bg-[#F2F2F4] p-1 rounded-xl flex items-center gap-0.5 max-w-full overflow-x-auto no-scrollbar">
             {(
               [
                 { id: 'ALL', label: 'All', dot: 'bg-gray-400' },
@@ -693,14 +693,14 @@ export default function Tables() {
             })}
           </div>
 
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Find table or guest..."
-              className="pl-8 pr-7 py-1.5 text-xs text-[#1D1D1F] bg-[#F5F5F7] border border-black/[0.06] rounded-xl focus:outline-none focus:bg-white focus:border-maroon/40 focus:ring-2 focus:ring-maroon/10 w-52 transition-all"
+              className="pl-8 pr-7 py-1.5 text-xs text-[#1D1D1F] bg-[#F5F5F7] border border-black/[0.06] rounded-xl focus:outline-none focus:bg-white focus:border-maroon/40 focus:ring-2 focus:ring-maroon/10 w-full sm:w-52 transition-all"
             />
             {searchQuery && (
               <button
@@ -898,7 +898,7 @@ export default function Tables() {
                       <div
                         key={tId}
                         onClick={() => handleTableCardClick(table, state === 'BILLED' ? 'bill' : 'order')}
-                        className={`cursor-pointer rounded-2xl p-4 flex flex-col justify-between min-h-[140px] transition-all duration-150 relative group border overflow-hidden ${cardClasses}`}
+                        className={`cv-auto cursor-pointer rounded-2xl p-4 flex flex-col justify-between min-h-[140px] transition-all duration-150 relative group border overflow-hidden ${cardClasses}`}
                       >
                         <div className={`absolute inset-x-0 top-0 h-[3px] ${topAccentClass}`} />
 

@@ -91,6 +91,7 @@ export default function KDS() {
   const [fetchError, setFetchError] = useState('');
   const [recalledStack, setRecalledStack] = useState<any[]>([]);
   const [selectedItemRef, setSelectedItemRef] = useState<{ kotId: string; itemId: string } | null>(null);
+  const [mobileCol, setMobileCol] = useState<'PENDING' | 'PREPARING' | 'READY'>('PENDING');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(!!document.fullscreenElement);
   const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
 
@@ -448,7 +449,7 @@ export default function KDS() {
 
   return (
     <div
-      className={`h-screen w-screen flex flex-col transition-colors duration-150 ${
+      className={`h-[100dvh] w-full overflow-hidden flex flex-col transition-colors duration-150 ${
         newOrderFlash ? 'bg-orange-950' : 'bg-gray-950'
       }`}
       style={{ fontFamily: "'Inter', sans-serif" }}
@@ -456,7 +457,7 @@ export default function KDS() {
       <GlobalSoundPlayer />
 
       {/* ── Compact Fullscreen KDS Top Bar ── */}
-      <div className="shrink-0 bg-black border-b border-gray-800 px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="shrink-0 bg-black border-b border-gray-800 px-3 sm:px-4 md:px-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -566,8 +567,39 @@ export default function KDS() {
         </div>
       )}
 
+      {/* ── Mobile Column Switcher (<md) ── */}
+      <div className="md:hidden shrink-0 grid grid-cols-3 gap-1.5 px-3 pt-2.5 pb-1 bg-gray-950">
+        {COLUMNS.map((col) => {
+          const count = kots.filter(
+            (k) =>
+              k.status === col &&
+              (stationFilter === 'ALL' || (k.items || []).some((i: any) => i.station === stationFilter))
+          ).length;
+          const active = mobileCol === col;
+          return (
+            <button
+              key={col}
+              type="button"
+              onClick={() => setMobileCol(col)}
+              className={`py-2 px-2 rounded-lg text-xs font-bold uppercase tracking-wider border transition-colors flex items-center justify-center gap-1.5 ${
+                active
+                  ? col === 'PENDING'
+                    ? 'bg-red-950 text-red-200 border-red-700'
+                    : col === 'PREPARING'
+                      ? 'bg-yellow-950 text-yellow-200 border-yellow-700'
+                      : 'bg-green-950 text-green-200 border-green-700'
+                  : 'bg-gray-900 text-gray-400 border-gray-800'
+              }`}
+            >
+              <span>{col}</span>
+              <span className="font-mono text-[11px] bg-black/40 px-1.5 py-0.5 rounded">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* ── Kanban Board ── */}
-      <div className="flex-1 flex gap-4 overflow-x-auto p-4 min-h-0">
+      <div className="flex-1 flex gap-4 overflow-x-auto p-3 sm:p-4 pb-safe min-h-0">
         {COLUMNS.map((col) => {
           const colKots = kots.filter(
             (k) =>
@@ -578,7 +610,7 @@ export default function KDS() {
           return (
             <div
               key={col}
-              className="flex-1 min-w-[320px] flex flex-col rounded-xl border border-gray-800 overflow-hidden bg-gray-900"
+              className={`${mobileCol === col ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 md:min-w-[300px] flex-col rounded-xl border border-gray-800 overflow-hidden bg-gray-900`}
             >
               <div
                 className={`shrink-0 px-4 py-3 font-bold tracking-widest text-sm uppercase flex items-center justify-between

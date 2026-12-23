@@ -105,6 +105,7 @@ export default function GSTFiling() {
                     </div>
 
                     {Array.isArray(data?.taxByRate) && !isIndiaGst ? (
+                        <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                             <thead className="bg-gray-100 text-gray-600 uppercase">
                                 <tr>
@@ -139,7 +140,9 @@ export default function GSTFiling() {
                                 </tr>
                             </tbody>
                         </table>
+                        </div>
                     ) : (
+                        <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                             <thead className="bg-gray-100 text-gray-600 uppercase">
                                 <tr>
@@ -175,6 +178,7 @@ export default function GSTFiling() {
                                 </tr>
                             </tbody>
                         </table>
+                        </div>
                     )}
 
                     <div className="p-4 bg-gray-50 border-y flex justify-between items-center mt-6">
@@ -183,6 +187,7 @@ export default function GSTFiling() {
                         </h3>
                     </div>
 
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-gray-100 text-gray-600 uppercase">
                             <tr>
@@ -211,6 +216,7 @@ export default function GSTFiling() {
                             )}
                         </tbody>
                     </table>
+                    </div>
 
                 </div>
             )}

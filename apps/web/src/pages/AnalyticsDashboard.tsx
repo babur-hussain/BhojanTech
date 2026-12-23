@@ -245,17 +245,17 @@ export default function AnalyticsDashboard() {
             <span>Live · Updated {timeAgo(lastUpdate)}</span>
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             onClick={fetchData}
-            className="flex items-center gap-1.5 px-4 py-2 bg-white border border-black/[0.08] shadow-apple-sm rounded-full text-sm font-semibold text-[#1D1D1F] hover:bg-gray-50 transition-colors"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-black/[0.08] shadow-apple-sm rounded-full text-sm font-semibold text-[#1D1D1F] hover:bg-gray-50 transition-colors"
           >
             <RefreshCw size={14} className="text-gray-600" />
             <span>Refresh</span>
           </button>
           <button
             onClick={shareWhatsApp}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-full text-sm font-semibold shadow-apple-sm hover:bg-emerald-700 transition-colors"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-full text-sm font-semibold shadow-apple-sm hover:bg-emerald-700 transition-colors"
           >
             <Share2 size={14} />
             <span>Share</span>
@@ -439,6 +439,7 @@ export default function AnalyticsDashboard() {
                 stroke="#7C1D1D"
                 strokeWidth={2.5}
                 fill="url(#revenueAreaGrad)"
+                isAnimationActive={false}
                 dot={{ r: 3.5, fill: '#7C1D1D', strokeWidth: 0 }}
                 activeDot={{ r: 6, fill: '#7C1D1D', stroke: '#fff', strokeWidth: 2 }}
               />
@@ -452,7 +453,7 @@ export default function AnalyticsDashboard() {
           <ResponsiveContainer width="100%" height={200}>
             <PieChart>
               <Pie data={pie} cx="50%" cy="50%" innerRadius={52} outerRadius={80}
-                dataKey="value" nameKey="name" paddingAngle={3}>
+                dataKey="value" nameKey="name" paddingAngle={3} isAnimationActive={false}>
                 {pie.map((entry, i) => <Cell key={i} fill={entry.color} />)}
               </Pie>
               <Tooltip formatter={(v: any) => inrFormat(v)} />
@@ -484,7 +485,7 @@ export default function AnalyticsDashboard() {
               <XAxis dataKey="hour" tick={{ fontSize: 11, fontWeight: 500, fill: '#6E6E73' }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fontSize: 11, fontWeight: 500, fill: '#6E6E73' }} tickLine={false} axisLine={false} />
               <Tooltip content={<RevenueTooltip />} />
-              <Bar dataKey="orders" fill="#F97316" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="orders" fill="#F97316" radius={[6, 6, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -498,7 +499,7 @@ export default function AnalyticsDashboard() {
               <XAxis dataKey="month" tick={{ fontSize: 12, fontWeight: 500, fill: '#6E6E73' }} tickLine={false} axisLine={false} />
               <YAxis tickFormatter={v => shortInr(v)} tick={{ fontSize: 11, fontWeight: 500, fill: '#6E6E73' }} tickLine={false} axisLine={false} />
               <Tooltip content={<RevenueTooltip />} />
-              <Bar dataKey="revenue" fill="#7C1D1D" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="revenue" fill="#7C1D1D" radius={[6, 6, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </div>

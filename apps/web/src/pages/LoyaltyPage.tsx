@@ -679,10 +679,10 @@ export default function LoyaltyPage({
                         <XAxis dataKey="date" tick={{ fontSize: 11 }} />
                         <YAxis tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Area type="monotone" dataKey="issued" stroke="#16a34a" fill="#dcfce7" name="Issued" />
-                        <Area type="monotone" dataKey="pointsDiscountRedeemed" stroke="#800000" fill="#fee2e2" name="Bill Redemption" />
-                        <Area type="monotone" dataKey="rewardClaimed" stroke="#9333ea" fill="#f3e8ff" name="Reward Claims" />
-                        <Area type="monotone" dataKey="expired" stroke="#d97706" fill="#fef3c7" name="Expired" />
+                        <Area type="monotone" dataKey="issued" stroke="#16a34a" fill="#dcfce7" name="Issued" isAnimationActive={false} />
+                        <Area type="monotone" dataKey="pointsDiscountRedeemed" stroke="#800000" fill="#fee2e2" name="Bill Redemption" isAnimationActive={false} />
+                        <Area type="monotone" dataKey="rewardClaimed" stroke="#9333ea" fill="#f3e8ff" name="Reward Claims" isAnimationActive={false} />
+                        <Area type="monotone" dataKey="expired" stroke="#d97706" fill="#fef3c7" name="Expired" isAnimationActive={false} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -697,7 +697,7 @@ export default function LoyaltyPage({
                         <XAxis dataKey="tier" tick={{ fontSize: 11 }} />
                         <YAxis tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="#800000" radius={[6, 6, 0, 0]} name="Members" />
+                        <Bar dataKey="count" fill="#800000" radius={[6, 6, 0, 0]} name="Members" isAnimationActive={false} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -709,6 +709,7 @@ export default function LoyaltyPage({
                 {overview.topRules?.length === 0 ? (
                   <p className="text-sm text-gray-500">No rule-attributed points in this period.</p>
                 ) : (
+                  <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-left text-xs text-gray-500 border-b">
@@ -729,6 +730,7 @@ export default function LoyaltyPage({
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 )}
               </div>
 
@@ -805,6 +807,7 @@ export default function LoyaltyPage({
                 No custom rules yet. Built-in tier, birthday, and festival settings still apply.
               </div>
             ) : (
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
                   <tr>
@@ -912,6 +915,7 @@ export default function LoyaltyPage({
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         </div>

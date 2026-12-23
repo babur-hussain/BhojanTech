@@ -167,7 +167,7 @@ export default function CustomerLedger() {
       {summary?.aging && summary.outstanding > 0 && (
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
           <h3 className="font-bold text-gray-800 mb-3 text-sm">Aging Analysis</h3>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="text-center p-3 bg-green-50 rounded-xl border border-green-200">
               <p className="text-xs font-semibold text-gray-500 mb-1">Current (0–7d)</p>
               <p className="text-xl font-black text-green-700">{formatMoney(summary.aging.current || 0)}</p>

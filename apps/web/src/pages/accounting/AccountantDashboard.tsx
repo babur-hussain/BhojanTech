@@ -60,16 +60,16 @@ export default function AccountantDashboard() {
     const vsLastMonth = data?.metrics?.vsLastMonth || 0;
 
     return (
-        <div className="p-6 max-w-7xl mx-auto">
-            <div className="flex justify-between items-center mb-8">
+        <div className="p-3 sm:p-6 max-w-7xl mx-auto">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 sm:mb-8">
                 <div>
-                    <h1 className="text-3xl font-bold text-maroon">Accountant Portal</h1>
-                    <p className="text-gray-500 mt-1">Real-time financial and compliance overview.</p>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-maroon">Accountant Portal</h1>
+                    <p className="text-sm text-gray-500 mt-1">Real-time financial and compliance overview.</p>
                 </div>
                 <button 
                     onClick={handleExport}
                     disabled={exporting}
-                    className="bg-maroon text-white px-4 py-2 rounded-lg font-medium hover:bg-opacity-90 transition-all flex items-center shadow-md disabled:opacity-50"
+                    className="w-full sm:w-auto bg-maroon text-white px-4 py-2.5 rounded-lg font-medium hover:bg-opacity-90 transition-all flex items-center justify-center shadow-md disabled:opacity-50 shrink-0"
                 >
                     <Download className="w-4 h-4 mr-2" />
                     {exporting ? 'Exporting...' : 'Export Month End Report'}

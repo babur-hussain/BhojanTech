@@ -84,8 +84,9 @@ export default function Sidebar({
     const compact = !isDrawer && isCollapsed;
     return (
       <div
-        className={`flex flex-col bg-[#FBFBFD]/90 backdrop-blur-2xl border-r border-black/[0.07] h-full transition-all duration-200 select-none ${compact ? 'w-[72px]' : 'w-64'
-          }`}
+        className={`flex flex-col bg-[#FBFBFD]/95 backdrop-blur-2xl border-r border-black/[0.07] h-full transition-all duration-200 select-none ${
+          isDrawer ? 'w-[min(82vw,18rem)]' : compact ? 'w-[72px]' : 'w-64'
+        }`}
       >
         {/* Top brand bar */}
         <div className="flex items-center justify-between h-16 px-3.5 border-b border-black/[0.05] shrink-0">

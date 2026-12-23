@@ -88,8 +88,11 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [restaurantMeta, setRestaurantMeta] = useState<any>(null);
   const [loaded, setLoaded] = useState(false);
 
+  const hasToken = Boolean(accessToken);
+  const restaurantId = user?.restaurantId;
+
   const loadConfig = useCallback(async () => {
-    if (!user || !accessToken || !user.restaurantId) {
+    if (!hasToken || !restaurantId) {
       setRestaurantMeta(null);
       setLoaded(false);
       return;
@@ -104,7 +107,7 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       setLoaded(true);
     }
-  }, [user, accessToken, fetchBranches]);
+  }, [hasToken, restaurantId, fetchBranches]);
 
   useEffect(() => {
     void loadConfig();
