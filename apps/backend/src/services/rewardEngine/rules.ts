@@ -173,7 +173,7 @@ export function evaluateVoucher(
   if (cond.minBillINR !== null && cond.minBillINR !== undefined && order.subtotalINR < cond.minBillINR) {
     return failVoucher(
       'MIN_BILL_NOT_MET',
-      `Minimum bill of ₹${cond.minBillINR} required (add ₹${Math.ceil(cond.minBillINR - order.subtotalINR)} more)`
+      `Minimum bill of ${cond.minBillINR} required (add ${Math.ceil(cond.minBillINR - order.subtotalINR)} more)`
     );
   }
 
@@ -540,11 +540,11 @@ export function buildRewardSummaryText(reward: {
     const qty = t.freeItem?.quantity || 1;
     perk = `Free ${qty}× ${t.freeItem?.name || 'item'}`;
   } else if (t.kind === 'FLAT') {
-    perk = `₹${t.value} off`;
+    perk = `${t.value} off`;
   } else {
-    perk = `${t.value}% off${t.maxDiscountINR ? ` (up to ₹${t.maxDiscountINR})` : ''}`;
+    perk = `${t.value}% off${t.maxDiscountINR ? ` (up to ${t.maxDiscountINR})` : ''}`;
   }
-  const minBill = t.conditions?.minBillINR ? `, min bill ₹${t.conditions.minBillINR}` : '';
+  const minBill = t.conditions?.minBillINR ? `, min bill ${t.conditions.minBillINR}` : '';
   return `${reward.costPoints} pts → ${perk}${minBill}, valid ${reward.voucherValidityDays || 30}d`;
 }
 
@@ -558,7 +558,7 @@ export function buildStampSummaryText(program: {
     program.earnMode === 'PER_ITEM'
       ? 'per qualifying item'
       : program.earnMode === 'MIN_BILL'
-        ? `per ₹${program.minBillINR || 0}+ bill`
+        ? `per ${program.minBillINR || 0}+ bill`
         : 'per visit';
   return `Collect ${program.stampsRequired} stamps (${modeLabel}) → ${program.rewardTemplate?.name || 'Reward Voucher'}`;
 }
@@ -568,7 +568,7 @@ export function buildMilestoneSummaryText(m: PureMilestoneLike): string {
   let when = '';
   if (t.type === 'FIRST_ORDER') when = 'On 1st paid order';
   else if (t.type === 'VISIT_COUNT') when = t.repeat === 'EVERY_N' ? `Every ${t.threshold} visits` : `At ${t.threshold} visits`;
-  else if (t.type === 'LIFETIME_SPEND') when = `At ₹${t.threshold} lifetime spend`;
+  else if (t.type === 'LIFETIME_SPEND') when = `At ${t.threshold} lifetime spend`;
   else if (t.type === 'TIER_REACHED') when = `On reaching ${t.tier} tier`;
   else if (t.type === 'BIRTHDAY') when = `Birthday (${t.birthdayWindow === 'MONTH' ? 'month' : 'day'})`;
 

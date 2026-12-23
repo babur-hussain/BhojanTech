@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
+import { getMobileCurrencySymbol } from '../../utils/formatters';
 import {
     adjustCustomerPoints,
     ConsentSelection,
@@ -540,7 +541,7 @@ export default function CustomersScreen() {
                                                 style={[styles.formInput, { flex: 1 }]}
                                                 value={gvValue}
                                                 onChangeText={setGvValue}
-                                                placeholder={gvKind === 'FLAT' ? '₹ Value *' : '% Value *'}
+                                                placeholder={gvKind === 'FLAT' ? `${getMobileCurrencySymbol().trim()} Value *` : '% Value *'}
                                                 placeholderTextColor={Colors.textMuted}
                                                 keyboardType="decimal-pad"
                                             />

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal } from 'react-native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../constants/theme';
+import { formatMoney } from '../utils/formatters';
 import { MenuItem, ItemVariant } from '../types';
 
 interface ItemBottomSheetProps {
@@ -49,7 +50,7 @@ export default function ItemBottomSheet({ item, visible, onClose, onAdd }: ItemB
                                     onPress={() => setSelectedVariant(v)}
                                 >
                                     <Text style={[styles.variantText, active && styles.variantTextActive]}>
-                                        {v.name} · ₹{v.priceINR}
+                                        {v.name} · {formatMoney(v.priceINR)}
                                     </Text>
                                 </TouchableOpacity>
                             );
@@ -87,7 +88,7 @@ export default function ItemBottomSheet({ item, visible, onClose, onAdd }: ItemB
                         }}
                     >
                         <Text style={styles.addBtnText}>
-                            Add {quantity} to Order · ₹{(selectedVariant.priceINR * quantity).toLocaleString('en-IN')}
+                            Add {quantity} to Order · {formatMoney(selectedVariant.priceINR * quantity)}
                         </Text>
                     </TouchableOpacity>
                 </View>

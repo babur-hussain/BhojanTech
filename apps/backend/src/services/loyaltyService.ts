@@ -150,8 +150,8 @@ export async function earnPoints(
         txType: isFirstVisit && settings.firstVisitBonusPoints > 0 ? 'BONUS' : 'EARNED',
         lotSource: isFirstVisit && settings.firstVisitBonusPoints > 0 ? 'BONUS' : 'EARN',
         description: isFirstVisit
-            ? `Welcome bonus + ₹${amountINR} spend`
-            : `Earned for ₹${amountINR} spend`,
+            ? `Welcome bonus + ${amountINR} spend`
+            : `Earned for ${amountINR} spend`,
         orderId,
         expiresAt: computeExpiryDate(settings.expiryMonths),
         idempotencyKey: `earn:${orderId}`,

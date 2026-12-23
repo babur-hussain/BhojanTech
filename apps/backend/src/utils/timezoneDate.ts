@@ -158,3 +158,46 @@ export function getZonedDayOfWeek(date: Date = new Date(), timeZone = 'Asia/Kolk
   const { year, month, day } = getZonedDateParts(date, timeZone);
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
+
+export function mostRecentZonedOccurrence(
+  now: Date,
+  hh: number,
+  mm: number,
+  timeZone = 'Asia/Kolkata'
+): Date {
+  const safeTz = sanitizeTimezone(timeZone);
+  const { year, month, day } = getZonedDateParts(now, safeTz);
+  const todayCandidate = zonedWallTimeToUtc(year, month, day, hh, mm, 0, 0, safeTz);
+  if (todayCandidate.getTime() <= now.getTime()) {
+    return todayCandidate;
+  }
+  const prevDay = new Date(Date.UTC(year, month - 1, day - 1));
+  return zonedWallTimeToUtc(
+    prevDay.getUTCFullYear(),
+    prevDay.getUTCMonth() + 1,
+    prevDay.getUTCDate(),
+    hh,
+    mm,
+    0,
+    0,
+    safeTz
+  );
+}
+
+export function isWithinZonedTimeWindow(
+  date: Date,
+  fromHHmm?: string | null,
+  toHHmm?: string | null,
+  timeZone = 'Asia/Kolkata'
+): boolean {
+  if (!fromHHmm || !toHHmm) return true;
+  const [fh, fm] = fromHHmm.split(':').map(Number);
+  const [th, tm] = toHHmm.split(':').map(Number);
+  if ([fh, fm, th, tm].some((n) => Number.isNaN(n))) return true;
+  const { hours, minutes } = getZonedDateParts(date, timeZone);
+  const cur = hours * 60 + minutes;
+  const start = fh * 60 + fm;
+  const end = th * 60 + tm;
+  if (start <= end) return cur >= start && cur <= end;
+  return cur >= start || cur <= end;
+}

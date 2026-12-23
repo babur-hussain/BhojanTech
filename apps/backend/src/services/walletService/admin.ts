@@ -69,7 +69,7 @@ export async function requestRefund(params: {
   }
   if (amountPaise > wallet.paidPaise) {
     throw new AppError(
-      `Only paid balance (₹${paiseToInr(wallet.paidPaise)}) is refundable. Gift and bonus balances are non-refundable.`,
+      `Only paid balance (${paiseToInr(wallet.paidPaise).toFixed(2)}) is refundable. Gift and bonus balances are non-refundable.`,
       400,
       'EXCEEDS_REFUNDABLE_PAID_BALANCE'
     );
@@ -509,7 +509,7 @@ export async function adjustWallet(params: {
 
   if (absPaise <= 0 || absPaise > maxPaise) {
     throw new AppError(
-      `Adjustment must be between ₹0.01 and ₹${settings.maxManualAdjustmentINR}`,
+      `Adjustment must be between 0.01 and ${settings.maxManualAdjustmentINR}`,
       400,
       'EXCEEDS_MAX_ADJUSTMENT'
     );

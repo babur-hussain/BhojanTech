@@ -29,6 +29,15 @@ export interface CapabilitiesResponse {
         timezone?: string;
         countryCode?: string;
         decimals?: number;
+        taxConfig?: {
+            mode?: string;
+            pricingMode?: 'INCLUSIVE' | 'EXCLUSIVE';
+            taxLabel?: string;
+            taxIdLabel?: string;
+            secondaryRegLabel?: string;
+            defaultRate?: number;
+            components?: Array<{ id?: string; name: string; sharePercent: number }>;
+        };
     };
     permissions: string[];
     flags: CapabilityFlags;

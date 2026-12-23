@@ -24,6 +24,7 @@ import {
     sanitizeAmountInput,
 } from '../../loyalty';
 import { formatRupees } from '../../loyalty/money';
+import { formatOutletDate, getMobileCurrencySymbol } from '../../utils/formatters';
 import { isValidIndianPhone } from '../../utils/validators';
 
 type PayMode = 'CASH' | 'UPI_COUNTER' | 'CARD_COUNTER';
@@ -88,11 +89,11 @@ export default function GiftCardIssueScreen() {
     const handleSubmit = async () => {
         const amountINR = parsePositiveNumber(amountInput);
         if (!amountINR) {
-            Alert.alert('Invalid Amount', 'Enter a valid gift card amount in ₹.');
+            Alert.alert('Invalid Amount', `Enter a valid gift card amount (${getMobileCurrencySymbol().trim()}).`);
             return;
         }
         if (!recipientName.trim() || !isValidIndianPhone(recipientPhone)) {
-            Alert.alert('Recipient Required', 'Enter recipient name and valid 10-digit phone number.');
+            Alert.alert('Recipient Required', 'Enter recipient name and valid phone number.');
             return;
         }
         if ((paymentMode === 'UPI_COUNTER' || paymentMode === 'CARD_COUNTER') && !paymentRef.trim()) {
@@ -141,7 +142,7 @@ export default function GiftCardIssueScreen() {
             `BhojanTech Gift Card for ${issuedResult.recipientName}`,
             `Value: ${formatRupees(issuedResult.faceValueINR)}`,
             `Code: ${issuedResult.code}`,
-            `Valid Until: ${new Date(issuedResult.expiresAt).toLocaleDateString('en-IN')}`,
+            `Valid Until: ${formatOutletDate(issuedResult.expiresAt)}`,
         ].join('\n');
         await Share.share({ message: msg });
     };
@@ -180,7 +181,7 @@ export default function GiftCardIssueScreen() {
                     Code is returned once on creation and never stored on this device.
                 </Text>
 
-                <Text style={styles.label}>Gift Card Value (₹) *</Text>
+                <Text style={styles.label}>Gift Card Value ({getMobileCurrencySymbol().trim()}) *</Text>
                 <TextInput
                     style={styles.input}
                     value={amountInput}

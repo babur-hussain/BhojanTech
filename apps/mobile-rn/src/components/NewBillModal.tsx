@@ -44,7 +44,14 @@ import {
     useCapabilities,
 } from '../loyalty';
 import { MenuItem, UserRole } from '../types';
-import { inrFormat } from '../utils/formatters';
+import {
+    formatMoney,
+    formatOutletDateTime,
+    getMobileCurrencyMeta,
+    getMobileCurrencySymbol,
+    getMobileTaxConfig,
+    inrFormat,
+} from '../utils/formatters';
 import { isValidIndianPhone } from '../utils/validators';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -521,17 +528,19 @@ export default function NewBillModal({
     );
 
     const handlePhoneChange = (raw: string) => {
-        const digits = raw.replace(/\D/g, '').slice(0, 10);
+        const cleaned = raw.startsWith('+')
+            ? '+' + raw.slice(1).replace(/\D/g, '').slice(0, 15)
+            : raw.replace(/\D/g, '').slice(0, 15);
         updateActiveTab({
-            customerPhone: digits,
+            customerPhone: cleaned,
             customer: null,
             tierDiscountPct: 0,
             applyTierDiscount: false,
             redeemPoints: '',
         });
-        billOffers.setCustomer(digits);
-        if (digits.length === 10 && isValidIndianPhone(digits)) {
-            lookupCustomerCRM(digits);
+        billOffers.setCustomer(cleaned);
+        if (cleaned.length >= 7 && isValidIndianPhone(cleaned)) {
+            lookupCustomerCRM(cleaned);
         }
     };
 
@@ -640,7 +649,7 @@ export default function NewBillModal({
             return;
         }
         if (!Number.isFinite(price) || price < 0 || price > 1_000_000) {
-            Alert.alert('Invalid Price', 'Enter a valid price between ₹0 and ₹10,00,000.');
+            Alert.alert('Invalid Price', `Enter a valid price between ${formatMoney(0)} and ${formatMoney(1_000_000)}.`);
             return;
         }
         haptic('selection');
@@ -766,14 +775,17 @@ export default function NewBillModal({
         if (serverPreview?.gstBreakup && serverPreview.gstBreakup.length > 0) {
             return serverPreview.gstBreakup;
         }
+        const tc = getMobileTaxConfig();
+        const isExclusive = tc.pricingMode === 'EXCLUSIVE';
+        const taxOff = tc.mode === 'NONE';
         const discountRatio = subtotal > 0 ? totalDiscountFlat / subtotal : 0;
         const slabMap = new Map<number, { taxable: number; cgst: number; sgst: number }>();
 
         for (const item of cart) {
             const lineTotal = item.price * item.quantity;
             const effective = lineTotal * (1 - discountRatio);
-            const rate = (item.gstSlab ?? 0) / 100;
-            const taxable = +(rate > 0 ? effective / (1 + rate) : effective).toFixed(2);
+            const rate = taxOff ? 0 : (item.gstSlab ?? tc.defaultRate ?? 0) / 100;
+            const taxable = +(isExclusive ? effective : (rate > 0 ? effective / (1 + rate) : effective)).toFixed(2);
             const half = +((taxable * rate) / 2).toFixed(2);
 
             const cur = slabMap.get(item.gstSlab) || { taxable: 0, cgst: 0, sgst: 0 };
@@ -800,11 +812,11 @@ export default function NewBillModal({
         [serverPreview, gstBreakup],
     );
 
-    const afterDiscount = +(subtotal - totalDiscountFlat).toFixed(2);
+    const afterDiscount = +(subtotal - totalDiscountFlat + (getMobileTaxConfig().pricingMode === 'EXCLUSIVE' && !serverPreview ? totalGST : 0)).toFixed(2);
     const payableTotal =
         typeof serverPreview?.grandTotalINR === 'number'
             ? serverPreview.grandTotalINR
-            : Math.max(0, Math.round(afterDiscount));
+            : Math.max(0, +afterDiscount.toFixed(getMobileCurrencyMeta().decimals));
     const roundOff =
         typeof serverPreview?.roundOff === 'number'
             ? serverPreview.roundOff
@@ -910,7 +922,7 @@ export default function NewBillModal({
                 return;
             }
             if (activeTab.splits.some((sp) => !Number.isFinite(sp.amountINR) || sp.amountINR <= 0)) {
-                Alert.alert('Invalid Split', 'Each split payment row must be greater than ₹0.');
+                Alert.alert('Invalid Split', `Each split payment row must be greater than ${formatMoney(0)}.`);
                 return;
             }
         }
@@ -1237,24 +1249,27 @@ export default function NewBillModal({
 
     const handleShareReceipt = async () => {
         if (!receiptInvoice) return;
+        const tc = getMobileTaxConfig();
+        const taxIdLabel = tc.taxIdLabel || 'GSTIN';
+        const taxLabel = tc.taxLabel || 'GST';
         const lines: string[] = [
-            restaurantPrintInfo?.name || 'BhojanTech Restaurant',
-            restaurantPrintInfo?.gstin ? `GSTIN: ${restaurantPrintInfo.gstin}` : '',
+            restaurantPrintInfo?.name || 'Restaurant Receipt',
+            restaurantPrintInfo?.gstin ? `${taxIdLabel}: ${restaurantPrintInfo.gstin}` : '',
             `Invoice: ${receiptInvoice.invoiceNumber}`,
-            `Date: ${new Date(receiptInvoice.createdAt || Date.now()).toLocaleString('en-IN')}`,
+            `Date: ${formatOutletDateTime(receiptInvoice.createdAt || new Date())}`,
             receiptInvoice.customerName ? `Customer: ${receiptInvoice.customerName}` : '',
             '--------------------------------',
             ...(receiptInvoice.lineItems || []).map(
                 (li) =>
-                    `${li.name}${li.variantName ? ` (${li.variantName})` : ''} × ${li.quantity} = ${inrFormat(li.lineTotal)}`,
+                    `${li.name}${li.variantName ? ` (${li.variantName})` : ''} × ${li.quantity} = ${formatMoney(li.lineTotal)}`,
             ),
             '--------------------------------',
-            `Subtotal: ${inrFormat(receiptInvoice.subtotalINR)}`,
+            `Subtotal: ${formatMoney(receiptInvoice.subtotalINR)}`,
             receiptInvoice.discount?.flatAmount
-                ? `Discount: -${inrFormat(receiptInvoice.discount.flatAmount)}`
+                ? `Discount: -${formatMoney(receiptInvoice.discount.flatAmount)}`
                 : '',
-            `Total GST (incl.): ${inrFormat(receiptInvoice.totalGSTINR)}`,
-            `Grand Total: ${inrFormat(receiptInvoice.grandTotalINR)}`,
+            `Total ${taxLabel} (${tc.pricingMode === 'EXCLUSIVE' ? 'Excl.' : 'Incl.'}): ${formatMoney(receiptInvoice.totalGSTINR)}`,
+            `Grand Total: ${formatMoney(receiptInvoice.grandTotalINR)}`,
             `Paid via: ${receiptInvoice.paymentMode}`,
         ].filter(Boolean);
 
@@ -2250,13 +2265,13 @@ export default function NewBillModal({
                             />
                             <TextInput
                                 style={styles.dialogInput}
-                                placeholder="Price ₹ (GST inclusive)"
+                                placeholder={`Price (${getMobileCurrencySymbol().trim()})`}
                                 placeholderTextColor={Colors.textMuted}
                                 keyboardType="decimal-pad"
                                 value={customPrice}
                                 onChangeText={setCustomPrice}
                             />
-                            <Text style={styles.fieldLabel}>GST Slab</Text>
+                            <Text style={styles.fieldLabel}>{getMobileTaxConfig().taxLabel || 'Tax'} Rate</Text>
                             <View style={styles.slabRow}>
                                 {([0, 5, 12, 18] as const).map((slab) => (
                                     <TouchableOpacity
@@ -2349,8 +2364,8 @@ export default function NewBillModal({
                                                 {entry.variantName ? ` (${entry.variantName})` : ''}
                                             </Text>
                                             <Text style={styles.cartItemMeta}>
-                                                {inrFormat(entry.price)} × {entry.quantity} ·{' '}
-                                                {entry.gstSlab}% GST
+                                                {formatMoney(entry.price)} × {entry.quantity} ·{' '}
+                                                {entry.gstSlab}% {getMobileTaxConfig().taxLabel || 'Tax'}
                                             </Text>
                                         </View>
                                         <View style={styles.stepperSmall}>
@@ -2441,7 +2456,7 @@ export default function NewBillModal({
                                                                         styles.dcTypeTextActive,
                                                                 ]}
                                                             >
-                                                                {dt === 'PERCENT' ? '% Off' : '₹ Flat'}
+                                                                {dt === 'PERCENT' ? '% Off' : `${getMobileCurrencySymbol().trim()} Flat`}
                                                             </Text>
                                                         </TouchableOpacity>
                                                     ))}
@@ -2451,7 +2466,7 @@ export default function NewBillModal({
                                                     placeholder={
                                                         activeTab.discountType === 'PERCENT'
                                                             ? '0–100'
-                                                            : 'Amount ₹'
+                                                            : `Amount (${getMobileCurrencySymbol().trim()})`
                                                     }
                                                     placeholderTextColor={Colors.textMuted}
                                                     keyboardType="decimal-pad"
@@ -2558,14 +2573,14 @@ export default function NewBillModal({
                                     </View>
                                 )}
 
-                                {/* Totals & GST Breakdown */}
+                                {/* Totals & Tax Breakdown */}
                                 <View style={styles.totalsCard}>
                                     <View style={styles.totalRow}>
                                         <Text style={styles.totalSubLabel}>
-                                            Subtotal (incl. {inrFormat(totalGST)} GST)
+                                            Subtotal ({getMobileTaxConfig().pricingMode === 'EXCLUSIVE' ? 'Excl.' : 'Incl.'} {formatMoney(totalGST)} {getMobileTaxConfig().taxLabel || 'Tax'})
                                         </Text>
                                         <Text style={styles.totalSubVal}>
-                                            ₹{subtotal.toFixed(2)}
+                                            {formatMoney(subtotal)}
                                         </Text>
                                     </View>
                                     {gstBreakup
@@ -2573,11 +2588,12 @@ export default function NewBillModal({
                                         .map((g) => (
                                             <View key={g.slab} style={styles.totalRow}>
                                                 <Text style={styles.gstDetailTxt}>
-                                                    GST {g.slab}% (CGST ₹{g.cgst.toFixed(2)} + SGST
-                                                    ₹{g.sgst.toFixed(2)})
+                                                    {getMobileTaxConfig().mode === 'INDIA_GST'
+                                                        ? `GST ${g.slab}% (CGST ${formatMoney(g.cgst)} + SGST ${formatMoney(g.sgst)})`
+                                                        : `${getMobileTaxConfig().taxLabel || 'Tax'} ${g.slab}% (${formatMoney(g.cgst + g.sgst)})`}
                                                 </Text>
                                                 <Text style={styles.gstDetailTxt}>
-                                                    Taxable ₹{g.taxableAmount.toFixed(2)}
+                                                    Taxable {formatMoney(g.taxableAmount)}
                                                 </Text>
                                             </View>
                                         ))}
@@ -2587,7 +2603,7 @@ export default function NewBillModal({
                                                 Discount
                                             </Text>
                                             <Text style={[styles.totalSubVal, { color: Colors.success }]}>
-                                                −₹{totalDiscountFlat.toFixed(2)}
+                                                −{formatMoney(totalDiscountFlat)}
                                             </Text>
                                         </View>
                                     )}
@@ -2595,14 +2611,14 @@ export default function NewBillModal({
                                         <View style={styles.totalRow}>
                                             <Text style={styles.gstDetailTxt}>Round-off</Text>
                                             <Text style={styles.gstDetailTxt}>
-                                                {roundOff >= 0 ? '+' : ''}₹{roundOff.toFixed(2)}
+                                                {roundOff >= 0 ? '+' : ''}{formatMoney(roundOff)}
                                             </Text>
                                         </View>
                                     )}
                                     <View style={styles.grandRow}>
                                         <Text style={styles.grandLabel}>Payable Total</Text>
                                         <Text style={styles.grandVal}>
-                                            {inrFormat(payableTotal)}
+                                            {formatMoney(payableTotal)}
                                         </Text>
                                     </View>
                                 </View>
@@ -2765,7 +2781,7 @@ export default function NewBillModal({
                                                 <TextInput
                                                     style={styles.splitAmtInput}
                                                     keyboardType="numeric"
-                                                    placeholder="₹0"
+                                                    placeholder={`${getMobileCurrencySymbol().trim()}0`}
                                                     value={sp.amountINR ? String(sp.amountINR) : ''}
                                                     onChangeText={(txt) =>
                                                         updateActiveTab({
@@ -2949,7 +2965,7 @@ export default function NewBillModal({
                                     <View style={styles.metaPair}>
                                         <Text style={styles.metaKey}>Subtotal</Text>
                                         <Text style={styles.metaVal}>
-                                            ₹{(receiptInvoice.subtotalINR || 0).toFixed(2)}
+                                            {formatMoney(receiptInvoice.subtotalINR || 0)}
                                         </Text>
                                     </View>
                                     {receiptInvoice.discount?.flatAmount ? (
@@ -2958,20 +2974,22 @@ export default function NewBillModal({
                                                 Discount
                                             </Text>
                                             <Text style={[styles.metaVal, { color: Colors.success }]}>
-                                                −₹{receiptInvoice.discount.flatAmount.toFixed(2)}
+                                                −{formatMoney(receiptInvoice.discount.flatAmount)}
                                             </Text>
                                         </View>
                                     ) : null}
                                     <View style={styles.metaPair}>
-                                        <Text style={styles.metaKey}>GST (Inclusive)</Text>
+                                        <Text style={styles.metaKey}>
+                                            {getMobileTaxConfig().taxLabel || 'Tax'} ({getMobileTaxConfig().pricingMode === 'EXCLUSIVE' ? 'Exclusive' : 'Inclusive'})
+                                        </Text>
                                         <Text style={styles.metaVal}>
-                                            ₹{(receiptInvoice.totalGSTINR || 0).toFixed(2)}
+                                            {formatMoney(receiptInvoice.totalGSTINR || 0)}
                                         </Text>
                                     </View>
                                     <View style={[styles.metaPair, { marginTop: 6 }]}>
                                         <Text style={styles.paperGrandLabel}>Grand Total</Text>
                                         <Text style={styles.paperGrandVal}>
-                                            {inrFormat(receiptInvoice.grandTotalINR)}
+                                            {formatMoney(receiptInvoice.grandTotalINR)}
                                         </Text>
                                     </View>
                                     {receiptInvoice.totalInWords ? (

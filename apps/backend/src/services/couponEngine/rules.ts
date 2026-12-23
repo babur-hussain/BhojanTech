@@ -297,7 +297,7 @@ export function evaluateCoupon(
   ) {
     return fail(
       'MIN_BILL_NOT_MET',
-      `Minimum bill of ₹${coupon.conditions.minBillINR} required`
+      `Minimum bill of ${coupon.conditions.minBillINR} required`
     );
   }
 
@@ -408,6 +408,6 @@ export function evaluateCoupon(
     discountINR,
     allocations,
     reasonCode: 'ELIGIBLE',
-    reasonMessage: `Saves ₹${discountINR.toFixed(2)}`,
+    reasonMessage: `Saves ${discountINR.toFixed(2)}`,
   };
 }

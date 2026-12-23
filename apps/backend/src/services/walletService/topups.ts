@@ -3,7 +3,8 @@ import { razorpay } from '../../config/razorpay';
 import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
 import { walletTopupCaptureDuration } from '../../utils/metrics';
-import { getISTDayRange, getISTDateISO } from '../../utils/istDate';
+import { getZonedDateISO, getZonedDayRange } from '../../utils/timezoneDate';
+import { resolveOutletContext } from '../../utils/outletContext';
 import { runInTransaction } from '../../utils/transaction';
 import { Customer } from '../../models/Customer';
 import { LoyaltyIncident } from '../../models/LoyaltyIncident';
@@ -29,9 +30,10 @@ async function getCustomerTodayTopupPaise(
   restaurantId: string | mongoose.Types.ObjectId,
   customerId: string | mongoose.Types.ObjectId,
   now: Date,
-  session?: ClientSession | null
+  session?: ClientSession | null,
+  timeZone = 'Asia/Kolkata'
 ): Promise<number> {
-  const { start, end } = getISTDayRange(getISTDateISO(now));
+  const { start, end } = getZonedDayRange(getZonedDateISO(now, timeZone), timeZone);
   const agg = await WalletTopup.aggregate([
     {
       $match: {
@@ -50,9 +52,10 @@ async function getActorTodayCounterTopupPaise(
   restaurantId: string | mongoose.Types.ObjectId,
   actorUserId: string | mongoose.Types.ObjectId,
   now: Date,
-  session?: ClientSession | null
+  session?: ClientSession | null,
+  timeZone = 'Asia/Kolkata'
 ): Promise<number> {
-  const { start, end } = getISTDayRange(getISTDateISO(now));
+  const { start, end } = getZonedDayRange(getZonedDateISO(now, timeZone), timeZone);
   const agg = await WalletTopup.aggregate([
     {
       $match: {
@@ -189,10 +192,12 @@ export async function topupStart(params: {
     }
   }
 
+  const outletCtx = await resolveOutletContext(restaurantId.toString(), branchId ? branchId.toString() : null);
+
   const [todayCustomerPaise, todayActorPaise] = await Promise.all([
-    getCustomerTodayTopupPaise(restaurantId, customerId, now),
+    getCustomerTodayTopupPaise(restaurantId, customerId, now, null, outletCtx.timezone),
     isCounter && collectedByUserId
-      ? getActorTodayCounterTopupPaise(restaurantId, collectedByUserId, now)
+      ? getActorTodayCounterTopupPaise(restaurantId, collectedByUserId, now, null, outletCtx.timezone)
       : Promise.resolve(0),
   ]);
 
@@ -296,17 +301,18 @@ export async function topupStart(params: {
   }
 
   if (!isCounter) {
+    const gatewayAmount = Math.round(paiseToInr(resolvedAmountPaise) * Math.pow(10, outletCtx.decimals));
     if (!razorpay) {
       // Allow test mocks or mark failed cleanly when Razorpay missing in runtime
       return {
         topup: created.topup,
-        amountPaise: resolvedAmountPaise,
+        amountPaise: gatewayAmount,
         bonusPaise: resolvedBonusPaise,
       };
     }
     const rpOrder = await razorpay.orders.create({
-      amount: resolvedAmountPaise,
-      currency: 'INR',
+      amount: gatewayAmount,
+      currency: outletCtx.currencyCode,
       receipt: created.topup._id.toString(),
       notes: {
         kind: 'WALLET_TOPUP',
@@ -323,7 +329,7 @@ export async function topupStart(params: {
     return {
       topup: updatedTopup || created.topup,
       razorpayOrderId: rpOrder.id,
-      amountPaise: resolvedAmountPaise,
+      amountPaise: gatewayAmount,
       bonusPaise: resolvedBonusPaise,
     };
   }

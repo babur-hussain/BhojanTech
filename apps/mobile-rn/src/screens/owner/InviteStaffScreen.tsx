@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
 import { useStaffStore } from '../../store/staffStore';
-import { isValidIndianPhone } from '../../utils/validators';
+import { isValidGlobalPhone } from '../../utils/validators';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
 const ROLES: Array<{ key: string; label: string; emoji: string }> = [
@@ -26,15 +26,17 @@ export default function InviteStaffScreen() {
             Alert.alert('Required', 'Full name is required.');
             return;
         }
-        const digits = phone.replace(/\D/g, '');
-        if (!isValidIndianPhone(digits)) {
-            Alert.alert('Invalid Number', 'Enter a valid 10-digit Indian mobile number.');
+        const trimmed = phone.trim();
+        const digits = trimmed.replace(/\D/g, '');
+        if (!isValidGlobalPhone(digits)) {
+            Alert.alert('Invalid Number', 'Enter a valid mobile number (with optional country code e.g. +1 or +91).');
             return;
         }
+        const formatted = trimmed.startsWith('+') ? `+${digits}` : digits;
 
         setLoading(true);
         try {
-            await inviteStaff(name.trim(), digits, role);
+            await inviteStaff(name.trim(), formatted, role);
             ReactNativeHapticFeedback.trigger('notificationSuccess');
             Alert.alert('Invite Sent', `${name.trim()} has been invited as ${role.replace('_', ' ')}.`, [
                 { text: 'OK', onPress: () => navigation.goBack() },
@@ -66,19 +68,16 @@ export default function InviteStaffScreen() {
                         placeholderTextColor={Colors.textMuted}
                     />
 
-                    <Text style={styles.label}>Phone Number</Text>
+                    <Text style={styles.label}>Phone Number (include +country code for global)</Text>
                     <View style={styles.phoneRow}>
-                        <View style={styles.prefix}>
-                            <Text style={styles.prefixText}>+91</Text>
-                        </View>
                         <TextInput
-                            style={styles.phoneInput}
+                            style={[styles.phoneInput, { flex: 1 }]}
                             value={phone}
                             onChangeText={setPhone}
-                            placeholder="98765 43210"
+                            placeholder="+1 415 555 0192 or 9876543210"
                             placeholderTextColor={Colors.textMuted}
                             keyboardType="phone-pad"
-                            maxLength={10}
+                            maxLength={18}
                         />
                     </View>
 

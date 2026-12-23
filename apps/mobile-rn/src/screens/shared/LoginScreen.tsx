@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
+    Modal,
     Platform,
     ScrollView,
     StatusBar,
@@ -20,7 +21,8 @@ import OtpVerificationCard, {
     OtpPhase,
 } from '../../components/OtpVerificationCard';
 import { useAuth } from '../../hooks/useAuth';
-import { isValidEmail, isValidIndianPhone, isValidOTP } from '../../utils/validators';
+import { COUNTRY_DIAL_OPTIONS } from '../../utils/formatters';
+import { isValidEmail, isValidGlobalPhone, isValidOTP } from '../../utils/validators';
 
 type Step = 'PHONE' | 'OTP' | 'EMAIL' | 'EMAIL_SIGNUP';
 type AuthAction = 'otp' | 'email' | 'google' | null;
@@ -119,6 +121,8 @@ export default function LoginScreen() {
     const insets = useSafeAreaInsets();
 
     const [step, setStep] = useState<Step>('PHONE');
+    const [countryDial, setCountryDial] = useState('+91');
+    const [showDialPicker, setShowDialPicker] = useState(false);
     const [phone, setPhone] = useState('');
     const [otp, setOtp] = useState('');
     const [otpPhase, setOtpPhase] = useState<OtpPhase>('typing');
@@ -195,16 +199,17 @@ export default function LoginScreen() {
         setBanner(null);
         clearOtpTimers();
         const cleaned = phone.replace(/\D/g, '');
-        if (!isValidIndianPhone(cleaned)) {
+        if (!isValidGlobalPhone(cleaned)) {
             setBanner({
                 kind: 'error',
-                text: 'Enter a valid 10-digit Indian mobile number (starts with 6–9).',
+                text: 'Enter a valid mobile number (7–15 digits).',
             });
             return;
         }
+        const e164Phone = `${countryDial}${cleaned}`;
         setActiveAction('otp');
         try {
-            const confirmation = await sendOTP(cleaned, forceResend);
+            const confirmation = await sendOTP(e164Phone, forceResend);
             haptic('notificationSuccess');
             setConfirmResult(confirmation);
             setOtp('');
@@ -348,7 +353,7 @@ export default function LoginScreen() {
 
     const cardSubtitle =
         step === 'OTP'
-            ? `Enter the 6-digit code sent to +91 ${phone}`
+            ? `Enter the 6-digit code sent to ${countryDial} ${phone}`
             : step === 'EMAIL_SIGNUP'
               ? 'Set up an email & password for counter and dashboard access.'
               : 'Use mobile OTP, email, or Google to access POS & live orders.';
@@ -484,21 +489,20 @@ export default function LoginScreen() {
                                     focusedField === 'phone' && styles.inputFocused,
                                 ]}
                             >
-                                <View style={styles.countryTag}>
-                                    <View style={styles.flagMini}>
-                                        <View style={[styles.flagBar, { backgroundColor: '#FF9933' }]} />
-                                        <View style={[styles.flagBar, { backgroundColor: '#FFFFFF' }]} />
-                                        <View style={[styles.flagBar, { backgroundColor: '#138808' }]} />
-                                    </View>
-                                    <Text style={styles.countryCode}>+91</Text>
-                                </View>
+                                <TouchableOpacity
+                                    style={styles.countryTag}
+                                    onPress={() => setShowDialPicker(true)}
+                                    activeOpacity={0.7}
+                                >
+                                    <Text style={styles.countryCode}>{countryDial} ▾</Text>
+                                </TouchableOpacity>
                                 <View style={styles.countryDivider} />
                                 <TextInput
                                     style={styles.phoneInput}
-                                    placeholder="98765 43210"
+                                    placeholder={countryDial === '+91' ? '98765 43210' : 'Phone number'}
                                     placeholderTextColor="#9CA3AF"
                                     keyboardType="phone-pad"
-                                    maxLength={10}
+                                    maxLength={15}
                                     value={phone}
                                     onChangeText={(t) => {
                                         setBanner(null);
@@ -511,6 +515,47 @@ export default function LoginScreen() {
                                     onSubmitEditing={() => handleSendOTP(false)}
                                 />
                             </View>
+                            <Modal
+                                visible={showDialPicker}
+                                transparent
+                                animationType="fade"
+                                onRequestClose={() => setShowDialPicker(false)}
+                            >
+                                <TouchableOpacity
+                                    style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 24 }}
+                                    activeOpacity={1}
+                                    onPress={() => setShowDialPicker(false)}
+                                >
+                                    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, maxHeight: '70%', padding: 16 }}>
+                                        <Text style={{ fontSize: 16, fontWeight: '700', marginBottom: 12, color: '#111827' }}>
+                                            Select Country Code
+                                        </Text>
+                                        <ScrollView>
+                                            {COUNTRY_DIAL_OPTIONS.map((opt) => (
+                                                <TouchableOpacity
+                                                    key={opt.code}
+                                                    style={{
+                                                        paddingVertical: 12,
+                                                        paddingHorizontal: 10,
+                                                        borderBottomWidth: 1,
+                                                        borderBottomColor: HAIRLINE,
+                                                        backgroundColor: countryDial === opt.code ? '#FFF7ED' : 'transparent',
+                                                        borderRadius: 8,
+                                                    }}
+                                                    onPress={() => {
+                                                        setCountryDial(opt.code);
+                                                        setShowDialPicker(false);
+                                                    }}
+                                                >
+                                                    <Text style={{ fontSize: 15, fontWeight: '600', color: '#111827' }}>
+                                                        {opt.label}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            ))}
+                                        </ScrollView>
+                                    </View>
+                                </TouchableOpacity>
+                            </Modal>
 
                             <TouchableOpacity
                                 style={[styles.primaryBtn, isLoading && styles.btnDisabled]}

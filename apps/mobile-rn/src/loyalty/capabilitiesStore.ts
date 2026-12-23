@@ -135,8 +135,12 @@ export const useCapabilitiesStore = create<CapabilitiesState>((set, get) => ({
             if (data.outletContext?.currencyCode) {
                 setMobileCurrencyFormat({
                     currencyCode: data.outletContext.currencyCode,
+                    currencySymbol: data.outletContext.currencySymbol,
                     locale: data.outletContext.locale,
                     decimals: data.outletContext.decimals,
+                    timezone: data.outletContext.timezone,
+                    countryCode: data.outletContext.countryCode,
+                    taxConfig: data.outletContext.taxConfig,
                 });
             }
             set({

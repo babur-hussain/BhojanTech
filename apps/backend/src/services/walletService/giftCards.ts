@@ -5,6 +5,8 @@ import { AppError } from '../../utils/AppError';
 import { isKillSwitchActive } from '../../utils/killSwitches';
 import { giftCardRedeemDuration } from '../../utils/metrics';
 import { runInTransaction } from '../../utils/transaction';
+import { resolveOutletContext } from '../../utils/outletContext';
+import { formatCurrencyAmount } from '@restaurant/types';
 import {
   decryptTransientSecret,
   encryptTransientSecret,
@@ -244,12 +246,13 @@ export async function purchaseGiftCardStart(params: {
     throw new AppError('Gift cards are currently disabled', 400, 'GIFTCARDS_DISABLED');
   }
 
+  const outletCtx = await resolveOutletContext(restaurantId.toString());
   const faceValuePaise = inrToPaise(amountINR);
   const minPaise = inrToPaise(settings.giftCardMinINR || 100);
   const maxPaise = inrToPaise(settings.giftCardMaxINR || 10000);
   if (faceValuePaise < minPaise || faceValuePaise > maxPaise) {
     throw new AppError(
-      `Gift card amount must be between ₹${settings.giftCardMinINR} and ₹${settings.giftCardMaxINR}`,
+      `Gift card amount must be between ${formatCurrencyAmount(settings.giftCardMinINR, outletCtx.currencyCode)} and ${formatCurrencyAmount(settings.giftCardMaxINR, outletCtx.currencyCode)}`,
       400,
       'INVALID_GIFTCARD_AMOUNT'
     );
@@ -276,13 +279,16 @@ export async function purchaseGiftCardStart(params: {
     idempotencyKey,
   });
 
+  const minorMultiplier = Math.pow(10, outletCtx.decimals);
+  const gatewayAmount = Math.round(paiseToInr(faceValuePaise) * minorMultiplier);
+
   if (!razorpay) {
-    return { giftCard: card, amountPaise: faceValuePaise };
+    return { giftCard: card, amountPaise: gatewayAmount };
   }
 
   const rpOrder = await razorpay.orders.create({
-    amount: faceValuePaise,
-    currency: 'INR',
+    amount: gatewayAmount,
+    currency: outletCtx.currencyCode,
     receipt: card._id.toString(),
     notes: {
       kind: 'GIFTCARD_PURCHASE',
@@ -301,7 +307,7 @@ export async function purchaseGiftCardStart(params: {
   return {
     giftCard: updated || card,
     razorpayOrderId: rpOrder.id,
-    amountPaise: faceValuePaise,
+    amountPaise: gatewayAmount,
   };
 }
 
@@ -513,12 +519,13 @@ export async function issueGiftCardAtPosOrAdmin(params: {
     throw new AppError('Gift cards are currently disabled', 400, 'GIFTCARDS_DISABLED');
   }
 
+  const outletCtx = await resolveOutletContext(restaurantId.toString(), branchId ? branchId.toString() : null);
   const faceValuePaise = inrToPaise(amountINR);
   const minPaise = inrToPaise(settings.giftCardMinINR || 100);
   const maxPaise = inrToPaise(settings.giftCardMaxINR || 10000);
   if (faceValuePaise < minPaise || faceValuePaise > maxPaise) {
     throw new AppError(
-      `Gift card amount must be between ₹${settings.giftCardMinINR} and ₹${settings.giftCardMaxINR}`,
+      `Gift card amount must be between ${formatCurrencyAmount(settings.giftCardMinINR, outletCtx.currencyCode)} and ${formatCurrencyAmount(settings.giftCardMaxINR, outletCtx.currencyCode)}`,
       400,
       'INVALID_GIFTCARD_AMOUNT'
     );
@@ -666,8 +673,9 @@ export async function redeemGiftCard(params: {
   const bal = computeWalletBalances(wallet);
   const maxBalPaise = inrToPaise(settings.maxWalletBalanceINR || 20000);
   if (bal.total + card.faceValuePaise > maxBalPaise) {
+    const outletCtx = await resolveOutletContext(restaurantId.toString());
     throw new AppError(
-      `Redeeming ₹${paiseToInr(card.faceValuePaise)} would exceed max wallet balance limit of ₹${settings.maxWalletBalanceINR}`,
+      `Redeeming ${formatCurrencyAmount(paiseToInr(card.faceValuePaise), outletCtx.currencyCode)} would exceed max wallet balance limit of ${formatCurrencyAmount(settings.maxWalletBalanceINR, outletCtx.currencyCode)}`,
       400,
       'GIFTCARD_WOULD_EXCEED_WALLET_LIMIT'
     );

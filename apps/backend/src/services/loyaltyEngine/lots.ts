@@ -397,7 +397,7 @@ export async function consumeLotsFIFO(params: {
         points: -pointsToRedeem,
         balanceBefore,
         balanceAfter,
-        description: description || `Redeemed ${pointsToRedeem} pts for ₹${discountINR} discount`,
+        description: description || `Redeemed ${pointsToRedeem} pts for ${discountINR} discount`,
         consumed,
         ...(validOrderId ? { orderId: validOrderId } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),

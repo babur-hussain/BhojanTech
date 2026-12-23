@@ -18,7 +18,7 @@ import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
 import { useBranchStore } from '../../store/branchStore';
-import { inrFormat, shortInr } from '../../utils/formatters';
+import { getMobileCurrencySymbol, inrFormat, shortInr } from '../../utils/formatters';
 
 type CATab = 'OVERVIEW' | 'PNL' | 'GST' | 'INVOICES' | 'EXPENSES';
 
@@ -566,7 +566,7 @@ export default function AccountingScreen() {
                         />
                         <TextInput
                             style={styles.input}
-                            placeholder="Amount ₹ *"
+                            placeholder={`Amount (${getMobileCurrencySymbol().trim()}) *`}
                             placeholderTextColor={Colors.textMuted}
                             keyboardType="decimal-pad"
                             value={expAmount}
@@ -647,7 +647,7 @@ export default function AccountingScreen() {
                         </View>
                         <TextInput
                             style={styles.input}
-                            placeholder="TDS Amount ₹ *"
+                            placeholder={`Withholding / TDS Amount (${getMobileCurrencySymbol().trim()}) *`}
                             placeholderTextColor={Colors.textMuted}
                             keyboardType="decimal-pad"
                             value={tdsAmount}

@@ -15,6 +15,7 @@ import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { getMobileTaxConfig } from '../../utils/formatters';
 
 interface RestaurantInfo {
     name?: string;
@@ -195,21 +196,21 @@ export default function SettingsScreen() {
                                 value={phone}
                                 onChangeText={setPhone}
                                 keyboardType="phone-pad"
-                                placeholder="+91 ..."
+                                placeholder="+1 415... / +91 ..."
                                 placeholderTextColor={Colors.textMuted}
                             />
 
-                            <Text style={styles.label}>GSTIN</Text>
+                            <Text style={styles.label}>{getMobileTaxConfig().taxIdLabel || 'Tax ID'}</Text>
                             <TextInput
                                 style={styles.input}
                                 value={gstin}
                                 onChangeText={setGstin}
                                 autoCapitalize="characters"
-                                placeholder="27AAAAA0000A1Z5"
+                                placeholder="Tax registration number"
                                 placeholderTextColor={Colors.textMuted}
                             />
 
-                            <Text style={styles.label}>FSSAI License</Text>
+                            <Text style={styles.label}>{getMobileTaxConfig().secondaryRegLabel || 'Food License'}</Text>
                             <TextInput
                                 style={styles.input}
                                 value={fssai}

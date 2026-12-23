@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import FastImage from 'react-native-fast-image';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../constants/theme';
 import { getMediaUrl } from '../constants/api';
+import { formatMoney } from '../utils/formatters';
 import { MenuItem } from '../types';
 
 interface MenuItemCardProps {
@@ -16,8 +17,8 @@ function MenuItemCard({ item, onPress, cartCount = 0 }: MenuItemCardProps) {
     const minPrice = Math.min(...prices);
     const maxPrice = Math.max(...prices);
     const priceLabel = prices.length <= 1
-        ? `₹${minPrice}`
-        : `₹${minPrice} – ₹${maxPrice}`;
+        ? formatMoney(minPrice)
+        : `${formatMoney(minPrice)} – ${formatMoney(maxPrice)}`;
     const resolvedImage = getMediaUrl(item.thumbnailUrl || item.imageUrl);
     const variantsCount = item.variants?.length || 0;
 

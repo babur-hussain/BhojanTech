@@ -18,7 +18,7 @@ import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
 import { useBranchStore } from '../../store/branchStore';
-import { inrFormat } from '../../utils/formatters';
+import { getMobileCurrencySymbol, inrFormat } from '../../utils/formatters';
 
 interface OutstandingRow {
     customerId: string;
@@ -198,7 +198,7 @@ export default function OutstandingScreen() {
 
                         <TextInput
                             style={styles.input}
-                            placeholder="Amount Received (₹) *"
+                            placeholder={`Amount Received (${getMobileCurrencySymbol().trim()}) *`}
                             placeholderTextColor={Colors.textMuted}
                             keyboardType="decimal-pad"
                             value={payAmount}

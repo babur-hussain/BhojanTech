@@ -107,11 +107,11 @@ export default function StaffDetailScreen() {
                             <Text style={styles.statLabel}>Orders</Text>
                         </View>
                         <View style={styles.statBox}>
-                            <Text style={styles.statValue}>{perf ? inrFormat(perf.totalRevenue) : '₹0'}</Text>
+                            <Text style={styles.statValue}>{inrFormat(perf?.totalRevenue || 0)}</Text>
                             <Text style={styles.statLabel}>Revenue</Text>
                         </View>
                         <View style={styles.statBox}>
-                            <Text style={styles.statValue}>{perf ? inrFormat(perf.avgOrderValue) : '₹0'}</Text>
+                            <Text style={styles.statValue}>{inrFormat(perf?.avgOrderValue || 0)}</Text>
                             <Text style={styles.statLabel}>Avg Order</Text>
                         </View>
                     </View>

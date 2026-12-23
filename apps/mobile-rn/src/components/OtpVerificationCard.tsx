@@ -59,10 +59,24 @@ function fireHaptic(
     });
 }
 
-/** Formats 10-digit Indian phone number as `+91 98••• ••821`. */
-function formatMaskedPhone(digits: string): string {
-    const clean = digits.replace(/\D/g, '').slice(-10);
-    if (clean.length < 10) return `+91 ${clean}`;
+/** Formats phone number for OTP hint (supports E.164 international or 10-digit numbers). */
+function formatMaskedPhone(phoneInput: string): string {
+    const trimmed = (phoneInput || '').trim();
+    if (trimmed.startsWith('+')) {
+        const spaceIdx = trimmed.indexOf(' ');
+        if (spaceIdx > 0) {
+            const dial = trimmed.slice(0, spaceIdx);
+            const rest = trimmed.slice(spaceIdx + 1).replace(/\D/g, '');
+            if (rest.length >= 6) {
+                return `${dial} ${rest.slice(0, 2)}••• ••${rest.slice(-3)}`;
+            }
+        }
+        const digits = trimmed.replace(/\D/g, '');
+        if (digits.length >= 6) return `+${digits.slice(0, 4)}•••${digits.slice(-3)}`;
+        return trimmed;
+    }
+    const clean = trimmed.replace(/\D/g, '').slice(-10);
+    if (clean.length < 10) return clean;
     return `+91 ${clean.slice(0, 2)}••• ••${clean.slice(7)}`;
 }
 

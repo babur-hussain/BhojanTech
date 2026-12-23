@@ -24,6 +24,7 @@ import {
     WalletTopupPlan,
 } from '../../loyalty';
 import { formatRupees } from '../../loyalty/money';
+import { getMobileCurrencySymbol } from '../../utils/formatters';
 import { isValidIndianPhone } from '../../utils/validators';
 
 type Method = 'CASH' | 'UPI_COUNTER' | 'CARD_COUNTER';
@@ -94,7 +95,7 @@ export default function WalletTopupScreen() {
         }
         const customAmt = parsePositiveNumber(amountInput);
         if (!selectedPlan && !customAmt) {
-            Alert.alert('Amount Required', 'Select a top-up plan or enter a custom ₹ amount.');
+            Alert.alert('Amount Required', `Select a top-up plan or enter a custom ${getMobileCurrencySymbol().trim()} amount.`);
             return;
         }
         if ((method === 'UPI_COUNTER' || method === 'CARD_COUNTER') && !paymentRef.trim()) {
@@ -226,7 +227,7 @@ export default function WalletTopupScreen() {
                     </View>
                 )}
 
-                <Text style={[styles.label, { marginTop: Spacing.md }]}>Or Custom Amount (₹)</Text>
+                <Text style={[styles.label, { marginTop: Spacing.md }]}>Or Custom Amount ({getMobileCurrencySymbol().trim()})</Text>
                 <TextInput
                     style={styles.input}
                     value={amountInput}

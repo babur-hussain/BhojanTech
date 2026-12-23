@@ -1,22 +1,112 @@
+export interface MobileTaxConfig {
+    mode?: string;
+    pricingMode?: 'INCLUSIVE' | 'EXCLUSIVE';
+    taxLabel?: string;
+    taxIdLabel?: string;
+    secondaryRegLabel?: string;
+    defaultRate?: number;
+    components?: Array<{ id?: string; name: string; sharePercent: number }>;
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
+    INR: '₹',
+    USD: '$',
+    EUR: '€',
+    GBP: '£',
+    AED: 'AED ',
+    SAR: 'SAR ',
+    QAR: 'QAR ',
+    BHD: 'BHD ',
+    KWD: 'KWD ',
+    OMR: 'OMR ',
+    SGD: 'S$',
+    AUD: 'A$',
+    CAD: 'C$',
+    JPY: '¥',
+    MYR: 'RM',
+    THB: '฿',
+};
+
+export const COUNTRY_DIAL_OPTIONS = [
+    { code: '+91', label: '🇮🇳 +91' },
+    { code: '+1', label: '🇺🇸 +1' },
+    { code: '+44', label: '🇬🇧 +44' },
+    { code: '+971', label: '🇦🇪 +971' },
+    { code: '+966', label: '🇸🇦 +966' },
+    { code: '+65', label: '🇸🇬 +65' },
+    { code: '+61', label: '🇦🇺 +61' },
+    { code: '+81', label: '🇯🇵 +81' },
+    { code: '+49', label: '🇩🇪 +49' },
+    { code: '+33', label: '🇫🇷 +33' },
+    { code: '+974', label: '🇶🇦 +974' },
+    { code: '+973', label: '🇧🇭 +973' },
+    { code: '+965', label: '🇰🇼 +965' },
+    { code: '+968', label: '🇴🇲 +968' },
+    { code: '+60', label: '🇲🇾 +60' },
+];
+
 let activeCurrencyCode = 'INR';
+let activeCurrencySymbol = '₹';
 let activeLocale = 'en-IN';
 let activeDecimals = 2;
+let activeTimezone = 'Asia/Kolkata';
+let activeCountryCode = 'IN';
+let activeTaxConfig: MobileTaxConfig = {
+    mode: 'INDIA_GST',
+    pricingMode: 'INCLUSIVE',
+    taxLabel: 'GST',
+    taxIdLabel: 'GSTIN',
+    secondaryRegLabel: 'FSSAI',
+    defaultRate: 5,
+    components: [
+        { id: 'cgst', name: 'CGST', sharePercent: 50 },
+        { id: 'sgst', name: 'SGST', sharePercent: 50 },
+    ],
+};
 
 export function setMobileCurrencyFormat(opts?: {
     currencyCode?: string;
+    currencySymbol?: string;
     locale?: string;
     decimals?: number;
+    timezone?: string;
+    countryCode?: string;
+    taxConfig?: MobileTaxConfig;
 }) {
     if (!opts) return;
-    if (opts.currencyCode) activeCurrencyCode = opts.currencyCode.trim().toUpperCase();
+    if (opts.currencyCode) {
+        activeCurrencyCode = opts.currencyCode.trim().toUpperCase();
+        activeCurrencySymbol =
+            opts.currencySymbol || CURRENCY_SYMBOLS[activeCurrencyCode] || `${activeCurrencyCode} `;
+    } else if (opts.currencySymbol) {
+        activeCurrencySymbol = opts.currencySymbol;
+    }
     if (opts.locale) activeLocale = opts.locale.trim();
     if (typeof opts.decimals === 'number' && Number.isFinite(opts.decimals)) {
         activeDecimals = opts.decimals;
     }
+    if (opts.timezone) activeTimezone = opts.timezone.trim();
+    if (opts.countryCode) activeCountryCode = opts.countryCode.trim().toUpperCase();
+    if (opts.taxConfig) activeTaxConfig = { ...activeTaxConfig, ...opts.taxConfig };
 }
 
 export function getMobileCurrencyMeta() {
-    return { currencyCode: activeCurrencyCode, locale: activeLocale, decimals: activeDecimals };
+    return {
+        currencyCode: activeCurrencyCode,
+        currencySymbol: activeCurrencySymbol,
+        locale: activeLocale,
+        decimals: activeDecimals,
+        timezone: activeTimezone,
+        countryCode: activeCountryCode,
+    };
+}
+
+export function getMobileCurrencySymbol(): string {
+    return activeCurrencySymbol;
+}
+
+export function getMobileTaxConfig(): MobileTaxConfig {
+    return activeTaxConfig;
 }
 
 /**
@@ -38,7 +128,51 @@ export function formatMoney(
             maximumFractionDigits: dec,
         }).format(num);
     } catch {
-        return `${code} ${num.toFixed(dec)}`;
+        const sym = CURRENCY_SYMBOLS[code] || activeCurrencySymbol || `${code} `;
+        return `${sym}${num.toFixed(dec)}`;
+    }
+}
+
+export function formatOutletDate(
+    date: Date | string | undefined | null,
+    options?: Intl.DateTimeFormatOptions
+): string {
+    if (!date) return '';
+    try {
+        return new Date(date).toLocaleDateString(activeLocale || 'en-IN', {
+            timeZone: activeTimezone || 'Asia/Kolkata',
+            ...options,
+        });
+    } catch {
+        return new Date(date).toLocaleDateString();
+    }
+}
+
+export function formatOutletTime(
+    date: Date | string | undefined | null,
+    options?: Intl.DateTimeFormatOptions
+): string {
+    if (!date) return '';
+    try {
+        return new Date(date).toLocaleTimeString(activeLocale || 'en-IN', {
+            timeZone: activeTimezone || 'Asia/Kolkata',
+            hour: '2-digit',
+            minute: '2-digit',
+            ...options,
+        });
+    } catch {
+        return new Date(date).toLocaleTimeString();
+    }
+}
+
+export function formatOutletDateTime(date: Date | string | undefined | null): string {
+    if (!date) return '';
+    try {
+        return new Date(date).toLocaleString(activeLocale || 'en-IN', {
+            timeZone: activeTimezone || 'Asia/Kolkata',
+        });
+    } catch {
+        return new Date(date).toLocaleString();
     }
 }
 

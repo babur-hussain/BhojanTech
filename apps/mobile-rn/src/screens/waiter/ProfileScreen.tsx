@@ -91,7 +91,7 @@ export default function ProfileScreen() {
                     </View>
                     <View style={styles.statBox}>
                         <Text style={styles.statValue}>
-                            {todayStats ? inrFormat(todayStats.revenueGenerated) : '₹0'}
+                            {inrFormat(todayStats?.revenueGenerated || 0)}
                         </Text>
                         <Text style={styles.statLabel}>Revenue</Text>
                     </View>

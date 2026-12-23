@@ -207,7 +207,7 @@ export function recommendOffers(
     candidates.push({
       reasonCode: 'TIER_UPGRADE_NEAR',
       title: `Close to ${loyaltyState.nextTierName} tier`,
-      reason: `Spend ₹${Math.ceil(loyaltyState.spendToNextTierINR).toLocaleString()} more to unlock ${loyaltyState.nextTierName}`,
+      reason: `Spend ${Math.ceil(loyaltyState.spendToNextTierINR).toLocaleString()} more to unlock ${loyaltyState.nextTierName}`,
       estimatedCostINR: 0,
       deliveryMode,
       stackingCompatible: true,
@@ -247,8 +247,8 @@ export function recommendOffers(
     } else {
       candidates.push({
         reasonCode: 'WINBACK_CHURN',
-        title: `Win-back ₹${winbackValue} voucher`,
-        reason: `${seg} guest at ${customerMetrics.churn.level} churn risk — sized ₹${winbackValue} welcome-back treat`,
+        title: `Win-back ${winbackValue} off voucher`,
+        reason: `${seg} guest at ${customerMetrics.churn.level} churn risk — sized ${winbackValue} welcome-back treat`,
         estimatedCostINR: winbackValue,
         deliveryMode,
         stackingCompatible: true,
@@ -257,7 +257,7 @@ export function recommendOffers(
           kind: 'ISSUE_VOUCHER',
           voucherKind: 'FLAT',
           voucherValue: winbackValue,
-          voucherName: `We Miss You ₹${winbackValue} Off`,
+          voucherName: `We Miss You ${winbackValue} Off`,
         },
       });
     }

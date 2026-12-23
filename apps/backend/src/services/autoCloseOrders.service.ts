@@ -5,7 +5,7 @@ import { KOT } from '../models/KOT';
 import { Restaurant, IAutoCloseSettings } from '../models/Restaurant';
 import { DEFAULT_AUTO_CLOSE_SETTINGS } from '../controllers/restaurant.controller';
 import { clearAnalyticsCache } from '../controllers/analytics.controller';
-import { getISTDateParts } from '../utils/istDate';
+import { mostRecentZonedOccurrence } from '../utils/timezoneDate';
 import { emitToRoom } from '../utils/socket';
 
 function parseHHmm(val: unknown, fallbackHH: number, fallbackMM: number): { hh: number; mm: number } {
@@ -14,24 +14,6 @@ function parseHHmm(val: unknown, fallbackHH: number, fallbackMM: number): { hh: 
     if (m) return { hh: Number(m[1]), mm: Number(m[2]) };
   }
   return { hh: fallbackHH, mm: fallbackMM };
-}
-
-function istWallClockToDate(year: number, month: number, day: number, hh: number, mm: number): Date {
-  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00.000+05:30`;
-  return new Date(iso);
-}
-
-/**
- * Returns the most recent past UTC timestamp matching the given IST HH:mm wall clock.
- * Because IST is permanently UTC+05:30 with no DST, subtracting 24h is exact across calendar boundaries.
- */
-function mostRecentISTOccurrence(now: Date, hh: number, mm: number): Date {
-  const { year, month, day } = getISTDateParts(now);
-  const todayCandidate = istWallClockToDate(year, month, day, hh, mm);
-  if (todayCandidate.getTime() <= now.getTime()) {
-    return todayCandidate;
-  }
-  return new Date(todayCandidate.getTime() - 24 * 60 * 60 * 1000);
 }
 
 function getRoom(restaurantId: string, branchId?: unknown): string {
@@ -65,9 +47,11 @@ export async function sweepRestaurantOpenOrders(
     ...(settingsInput || {}),
   };
 
+  let outletTimezone = 'Asia/Kolkata';
   if (!settingsInput) {
-    const rest = await Restaurant.findById(ridStr).select('autoCloseSettings').lean() as any;
+    const rest = await Restaurant.findById(ridStr).select('autoCloseSettings timezone').lean() as any;
     if (!rest) return 0;
+    outletTimezone = rest.timezone || 'Asia/Kolkata';
     mergedSettings = {
       ...DEFAULT_AUTO_CLOSE_SETTINGS,
       ...(rest.autoCloseSettings || {}),
@@ -84,8 +68,8 @@ export async function sweepRestaurantOpenOrders(
     ? Math.max(0, Math.min(24, Number(mergedSettings.firstSweepMinAgeHours)))
     : 2;
 
-  const lastFirstSweepAt = mostRecentISTOccurrence(now, storeClose.hh, storeClose.mm);
-  const lastFinalSweepAt = mostRecentISTOccurrence(now, finalSweep.hh, finalSweep.mm);
+  const lastFirstSweepAt = mostRecentZonedOccurrence(now, storeClose.hh, storeClose.mm, outletTimezone);
+  const lastFinalSweepAt = mostRecentZonedOccurrence(now, finalSweep.hh, finalSweep.mm, outletTimezone);
   const firstSweepOrderCutoff = new Date(lastFirstSweepAt.getTime() - minAgeHours * 60 * 60 * 1000);
 
   // An order is eligible if it crossed the first-sweep age threshold at store close OR was open before final sweep.

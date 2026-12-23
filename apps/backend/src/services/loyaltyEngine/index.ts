@@ -901,8 +901,8 @@ export async function commit(
             txType: isFirstVisit && settings.firstVisitBonusPoints > 0 ? 'BONUS' : 'EARNED',
             lotSource: isFirstVisit && settings.firstVisitBonusPoints > 0 ? 'BONUS' : 'EARN',
             description: isFirstVisit
-                ? `Welcome bonus + ₹${input.grandTotalINR} spend`
-                : `Earned for ₹${input.grandTotalINR} spend`,
+                ? `Welcome bonus + ${input.grandTotalINR} spend`
+                : `Earned for ${input.grandTotalINR} spend`,
             orderId: input.orderId,
             earnedAt: at,
             expiresAt,
@@ -1099,7 +1099,7 @@ export async function recomputeForInvoice(
     const priorRedeemDiscount = invoice.loyaltySnapshot?.redemptionDiscountINR || 0;
     if (priorRedeemDiscount > 0 && params.newGrandTotalINR < priorRedeemDiscount) {
         throw new AppError(
-            `Edited invoice total (₹${params.newGrandTotalINR}) cannot be less than loyalty redemption discount already applied (₹${priorRedeemDiscount})`,
+            `Edited invoice total (${params.newGrandTotalINR}) cannot be less than loyalty redemption discount already applied (${priorRedeemDiscount})`,
             400,
             'EDIT_BELOW_REDEMPTION'
         );

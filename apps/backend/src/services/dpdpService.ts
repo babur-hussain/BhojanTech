@@ -340,7 +340,7 @@ export async function anonymizeCustomerData(params: {
   if (totalWalletPaise > 0) {
     const allowedViaApprovedRefund = Boolean(approvedOrPaidRefundExists) && nonBonusWalletPaise === 0;
     if (!allowedViaApprovedRefund) {
-      blockers.push(`Non-zero wallet balance (₹${paiseToInr(totalWalletPaise)}) without completed refund`);
+      blockers.push(`Non-zero wallet balance (${paiseToInr(totalWalletPaise).toFixed(2)}) without completed refund`);
     }
   }
   if (openLoyaltyHolds > 0 || openWalletHolds > 0 || reservedVouchers > 0 || reservedCoupons > 0) {

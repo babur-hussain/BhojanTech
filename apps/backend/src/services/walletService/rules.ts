@@ -132,22 +132,22 @@ export function validateTopupConstraints(params: {
   const maxBalPaise = inrToPaise(settings.maxWalletBalanceINR || 20000);
 
   if (amountPaise < minPaise) {
-    return { ok: false, error: `Minimum top-up amount is ₹${paiseToInr(minPaise)}`, code: 'BELOW_MIN_TOPUP' };
+    return { ok: false, error: `Minimum top-up amount is ${paiseToInr(minPaise).toFixed(2)}`, code: 'BELOW_MIN_TOPUP' };
   }
   if (amountPaise > maxTxPaise) {
-    return { ok: false, error: `Maximum top-up per transaction is ₹${paiseToInr(maxTxPaise)}`, code: 'EXCEEDS_MAX_TX_TOPUP' };
+    return { ok: false, error: `Maximum top-up per transaction is ${paiseToInr(maxTxPaise).toFixed(2)}`, code: 'EXCEEDS_MAX_TX_TOPUP' };
   }
   if (todayCustomerTopupPaise + amountPaise > maxDayPaise) {
     return {
       ok: false,
-      error: `Daily top-up limit of ₹${paiseToInr(maxDayPaise)} exceeded`,
+      error: `Daily top-up limit of ${paiseToInr(maxDayPaise).toFixed(2)} exceeded`,
       code: 'EXCEEDS_DAILY_TOPUP_LIMIT',
     };
   }
   if (currentBalancePaise + amountPaise + bonusPaise > maxBalPaise) {
     return {
       ok: false,
-      error: `Wallet balance cannot exceed maximum limit of ₹${paiseToInr(maxBalPaise)}`,
+      error: `Wallet balance cannot exceed maximum limit of ${paiseToInr(maxBalPaise).toFixed(2)}`,
       code: 'EXCEEDS_MAX_WALLET_BALANCE',
     };
   }
@@ -156,7 +156,7 @@ export function validateTopupConstraints(params: {
     if (todayCounterActorPaise + amountPaise > maxCounterPaise) {
       return {
         ok: false,
-        error: `Daily cashier counter top-up limit of ₹${paiseToInr(maxCounterPaise)} exceeded`,
+        error: `Daily cashier counter top-up limit of ${paiseToInr(maxCounterPaise).toFixed(2)} exceeded`,
         code: 'EXCEEDS_COUNTER_DAILY_LIMIT',
       };
     }
@@ -304,15 +304,17 @@ export function planWalletSpend(params: {
 
 export function buildTopupPlanSummaryText(
   plan: { amountPaise: number; bonusPaise?: number | null; bonusPercent?: number | null; bonusExpiryDays?: number | null },
-  defaultBonusExpiryDays?: number | null
+  defaultBonusExpiryDays?: number | null,
+  currencySymbol = ''
 ): string {
   const amtInr = paiseToInr(plan.amountPaise);
   const bonus = computePlanBonusPaise({ amountPaise: plan.amountPaise, plan });
   const bonusInr = paiseToInr(bonus);
   const expDays = plan.bonusExpiryDays ?? defaultBonusExpiryDays ?? null;
   const expText = expDays ? `valid ${expDays} days` : 'no expiry';
+  const sym = currencySymbol;
   if (bonus > 0) {
-    return `Add ₹${amtInr.toLocaleString('en-IN')}, get ₹${bonusInr.toLocaleString('en-IN')} bonus ${expText}`;
+    return `Add ${sym}${amtInr.toLocaleString()}, get ${sym}${bonusInr.toLocaleString()} bonus ${expText}`;
   }
-  return `Add ₹${amtInr.toLocaleString('en-IN')}`;
+  return `Add ${sym}${amtInr.toLocaleString()}`;
 }

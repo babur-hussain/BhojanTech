@@ -18,7 +18,7 @@ import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
 import { useBranchStore } from '../../store/branchStore';
-import { inrFormat } from '../../utils/formatters';
+import { getMobileCurrencySymbol, inrFormat } from '../../utils/formatters';
 
 interface InventoryItem {
     _id: string;
@@ -365,7 +365,7 @@ export default function InventoryScreen() {
                             />
                             <TextInput
                                 style={[styles.input, { flex: 1 }]}
-                                placeholder="Cost/Unit ₹"
+                                placeholder={`Cost/Unit (${getMobileCurrencySymbol().trim()})`}
                                 placeholderTextColor={Colors.textMuted}
                                 keyboardType="decimal-pad"
                                 value={itemCost}

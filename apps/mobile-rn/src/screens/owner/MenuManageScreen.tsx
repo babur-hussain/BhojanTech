@@ -12,6 +12,7 @@ import {
     ScrollView,
 } from 'react-native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import { getMobileCurrencySymbol } from '../../utils/formatters';
 import { useMenuStore } from '../../store/menuStore';
 import { useBranchStore } from '../../store/branchStore';
 import { MenuItem } from '../../types';
@@ -274,7 +275,7 @@ export default function MenuManageScreen() {
                             <Text style={styles.fieldLabel}>Hindi Name</Text>
                             <TextInput style={styles.fieldInput} value={itemHindi} onChangeText={setItemHindi} placeholder="e.g. पनीर बटर मसाला" placeholderTextColor={Colors.textMuted} />
 
-                            <Text style={styles.fieldLabel}>Price (₹) *</Text>
+                            <Text style={styles.fieldLabel}>Price ({getMobileCurrencySymbol().trim()}) *</Text>
                             <TextInput style={styles.fieldInput} value={itemPrice} onChangeText={setItemPrice} placeholder="250" placeholderTextColor={Colors.textMuted} keyboardType="decimal-pad" />
 
                             <Text style={styles.fieldLabel}>Category *</Text>

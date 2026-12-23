@@ -12,7 +12,7 @@ import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
 import { useBranchStore } from '../../store/branchStore';
-import { inrFormat } from '../../utils/formatters';
+import { getMobileTaxConfig, inrFormat } from '../../utils/formatters';
 
 interface EODResponse {
     date: string;
@@ -193,18 +193,31 @@ export default function EODReportScreen() {
                     {/* Tax & Discounts */}
                     <View style={styles.card}>
                         <Text style={styles.sectionTitle}>Tax & Discounts</Text>
-                        <View style={styles.row}>
-                            <Text style={styles.rowLabel}>CGST Collected</Text>
-                            <Text style={styles.rowVal}>
-                                {inrFormat(report.cgstCollected || 0)}
-                            </Text>
-                        </View>
-                        <View style={styles.row}>
-                            <Text style={styles.rowLabel}>SGST Collected</Text>
-                            <Text style={styles.rowVal}>
-                                {inrFormat(report.sgstCollected || 0)}
-                            </Text>
-                        </View>
+                        {getMobileTaxConfig().mode === 'INDIA_GST' ? (
+                            <>
+                                <View style={styles.row}>
+                                    <Text style={styles.rowLabel}>CGST Collected</Text>
+                                    <Text style={styles.rowVal}>
+                                        {inrFormat(report.cgstCollected || 0)}
+                                    </Text>
+                                </View>
+                                <View style={styles.row}>
+                                    <Text style={styles.rowLabel}>SGST Collected</Text>
+                                    <Text style={styles.rowVal}>
+                                        {inrFormat(report.sgstCollected || 0)}
+                                    </Text>
+                                </View>
+                            </>
+                        ) : (
+                            <View style={styles.row}>
+                                <Text style={styles.rowLabel}>
+                                    Total {getMobileTaxConfig().taxLabel || 'Tax'} Collected
+                                </Text>
+                                <Text style={styles.rowVal}>
+                                    {inrFormat(report.totalGSTCollected || 0)}
+                                </Text>
+                            </View>
+                        )}
                         <View style={[styles.row, { borderBottomWidth: 0 }]}>
                             <Text style={styles.rowLabel}>Total Discounts Given</Text>
                             <Text style={[styles.rowVal, { color: Colors.error }]}>

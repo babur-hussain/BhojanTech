@@ -11,7 +11,7 @@ import {
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
 import { api } from '../../services/api';
 import { Endpoints } from '../../constants/api';
-import { inrFormat, shortInr } from '../../utils/formatters';
+import { getMobileTaxConfig, inrFormat, shortInr } from '../../utils/formatters';
 import { useBranchStore } from '../../store/branchStore';
 
 interface TrendPoint {
@@ -213,14 +213,14 @@ export default function ReportsScreen() {
                     </>
                 ) : (
                     <>
-                        {/* GST Summary */}
+                        {/* Tax Summary */}
                         <View style={styles.summaryRow}>
                             <View style={styles.summaryCard}>
                                 <Text style={styles.summaryLabel}>Month Invoices</Text>
                                 <Text style={styles.summaryValue}>{gst?.totalInvoices ?? 0}</Text>
                             </View>
                             <View style={styles.summaryCard}>
-                                <Text style={styles.summaryLabel}>Total GST</Text>
+                                <Text style={styles.summaryLabel}>Total {getMobileTaxConfig().taxLabel || 'Tax'}</Text>
                                 <Text style={styles.summaryValue}>{inrFormat(gst?.totalGST || 0)}</Text>
                             </View>
                             <View style={styles.summaryCard}>
@@ -231,27 +231,36 @@ export default function ReportsScreen() {
 
                         <View style={styles.card}>
                             <Text style={styles.cardTitle}>Tax Breakdown ({gst?.month || 'Current Month'})</Text>
-                            <View style={styles.tableRow}>
-                                <Text style={styles.tableDate}>CGST Collected</Text>
-                                <Text style={styles.tableRevenue}>{inrFormat(gst?.totalCGST || 0)}</Text>
-                            </View>
-                            <View style={[styles.tableRow, styles.lastRow]}>
-                                <Text style={styles.tableDate}>SGST Collected</Text>
-                                <Text style={styles.tableRevenue}>{inrFormat(gst?.totalSGST || 0)}</Text>
-                            </View>
+                            {getMobileTaxConfig().mode === 'INDIA_GST' ? (
+                                <>
+                                    <View style={styles.tableRow}>
+                                        <Text style={styles.tableDate}>CGST Collected</Text>
+                                        <Text style={styles.tableRevenue}>{inrFormat(gst?.totalCGST || 0)}</Text>
+                                    </View>
+                                    <View style={[styles.tableRow, styles.lastRow]}>
+                                        <Text style={styles.tableDate}>SGST Collected</Text>
+                                        <Text style={styles.tableRevenue}>{inrFormat(gst?.totalSGST || 0)}</Text>
+                                    </View>
+                                </>
+                            ) : (
+                                <View style={[styles.tableRow, styles.lastRow]}>
+                                    <Text style={styles.tableDate}>{getMobileTaxConfig().taxLabel || 'Tax'} Collected</Text>
+                                    <Text style={styles.tableRevenue}>{inrFormat(gst?.totalGST || 0)}</Text>
+                                </View>
+                            )}
                         </View>
 
                         <View style={styles.card}>
-                            <Text style={styles.cardTitle}>GST Slabs</Text>
+                            <Text style={styles.cardTitle}>{getMobileTaxConfig().taxLabel || 'Tax'} Rates</Text>
                             {!gst?.slabBreakup?.length ? (
-                                <Text style={styles.emptyText}>No GST slabs recorded this month.</Text>
+                                <Text style={styles.emptyText}>No tax billed this month.</Text>
                             ) : (
                                 gst.slabBreakup.map((s, idx) => (
                                     <View
                                         key={s.slab}
                                         style={[styles.tableRow, idx === gst.slabBreakup.length - 1 && styles.lastRow]}
                                     >
-                                        <Text style={styles.tableDate}>{s.slab}% GST</Text>
+                                        <Text style={styles.tableDate}>{s.slab}% {getMobileTaxConfig().taxLabel || 'Tax'}</Text>
                                         <Text style={styles.tableOrders}>Taxable {inrFormat(s.taxable)}</Text>
                                         <Text style={styles.tableRevenue}>{inrFormat(s.cgst + s.sgst)}</Text>
                                     </View>
