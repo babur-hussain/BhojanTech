@@ -15,6 +15,7 @@ import {
 import { toast } from '../../utils/feedback';
 import { api } from '../../utils/api';
 import { useLoyaltyClub } from './LoyaltyClubContext';
+import { formatMoney, getActiveCurrencySymbol } from '../../utils/format';
 
 interface HubQuickActionsBarProps {
   canWalletTopup: boolean;
@@ -546,21 +547,21 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                         </div>
                         <div>
                           <span className="text-gray-500">Paid Credited:</span>{' '}
-                          <strong>₹{topupReceipt.topup?.amountINR ?? 0}</strong>
+                          <strong>{formatMoney(topupReceipt.topup?.amountINR ?? 0)}</strong>
                         </div>
                         <div>
                           <span className="text-gray-500">Bonus Credited:</span>{' '}
-                          <strong>₹{topupReceipt.topup?.bonusINR ?? 0}</strong>
+                          <strong>{formatMoney(topupReceipt.topup?.bonusINR ?? 0)}</strong>
                         </div>
                       </div>
                       {topupReceipt.wallet && (
                         <div className="pt-2 border-t border-emerald-200/70 font-bold text-emerald-900">
-                          Updated Wallet Balance: ₹
-                          {(
+                          Updated Wallet Balance:{' '}
+                          {formatMoney(
                             Number(topupReceipt.wallet.paidINR || 0) +
-                            Number(topupReceipt.wallet.giftINR || 0) +
-                            Number(topupReceipt.wallet.bonusINR || 0)
-                          ).toLocaleString('en-IN')}
+                              Number(topupReceipt.wallet.giftINR || 0) +
+                              Number(topupReceipt.wallet.bonusINR || 0)
+                          )}
                         </div>
                       )}
                     </div>
@@ -568,7 +569,7 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const txt = `${restaurantName} Wallet Receipt: ${topupReceipt.customerName} (${topupReceipt.customerPhone}) topped up ₹${topupReceipt.topup?.amountINR || 0} + ₹${topupReceipt.topup?.bonusINR || 0} bonus via ${topupReceipt.topup?.method}.`;
+                          const txt = `${restaurantName} Wallet Receipt: ${topupReceipt.customerName} (${topupReceipt.customerPhone}) topped up ${formatMoney(topupReceipt.topup?.amountINR || 0)} + ${formatMoney(topupReceipt.topup?.bonusINR || 0)} bonus via ${topupReceipt.topup?.method}.`;
                           navigator.clipboard?.writeText(txt);
                           toast.success('Receipt copied');
                         }}
@@ -628,8 +629,8 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                           <option value="">Custom Amount (no plan)</option>
                           {walletPlans.map((p) => (
                             <option key={p._id} value={p._id}>
-                              {p.name} — Pay ₹{p.amountINR}
-                              {p.bonusINR ? ` (+₹${p.bonusINR} bonus)` : ''}
+                              {p.name} — Pay {formatMoney(p.amountINR)}
+                              {p.bonusINR ? ` (+${formatMoney(p.bonusINR)} bonus)` : ''}
                               {p.bonusPercent ? ` (+${p.bonusPercent}% bonus)` : ''}
                             </option>
                           ))}
@@ -640,7 +641,7 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                     {!topupPlanId && (
                       <div>
                         <label className="block font-bold text-gray-700 mb-1">
-                          Custom Top-up Amount (₹)*
+                          Custom Top-up Amount ({getActiveCurrencySymbol()})*
                         </label>
                         <input
                           type="number"
@@ -714,7 +715,7 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                           {gcResult.code || `****${gcResult.giftCard?.codeLast4 || ''}`}
                         </p>
                         <p className="text-[11px] text-gray-500 mt-1">
-                          Value: ₹{gcResult.giftCard?.faceValueINR} · Recipient: {gcResult.recipientName} (
+                          Value: {formatMoney(gcResult.giftCard?.faceValueINR ?? 0)} · Recipient: {gcResult.recipientName} (
                           {gcResult.recipientPhone})
                         </p>
                       </div>
@@ -736,8 +737,8 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                             <Copy size={13} /> Copy Code
                           </button>
                           <a
-                            href={`https://wa.me/91${gcResult.recipientPhone}?text=${encodeURIComponent(
-                              `Hi ${gcResult.recipientName}, you've received a ₹${gcResult.giftCard?.faceValueINR} ${programName} Gift Card from ${restaurantName}! Redeem code: ${gcResult.code}`
+                            href={`https://wa.me/${gcResult.recipientPhone?.replace(/\D/g, '')}?text=${encodeURIComponent(
+                              `Hi ${gcResult.recipientName}, you've received a ${formatMoney(gcResult.giftCard?.faceValueINR ?? 0)} ${programName} Gift Card from ${restaurantName}! Redeem code: ${gcResult.code}`
                             )}`}
                             target="_blank"
                             rel="noreferrer"
@@ -760,7 +761,7 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                   <form onSubmit={handleSubmitGiftCard} className="space-y-3.5 text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block font-bold text-gray-700 mb-1">Face Value (₹)*</label>
+                        <label className="block font-bold text-gray-700 mb-1">Face Value ({getActiveCurrencySymbol()})*</label>
                         <input
                           type="number"
                           min={1}
@@ -1039,7 +1040,7 @@ export const HubQuickActionsBar: React.FC<HubQuickActionsBarProps> = ({
                               onChange={(e) => setCustomOfferType(e.target.value as any)}
                               className="w-full border border-gray-200 rounded-xl px-2 py-2 text-xs font-bold"
                             >
-                              <option value="FLAT">Flat ₹ Off</option>
+                              <option value="FLAT">Flat {getActiveCurrencySymbol()} Off</option>
                               <option value="PERCENT">Percent % Off</option>
                               <option value="FREE_ITEM">Complimentary Item</option>
                             </select>

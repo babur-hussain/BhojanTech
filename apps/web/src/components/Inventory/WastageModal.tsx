@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { InventoryItem, WastageReason } from '@restaurant/types';
 import { X, TrendingDown } from 'lucide-react';
+import { useCurrency } from '../../context/CurrencyContext';
 
 const REASONS: { value: WastageReason; label: string }[] = [
   { value: 'SPOILED',    label: '🤢 Spoiled' },
@@ -13,6 +14,7 @@ const REASONS: { value: WastageReason; label: string }[] = [
 interface Props { item: InventoryItem & { status: any }; onClose: () => void; onSave: (qty: number, reason: WastageReason, notes: string) => void; }
 
 export default function WastageModal({ item, onClose, onSave }: Props) {
+  const { formatMoney } = useCurrency();
   const [qty, setQty]         = useState('');
   const [reason, setReason]   = useState<WastageReason>('SPOILED');
   const [notes, setNotes]     = useState('');
@@ -48,7 +50,7 @@ export default function WastageModal({ item, onClose, onSave }: Props) {
           </div>
           {estCost > 0 && (
             <div className="bg-red-50 rounded-lg p-3 text-red-800 text-sm font-semibold text-center">
-              Estimated Loss: ₹{estCost.toLocaleString('en-IN')}
+              Estimated Loss: {formatMoney(estCost)}
             </div>
           )}
         </div>

@@ -12,6 +12,7 @@ import {
   Activity, MapPin, Hash, ShieldCheck, Sparkles,
   Wallet as WalletIcon, Lock, Unlock
 } from 'lucide-react';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 import { CustomerSuggestions } from './insights/CustomerSuggestions';
 
 interface CustomerDetailPanelProps {
@@ -382,7 +383,7 @@ export default function CustomerDetailPanel({
                 <div className="text-sm font-medium text-gray-500 mb-1 flex items-center justify-center gap-1.5">
                   <IndianRupee size={14} /> Lifetime Spend
                 </div>
-                <div className="font-bold text-lg text-gray-900">₹{(data.customer.totalSpend || 0).toLocaleString()}</div>
+                <div className="font-bold text-lg text-gray-900">{formatMoney(data.customer.totalSpend || 0)}</div>
               </div>
               <div className="p-4 text-center">
                 <div className="text-sm font-medium text-gray-500 mb-1 flex items-center justify-center gap-1.5">
@@ -423,10 +424,10 @@ export default function CustomerDetailPanel({
                     <div className="bg-gray-50 rounded-lg p-2.5">
                       <div className="text-gray-500">Est. 12m Revenue</div>
                       <div className="font-bold text-gray-900">
-                        ₹{Number(data.insights.clv12mINR || 0).toLocaleString()}
+                        {formatMoney(Number(data.insights.clv12mINR || 0))}
                       </div>
                       <div className="text-[11px] text-gray-500">
-                        AOV ₹{Number(data.insights.aovINR || 0).toLocaleString()} · {data.insights.preferredDaypart}
+                        AOV {formatMoney(Number(data.insights.aovINR || 0))} · {data.insights.preferredDaypart}
                       </div>
                     </div>
                     <div className="bg-gray-50 rounded-lg p-2.5 col-span-2 sm:col-span-1">
@@ -527,7 +528,7 @@ export default function CustomerDetailPanel({
                             </div>
                           </div>
                           <div className="font-bold text-gray-900 bg-gray-100 px-3 py-1 rounded-lg">
-                            ₹{order.totalAmountINR.toLocaleString()}
+                            {formatMoney(order.totalAmountINR)}
                           </div>
                         </div>
                         <div className="bg-gray-50 rounded-lg p-3 text-sm text-gray-600 mt-3">
@@ -551,11 +552,11 @@ export default function CustomerDetailPanel({
                           Store Wallet ({data.wallet.status})
                         </div>
                         <div className="text-lg font-black text-emerald-900">
-                          ₹{Number(data.wallet.availableINR || 0).toLocaleString('en-IN')} available
+                          {formatMoney(Number(data.wallet.availableINR || 0))} available
                         </div>
                         <div className="text-[11px] text-emerald-800 mt-0.5">
-                          Paid ₹{data.wallet.paidINR} · Gift ₹{data.wallet.giftINR} · Bonus ₹{data.wallet.bonusINR}
-                          {data.wallet.heldINR > 0 ? ` · Held ₹${data.wallet.heldINR}` : ''}
+                          Paid {formatMoney(data.wallet.paidINR)} · Gift {formatMoney(data.wallet.giftINR)} · Bonus {formatMoney(data.wallet.bonusINR)}
+                          {data.wallet.heldINR > 0 ? ` · Held ${formatMoney(data.wallet.heldINR)}` : ''}
                         </div>
                       </div>
                     </div>
@@ -761,7 +762,7 @@ export default function CustomerDetailPanel({
                                   {w.status || 'ACTIVE'}
                                 </span>
                                 <span className="text-lg font-black text-maroon">
-                                  ₹{Number(w.availableINR || 0).toLocaleString('en-IN')} available
+                                  {formatMoney(Number(w.availableINR || 0))} available
                                 </span>
                               </div>
                               {w.frozenReason && (
@@ -773,19 +774,19 @@ export default function CustomerDetailPanel({
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                             <div className="bg-gray-50 rounded-lg p-2.5">
                               <div className="text-gray-500">Paid Bucket</div>
-                              <div className="font-bold text-gray-900">₹{w.paidINR ?? 0}</div>
+                              <div className="font-bold text-gray-900">{formatMoney(w.paidINR ?? 0)}</div>
                             </div>
                             <div className="bg-gray-50 rounded-lg p-2.5">
                               <div className="text-gray-500">Gift Bucket</div>
-                              <div className="font-bold text-gray-900">₹{w.giftINR ?? 0}</div>
+                              <div className="font-bold text-gray-900">{formatMoney(w.giftINR ?? 0)}</div>
                             </div>
                             <div className="bg-gray-50 rounded-lg p-2.5">
                               <div className="text-gray-500">Bonus Bucket</div>
-                              <div className="font-bold text-gray-900">₹{w.bonusINR ?? 0}</div>
+                              <div className="font-bold text-gray-900">{formatMoney(w.bonusINR ?? 0)}</div>
                             </div>
                             <div className="bg-amber-50 rounded-lg p-2.5">
                               <div className="text-amber-700">Held</div>
-                              <div className="font-bold text-amber-900">₹{w.heldINR ?? 0}</div>
+                              <div className="font-bold text-amber-900">{formatMoney(w.heldINR ?? 0)}</div>
                             </div>
                           </div>
 
@@ -864,7 +865,7 @@ export default function CustomerDetailPanel({
                                   className="flex justify-between bg-gray-50 px-3 py-2 rounded-lg"
                                 >
                                   <span className="font-semibold text-gray-700">
-                                    ₹{lot.remainingINR} / ₹{lot.originalINR}
+                                    {formatMoney(lot.remainingINR)} / {formatMoney(lot.originalINR)}
                                   </span>
                                   <span className="text-gray-500">
                                     {lot.expiresAt
@@ -904,7 +905,7 @@ export default function CustomerDetailPanel({
                                     <div>
                                       P:{t.deltasINR?.paid ?? 0} G:{t.deltasINR?.gift ?? 0} B:{t.deltasINR?.bonus ?? 0}
                                     </div>
-                                    <div className="text-gray-500">Bal ₹{t.totalAfterINR ?? 0}</div>
+                                    <div className="text-gray-500">Bal {formatMoney(t.totalAfterINR ?? 0)}</div>
                                   </div>
                                 </div>
                               ))}
@@ -1095,7 +1096,7 @@ export default function CustomerDetailPanel({
                   onChange={(e) => setGiftKind(e.target.value as any)}
                   className="w-full border rounded-lg px-3 py-2 text-sm"
                 >
-                  <option value="FLAT">Flat ₹ Off</option>
+                  <option value="FLAT">Flat {getActiveCurrencySymbol()} Off</option>
                   <option value="PERCENT">% Off</option>
                 </select>
               </div>
@@ -1377,7 +1378,7 @@ export default function CustomerDetailPanel({
               </select>
             </div>
             <div>
-              <label className="block font-semibold mb-1">Signed Amount ₹ (e.g. 200 or -50)</label>
+              <label className="block font-semibold mb-1">Signed Amount ({getActiveCurrencySymbol()}, e.g. 200 or -50)</label>
               <input
                 type="number"
                 value={walletAdjForm.amountINR}
@@ -1446,14 +1447,14 @@ export default function CustomerDetailPanel({
           >
             <div className="flex justify-between items-center">
               <h3 className="text-base font-black text-gray-900">
-                Request Refund (Paid max ₹{(walletDetails?.wallet || data.wallet)?.paidINR ?? 0})
+                Request Refund (Paid max {formatMoney((walletDetails?.wallet || data.wallet)?.paidINR ?? 0)})
               </h3>
               <button type="button" onClick={() => setShowWalletRefund(false)} className="text-gray-400">
                 <X size={18} />
               </button>
             </div>
             <div>
-              <label className="block font-semibold mb-1">Amount (₹)</label>
+              <label className="block font-semibold mb-1">Amount ({getActiveCurrencySymbol()})</label>
               <input
                 type="number"
                 min={1}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { UserRole } from '@restaurant/types';
+import { formatMoney, shortMoney } from '../utils/format';
 import {
   Users, Clock, Calendar, DollarSign, TrendingUp,
   UserCheck, UserX, CreditCard,
@@ -55,7 +56,7 @@ export default function StaffManagement() {
   
   // Calculate a rough monthly bill for active staff
   const monthlyBill = staff.reduce((sum, s) => sum + (s.salaryType === 'MONTHLY' ? s.salaryAmount : (s.salaryAmount * 26)), 0);
-  const formattedBill = monthlyBill >= 100000 ? `₹${(monthlyBill/100000).toFixed(2)}L` : `₹${monthlyBill.toLocaleString('en-IN')}`;
+  const formattedBill = monthlyBill >= 100000 ? shortMoney(monthlyBill) : formatMoney(monthlyBill);
 
   // Total outstanding advances
   const totalAdvances = staff.reduce((sum, s) => sum + (s.totalAdvances || 0), 0);
@@ -68,7 +69,7 @@ export default function StaffManagement() {
         <KPI label="On Duty Now" value={String(onDuty)} icon={<UserCheck size={20} className="text-green-600"/>} color="text-green-700" />
         <KPI label="Off Duty"    value={String(offDuty)} icon={<UserX size={20} className="text-gray-400"/>}    color="text-gray-600" />
         <KPI label="Monthly Bill" value={formattedBill} icon={<DollarSign size={20} className="text-saffron"/>} color="text-saffron" />
-        <KPI label="Advances" value={`₹${totalAdvances.toLocaleString('en-IN')}`} icon={<CreditCard size={20} className="text-orange-500"/>} color="text-orange-600" />
+        <KPI label="Advances" value={formatMoney(totalAdvances)} icon={<CreditCard size={20} className="text-orange-500"/>} color="text-orange-600" />
       </div>
 
       {/* Tabs */}

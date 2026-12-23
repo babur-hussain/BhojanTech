@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { InventoryItem } from '@restaurant/types';
 import { X, Package } from 'lucide-react';
+import { useCurrency } from '../../context/CurrencyContext';
 
 interface Props { item: InventoryItem & { status: any }; onClose: () => void; onSave: (qty: number, cpu: number, supplierName?: string, invoiceNumber?: string) => void; }
 
 export default function AddStockModal({ item, onClose, onSave }: Props) {
+  const { currencySymbol, formatMoney } = useCurrency();
   const [qty, setQty]               = useState('');
   const [cpu, setCpu]               = useState(String(item.costPerUnit));
   const [supplier, setSupplier]     = useState(item.supplierName ?? '');
@@ -24,7 +26,7 @@ export default function AddStockModal({ item, onClose, onSave }: Props) {
             <input type="number" min={0.001} step={0.001} className="input w-full" value={qty} onChange={e => setQty(e.target.value)} placeholder="0" autoFocus />
           </div>
           <div>
-            <label className="label">Cost per {item.unit} (₹)</label>
+            <label className="label">Cost per {item.unit} ({currencySymbol})</label>
             <input type="number" min={0} step={0.01} className="input w-full" value={cpu} onChange={e => setCpu(e.target.value)} />
           </div>
           <div>
@@ -37,7 +39,7 @@ export default function AddStockModal({ item, onClose, onSave }: Props) {
           </div>
           {totalCost > 0 && (
             <div className="bg-green-50 rounded-lg p-3 text-green-800 text-sm font-semibold text-center">
-              Total Purchase Cost: ₹{totalCost.toLocaleString('en-IN')}
+              Total Purchase Cost: {formatMoney(totalCost)}
             </div>
           )}
         </div>

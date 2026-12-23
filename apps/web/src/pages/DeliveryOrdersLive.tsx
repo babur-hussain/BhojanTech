@@ -6,6 +6,7 @@ import { api } from '../utils/api';
 import { useBranchStore } from '../store/branchStore';
 import PageLoader from '../components/PageLoader';
 import { toast, confirmDialog } from '../utils/feedback';
+import { formatMoney } from '../utils/format';
 
 export default function DeliveryOrdersLive() {
   const { subscribe } = useSocket();
@@ -181,7 +182,7 @@ export default function DeliveryOrdersLive() {
                         <p className="text-sm text-gray-500">{order.customerPhone}</p>
                       </div>
                       <div className="text-right">
-                        <p className="font-bold text-lg">₹{order.totalAmountINR}</p>
+                        <p className="font-bold text-lg">{formatMoney(order.totalAmountINR || 0)}</p>
                         <p className="text-xs text-gray-400">
                           {order.paymentMode} - {order.paymentStatus}
                         </p>

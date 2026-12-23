@@ -1,8 +1,9 @@
+import { getCurrencyMeta } from '@restaurant/types';
+
 /**
- * Converts an integer amount in paise (or rupees as integer) to Indian words.
- * Returns { english, hindi }
- *
- * e.g. amountInRupees(500) → { english: "Five Hundred Rupees Only", hindi: "पाँच सौ रुपये मात्र" }
+ * Converts a monetary amount to human-readable words.
+ * Supports INR (Crore/Lakh + Hindi translation) and any ISO 4217 currency (Million/Billion + decimal minor unit words).
+ * Calling `amountInWords(amount)` with no currencyCode preserves exact historical INR behavior.
  */
 
 const ones_en = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
@@ -33,12 +34,12 @@ function threeDigit(n: number, ones_arr: string[], tens_arr: string[], hundred: 
   return (h ? ones_arr[h] + ' ' + hundred + (r ? ' ' : '') : '') + twoDigit(r, ones_arr, tens_arr);
 }
 
-function toWordsEN(rupees: number): string {
-  rupees = Math.round(rupees);
-  if (rupees === 0) return 'Zero Rupees Only';
+function integerToWordsIndianEN(n: number): string {
+  let rupees = Math.max(0, Math.floor(n));
+  if (rupees === 0) return 'Zero';
 
   let result = '';
-  if (rupees >= 10_00_00_000) { // crore
+  if (rupees >= 10_00_00_000) {
     result += threeDigit(Math.floor(rupees / 10_00_00_000), ones_en, tens_en, 'Hundred') + ' Crore ';
     rupees %= 10_00_00_000;
   }
@@ -51,11 +52,60 @@ function toWordsEN(rupees: number): string {
     rupees %= 1_000;
   }
   result += threeDigit(rupees, ones_en, tens_en, 'Hundred');
-  return result.trim() + ' Rupees Only';
+  return result.trim();
+}
+
+function integerToWordsWesternEN(n: number): string {
+  let num = Math.max(0, Math.floor(n));
+  if (num === 0) return 'Zero';
+
+  let result = '';
+  if (num >= 1_000_000_000) {
+    result += threeDigit(Math.floor(num / 1_000_000_000), ones_en, tens_en, 'Hundred') + ' Billion ';
+    num %= 1_000_000_000;
+  }
+  if (num >= 1_000_000) {
+    result += threeDigit(Math.floor(num / 1_000_000), ones_en, tens_en, 'Hundred') + ' Million ';
+    num %= 1_000_000;
+  }
+  if (num >= 1_000) {
+    result += threeDigit(Math.floor(num / 1_000), ones_en, tens_en, 'Hundred') + ' Thousand ';
+    num %= 1_000;
+  }
+  result += threeDigit(num, ones_en, tens_en, 'Hundred');
+  return result.trim();
+}
+
+function toWordsEN(amount: number, currencyCode = 'INR'): string {
+  const meta = getCurrencyMeta(currencyCode);
+  const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+
+  if (meta.code === 'INR') {
+    const whole = Math.round(safe);
+    if (whole === 0) return 'Zero Rupees Only';
+    return `${integerToWordsIndianEN(whole)} Rupees Only`;
+  }
+
+  const factor = 10 ** meta.decimals;
+  const totalMinor = Math.round((safe + Number.EPSILON) * factor);
+  const whole = Math.floor(totalMinor / factor);
+  const minor = totalMinor % factor;
+
+  const wholeUnit = whole === 1 ? meta.wordSingular : meta.wordPlural;
+  const wholeText =
+    meta.shortScale === 'INDIAN'
+      ? integerToWordsIndianEN(whole)
+      : integerToWordsWesternEN(whole);
+
+  if (minor > 0 && meta.decimals > 0) {
+    const minorText = integerToWordsWesternEN(minor);
+    return `${wholeText} ${wholeUnit} and ${minorText} ${meta.minorWord} Only`;
+  }
+  return `${wholeText} ${wholeUnit} Only`;
 }
 
 function toWordsHI(rupees: number): string {
-  rupees = Math.round(rupees);
+  rupees = Math.round(Math.max(0, Number.isFinite(rupees) ? rupees : 0));
   if (rupees === 0) return 'शून्य रुपये मात्र';
 
   let result = '';
@@ -75,7 +125,10 @@ function toWordsHI(rupees: number): string {
   return result.trim() + ' रुपये मात्र';
 }
 
-export const amountInWords = (rupees: number) => ({
-  english: toWordsEN(rupees),
-  hindi: toWordsHI(rupees),
-});
+export const amountInWords = (amount: number, currencyCode = 'INR') => {
+  const code = (currencyCode || 'INR').trim().toUpperCase();
+  return {
+    english: toWordsEN(amount, code),
+    hindi: code === 'INR' ? toWordsHI(amount) : '',
+  };
+};

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
 import { toast } from '../../utils/feedback';
+import { getActiveCurrencySymbol } from '../../utils/format';
 
 interface Props { customerId: string; onClose: () => void; onSuccess: () => void; }
 
@@ -44,7 +45,7 @@ export default function AdjustmentModal({ customerId, onClose, onSuccess }: Prop
             </select>
           </div>
           <div>
-            <label className="block text-sm font-bold text-gray-700 mb-1">Amount (₹)</label>
+            <label className="block text-sm font-bold text-gray-700 mb-1">Amount ({getActiveCurrencySymbol()})</label>
             <input type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00"
               className="w-full border border-gray-300 rounded-xl px-4 py-3 text-lg font-bold focus:ring-amber-500 focus:border-amber-500" />
           </div>

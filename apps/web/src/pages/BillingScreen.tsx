@@ -25,6 +25,7 @@ import { useWalletBilling } from '../components/wallet/useWalletBilling';
 import { WalletPanel } from '../components/wallet/WalletPanel';
 import { WalletTopupDialog } from '../components/wallet/WalletTopupDialog';
 import { useAuth } from '../context/AuthContext';
+import { useCurrency } from '../context/CurrencyContext';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
@@ -78,6 +79,16 @@ export default function BillingScreen() {
   const [restaurant, setRestaurant] = useState<any>(null);
 
   const { user } = useAuth();
+  const {
+    currencyCode,
+    currencySymbol,
+    decimals,
+    locale,
+    timezone,
+    taxConfig,
+    formatMoney,
+    computeTaxPreview,
+  } = useCurrency();
   const canWalletTopup = Boolean(
     user?.role === 'OWNER' ||
       user?.role === 'SUPER_OWNER' ||
@@ -476,36 +487,36 @@ export default function BillingScreen() {
     +(couponDiscountFlat + voucherDiscountFlat + tierDiscountFlat + pointsDiscount + manualDiscountFlat).toFixed(2)
   );
 
-  const combinedGstBreakup = useMemo(() => {
-    if (!preview) return [];
-    const slabMap = new Map<number, { taxable: number; cgst: number; sgst: number }>();
-    
-    const discountRatio = combinedSubtotal > 0 ? discountFlat / combinedSubtotal : 0;
-    
-    for (const item of combinedLineItems) {
-      const effectiveLine = item.lineTotal * (1 - discountRatio);
-      const rate = (item.gstSlab ?? 0) / 100;
-      const taxable = +(effectiveLine / (1 + rate)).toFixed(2);
-      const half = +(taxable * rate / 2).toFixed(2);
-      
-      const existing = slabMap.get(item.gstSlab) ?? { taxable: 0, cgst: 0, sgst: 0 };
-      slabMap.set(item.gstSlab, {
-        taxable: +(existing.taxable + taxable).toFixed(2),
-        cgst: +(existing.cgst + half).toFixed(2),
-        sgst: +(existing.sgst + half).toFixed(2),
-      });
-    }
-    
-    return Array.from(slabMap.entries()).map(([slab, v]) => ({
-      slab: slab as 0 | 5 | 12 | 18,
-      taxableAmount: v.taxable,
-      cgst: v.cgst,
-      sgst: v.sgst,
-      total: +(v.taxable + v.cgst + v.sgst).toFixed(2),
-    }));
-  }, [combinedLineItems, combinedSubtotal, discountFlat, preview]);
+  const billTaxPreview = useMemo(
+    () =>
+      computeTaxPreview(
+        combinedLineItems.map((i) => ({
+          unitPrice: i.unitPrice,
+          quantity: i.quantity,
+          taxRate: i.gstSlab ?? taxConfig.defaultRate,
+        })),
+        discountFlat
+      ),
+    [combinedLineItems, discountFlat, computeTaxPreview, taxConfig.defaultRate]
+  );
 
-  const combinedTotalGST = combinedGstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0);
+  const combinedGstBreakup = useMemo(() => {
+    return billTaxPreview.taxBreakup.map((tb) => {
+      const comps = tb.components || [];
+      const cgstComp = comps.find((c) => c.name.toLowerCase().includes('cgst'));
+      const sgstComp = comps.find((c) => c.name.toLowerCase().includes('sgst'));
+      const half = +(tb.taxAmount / 2).toFixed(decimals);
+      return {
+        slab: tb.rate,
+        taxableAmount: tb.taxableAmount,
+        cgst: cgstComp ? cgstComp.amount : half,
+        sgst: sgstComp ? sgstComp.amount : +(tb.taxAmount - half).toFixed(decimals),
+        total: tb.total,
+      };
+    });
+  }, [billTaxPreview.taxBreakup, decimals]);
+
+  const combinedTotalGST = billTaxPreview.totalTax;
 
   // Manual discount >10% approval excludes coupon, tier, and loyalty points discounts
   const needsApproval = preview
@@ -513,11 +524,10 @@ export default function BillingScreen() {
       ? +discountVal > 10
       : combinedSubtotal > 0 && manualDiscountFlat / combinedSubtotal > 0.10
     : false;
-  const afterDiscount = preview ? +(preview.grandTotalINR + additionalSubtotal - discountFlat).toFixed(2) : 0;
-  const finalTotal = Math.max(0, Math.round(afterDiscount));
-  const roundOff = +(finalTotal - afterDiscount).toFixed(2);
+  const finalTotal = preview ? billTaxPreview.grandTotal : 0;
+  const roundOff = billTaxPreview.roundOff;
   const walletAppliedINR = useWallet ? Math.min(effectiveWalletAmount, finalTotal) : 0;
-  const remainingAfterWallet = Math.max(0, +(finalTotal - walletAppliedINR).toFixed(2));
+  const remainingAfterWallet = Math.max(0, +(finalTotal - walletAppliedINR).toFixed(decimals));
 
   useEffect(() => {
     const srcWallet = lastLookupData?.wallet ?? (preview as any)?.wallet ?? null;
@@ -571,15 +581,15 @@ export default function BillingScreen() {
         restaurantName: restaurant?.name || '',
         address: restaurant?.address || '',
         contactNumber: restaurant?.contactNumber || '',
-        gstin: restaurant?.gstin || '',
-        fssai: restaurant?.fssaiNumber || '',
+        gstin: taxConfig.registrationNumber || restaurant?.gstin || '',
+        fssai: taxConfig.secondaryRegNumber || restaurant?.fssaiNumber || '',
         upiId: restaurant?.upiId || '',
         invoiceNumber: 'PROFORMA',
         tableNumber: preview?.order.tableNumber || 'Takeaway',
         waiterName: preview?.order.waiterName || 'Staff',
         paymentMode: paymentMode,
-        date: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-        time: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        date: now.toLocaleDateString(locale, { timeZone: timezone, day: '2-digit', month: 'short', year: 'numeric' }),
+        time: now.toLocaleTimeString(locale, { timeZone: timezone, hour: '2-digit', minute: '2-digit' }),
         items: combinedLineItems.map((li: any) => ({
           name: li.name,
           variantName: li.variantName,
@@ -593,8 +603,16 @@ export default function BillingScreen() {
         roundOff: roundOff,
         grandTotal: finalTotal,
         gstBreakup: combinedGstBreakup,
+        taxBreakup: billTaxPreview.taxBreakup,
         totalGST: combinedTotalGST,
-        amountInWords: toWordsEN(finalTotal),
+        serviceCharge: billTaxPreview.serviceCharge,
+        serviceChargeLabel: taxConfig.serviceChargeLabel,
+        currencyCode,
+        decimals,
+        taxLabel: taxConfig.taxLabel,
+        taxIdLabel: taxConfig.taxIdLabel,
+        taxMode: taxConfig.mode,
+        amountInWords: toWordsEN(finalTotal, currencyCode),
       };
       
       if (preview && preview.order) {
@@ -623,7 +641,7 @@ export default function BillingScreen() {
         return;
       }
       if (paymentMode === 'SPLIT' && splitsTotal !== remainingAfterWallet) {
-        toast.warning(`Split total ₹${splitsTotal} must match remaining total ₹${remainingAfterWallet}`);
+        toast.warning(`Split total ${formatMoney(splitsTotal)} must match remaining total ${formatMoney(remainingAfterWallet)}`);
         return;
       }
       setPaying(true);
@@ -741,10 +759,9 @@ export default function BillingScreen() {
                 <div className="relative">
                   <label className="block text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Mobile Number</label>
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-medium">+91</span>
                     <input
-                      type="tel" maxLength={10}
-                      placeholder="10-digit number"
+                      type="tel" maxLength={18}
+                      placeholder="e.g. +14155550192 or 9876543210"
                       value={customerPhone}
                       onFocus={() => setActiveInput('phone')}
                       onKeyDown={(e) => {
@@ -760,8 +777,8 @@ export default function BillingScreen() {
                           selectSuggestion(suggestions[suggSelectedIndex]);
                         }
                       }}
-                      onChange={e => { setCustomerPhone(e.target.value.replace(/\D/g, '')); setCustomer(null); }}
-                      className="w-full pl-10 pr-10 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition-all"
+                      onChange={e => { setCustomerPhone(e.target.value.replace(/[^\d+]/g, '')); setCustomer(null); }}
+                      className="w-full px-3 pr-10 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition-all"
                     />
                     {(customerLoading || (suggLoading && activeInput === 'phone')) && (
                       <Loader2 size={14} className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-maroon" />
@@ -860,7 +877,7 @@ export default function BillingScreen() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-bold text-gray-900 text-sm truncate">{s.name}</p>
-                        <p className="text-xs text-gray-500 font-medium">+91 {s.phone} · {s.totalVisits || 0} visits · ₹{(s.totalSpend || 0).toLocaleString()} spent</p>
+                        <p className="text-xs text-gray-500 font-medium">{s.phone} · {s.totalVisits || 0} visits · {formatMoney(s.totalSpend || 0)} spent</p>
                       </div>
                       <span className="text-xs bg-maroon text-white px-2 py-1 rounded-md font-bold">Select</span>
                     </button>
@@ -918,7 +935,7 @@ export default function BillingScreen() {
                   <th className="px-4 py-2 text-left">Item</th>
                   <th className="px-4 py-2 text-center">Qty</th>
                   <th className="px-4 py-2 text-right">Rate</th>
-                  <th className="px-4 py-2 text-right">GST%</th>
+                  <th className="px-4 py-2 text-right">{taxConfig.taxLabel || 'Tax'}%</th>
                   <th className="px-4 py-2 text-right">Total</th>
                 </tr>
               </thead>
@@ -932,9 +949,9 @@ export default function BillingScreen() {
                       {item.hindiName && <p className="text-xs text-gray-400">{item.hindiName}</p>}
                     </td>
                     <td className="px-4 py-3 text-center">{item.quantity}</td>
-                    <td className="px-4 py-3 text-right">₹{item.unitPrice}</td>
+                    <td className="px-4 py-3 text-right">{formatMoney(item.unitPrice)}</td>
                     <td className="px-4 py-3 text-right"><span className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded text-xs font-medium">{item.gstSlab}%</span></td>
-                    <td className="px-4 py-3 text-right font-semibold">₹{item.lineTotal}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{formatMoney(item.lineTotal)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -952,7 +969,7 @@ export default function BillingScreen() {
                 <span className="font-bold text-gray-700">Add More Items</span>
                 {additionalCart.length > 0 && (
                   <span className="bg-maroon text-white text-xs font-black px-2 py-0.5 rounded-full">
-                    {additionalCart.reduce((s, c) => s + c.quantity, 0)} items · +₹{additionalSubtotal.toFixed(0)}
+                    {additionalCart.reduce((s, c) => s + c.quantity, 0)} items · +{formatMoney(additionalSubtotal)}
                   </span>
                 )}
               </div>
@@ -995,14 +1012,16 @@ export default function BillingScreen() {
                         className="flex-[2] min-w-0 px-2 py-1.5 border border-orange-200 rounded text-sm focus:outline-none focus:border-maroon"
                       />
                       <input 
-                        type="number" placeholder="₹ Price" value={customItemPrice} onChange={e => setCustomItemPrice(e.target.value)}
+                        type="number" placeholder={`${currencySymbol} Price`} value={customItemPrice} onChange={e => setCustomItemPrice(e.target.value)}
                         className="flex-1 min-w-0 px-2 py-1.5 border border-orange-200 rounded text-sm focus:outline-none focus:border-maroon"
                       />
                       <select 
                         value={customItemGst} onChange={e => setCustomItemGst(e.target.value)}
                         className="w-16 px-1 py-1.5 border border-orange-200 rounded text-sm focus:outline-none focus:border-maroon bg-white"
                       >
-                        <option value="0">0%</option><option value="5">5%</option><option value="12">12%</option><option value="18">18%</option>
+                        {(taxConfig.rates?.length ? taxConfig.rates : [{ rate: 0 }, { rate: 5 }, { rate: 12 }, { rate: 18 }]).map((r) => (
+                          <option key={r.rate} value={String(r.rate)}>{r.rate}%</option>
+                        ))}
                       </select>
                     </div>
                     <button 
@@ -1034,7 +1053,7 @@ export default function BillingScreen() {
                         >
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-gray-800 truncate text-xs">{item.name}</p>
-                            <p className="text-maroon font-bold text-xs">₹{item.priceINR}</p>
+                            <p className="text-maroon font-bold text-xs">{formatMoney(item.priceINR)}</p>
                           </div>
                           {inCart ? (
                             <div className="flex items-center gap-1 ml-2">
@@ -1060,13 +1079,13 @@ export default function BillingScreen() {
                     {additionalCart.map(c => (
                       <div key={c.catalogId} className="flex items-center justify-between text-sm">
                         <span className="text-gray-700 flex-1">{c.name} × {c.quantity}</span>
-                        <span className="font-semibold text-gray-800">₹{(c.priceINR * c.quantity).toFixed(2)}</span>
+                        <span className="font-semibold text-gray-800">{formatMoney(c.priceINR * c.quantity)}</span>
                         <button onClick={() => setAdditionalCart(cart => cart.filter(item => item.catalogId !== c.catalogId))} className="ml-2 text-red-400 hover:text-red-600"><X size={14} /></button>
                       </div>
                     ))}
                     <div className="flex justify-between font-black text-maroon pt-1 border-t text-sm">
                       <span>Additional Subtotal</span>
-                      <span>₹{additionalSubtotal.toFixed(2)}</span>
+                      <span>{formatMoney(additionalSubtotal)}</span>
                     </div>
                   </div>
                 )}
@@ -1074,29 +1093,41 @@ export default function BillingScreen() {
             )}
           </div>
 
-          {/* GST Breakup */}
+          {/* Tax Breakup */}
+          {taxConfig.mode !== 'NONE' && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="bg-gray-50 px-4 py-3 border-b"><h2 className="font-bold text-gray-700">GST Breakup (HSN: 9963)</h2></div>
+            <div className="bg-gray-50 px-4 py-3 border-b">
+              <h2 className="font-bold text-gray-700">
+                {taxConfig.mode === 'INDIA_GST' ? 'GST Breakup (HSN: 9963)' : `${taxConfig.taxLabel || 'Tax'} Breakdown`}
+              </h2>
+            </div>
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b text-gray-500 text-xs uppercase tracking-wide">
-                <tr><th className="px-4 py-2 text-left">Slab</th><th className="px-4 py-2 text-right">Taxable Amt</th><th className="px-4 py-2 text-right">CGST (½)</th><th className="px-4 py-2 text-right">SGST (½)</th><th className="px-4 py-2 text-right">Total GST</th></tr>
+                <tr>
+                  <th className="px-4 py-2 text-left">Rate</th>
+                  <th className="px-4 py-2 text-right">Taxable Amt</th>
+                  <th className="px-4 py-2 text-right">{taxConfig.components?.[0]?.name || 'CGST'}</th>
+                  <th className="px-4 py-2 text-right">{taxConfig.components?.[1]?.name || (taxConfig.mode === 'INDIA_GST' ? 'SGST' : 'Split')}</th>
+                  <th className="px-4 py-2 text-right">Total {taxConfig.taxLabel || 'Tax'}</th>
+                </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {combinedGstBreakup.map((g, i) => (
+                {billTaxPreview.taxBreakup.map((tb, i) => (
                   <tr key={i}>
-                    <td className="px-4 py-3 font-medium">@{g.slab}%</td>
-                    <td className="px-4 py-3 text-right">₹{g.taxableAmount.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right text-blue-600">₹{g.cgst.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right text-purple-600">₹{g.sgst.toFixed(2)}</td>
-                    <td className="px-4 py-3 text-right font-semibold">₹{(g.cgst + g.sgst).toFixed(2)}</td>
+                    <td className="px-4 py-3 font-medium">@{tb.rate}%</td>
+                    <td className="px-4 py-3 text-right">{formatMoney(tb.taxableAmount)}</td>
+                    <td className="px-4 py-3 text-right text-blue-600">{formatMoney(tb.components?.[0]?.amount ?? tb.taxAmount)}</td>
+                    <td className="px-4 py-3 text-right text-purple-600">{tb.components?.[1] ? formatMoney(tb.components[1].amount) : '—'}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{formatMoney(tb.taxAmount)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot className="bg-gray-50 border-t">
-                <tr><td className="px-4 py-2 font-bold" colSpan={4}>Total GST</td><td className="px-4 py-2 text-right font-bold text-maroon">₹{combinedTotalGST.toFixed(2)}</td></tr>
+                <tr><td className="px-4 py-2 font-bold" colSpan={4}>Total {taxConfig.taxLabel || 'Tax'}</td><td className="px-4 py-2 text-right font-bold text-maroon">{formatMoney(combinedTotalGST)}</td></tr>
               </tfoot>
             </table>
           </div>
+          )}
 
           {/* Promo Coupon */}
           <CouponPanel
@@ -1182,12 +1213,12 @@ export default function BillingScreen() {
               <div className="mt-4 space-y-3">
                 <div className="flex gap-3">
                   <select value={discountType} onChange={e => setDcType(e.target.value as any)} className="border rounded px-3 py-2 text-sm">
-                    <option value="PERCENT">% Percentage</option><option value="FLAT">₹ Flat Amount</option>
+                    <option value="PERCENT">% Percentage</option><option value="FLAT">{currencySymbol} Flat Amount</option>
                   </select>
                   <input type="number" min="0" value={discountVal} onChange={e => setDcVal(e.target.value)}
-                    placeholder={discountType === 'PERCENT' ? '0–100%' : 'Amount in ₹'} className="flex-1 border rounded px-3 py-2 text-sm" />
+                    placeholder={discountType === 'PERCENT' ? '0–100%' : `Amount in ${currencySymbol}`} className="flex-1 border rounded px-3 py-2 text-sm" />
                 </div>
-                {discountVal && <div className="flex items-center gap-2 text-green-700 text-sm bg-green-50 rounded px-3 py-2"><CheckCircle size={14} /> Discount: ₹{discountFlat.toFixed(2)}</div>}
+                {discountVal && <div className="flex items-center gap-2 text-green-700 text-sm bg-green-50 rounded px-3 py-2"><CheckCircle size={14} /> Discount: {formatMoney(discountFlat)}</div>}
                 {needsApproval && (
                   <div className="border border-yellow-300 bg-yellow-50 rounded p-3">
                     <div className="flex items-center gap-2 text-yellow-800 text-sm font-medium mb-2"><AlertTriangle size={14} /> Discount &gt;10% requires Manager approval</div>
@@ -1206,19 +1237,34 @@ export default function BillingScreen() {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="bg-maroon text-white px-4 py-3"><h2 className="font-bold">Bill Summary</h2></div>
             <div className="p-4 space-y-2 text-sm">
-              <div className="flex justify-between text-gray-600"><span>Sub-total (incl. GST)</span><span>₹{combinedSubtotal.toFixed(2)}</span></div>
-              {discountFlat > 0 && <div className="flex justify-between text-green-600"><span>Discount</span><span>−₹{discountFlat.toFixed(2)}</span></div>}
-              <div className="flex justify-between text-gray-400 text-xs"><span>Round-off</span><span>{roundOff >= 0 ? '+' : ''}₹{roundOff.toFixed(2)}</span></div>
-              <div className="flex justify-between font-bold text-xl text-maroon border-t pt-3 mt-2"><span>Total</span><span>₹{finalTotal}</span></div>
+              <div className="flex justify-between text-gray-600">
+                <span>
+                  {taxConfig.mode === 'NONE'
+                    ? 'Sub-total'
+                    : taxConfig.pricingMode === 'EXCLUSIVE'
+                      ? 'Sub-total'
+                      : `Sub-total (incl. ${taxConfig.taxLabel || 'Tax'})`}
+                </span>
+                <span>{formatMoney(combinedSubtotal)}</span>
+              </div>
+              {taxConfig.pricingMode === 'EXCLUSIVE' && combinedTotalGST > 0 && (
+                <div className="flex justify-between text-gray-600"><span>{taxConfig.taxLabel || 'Tax'}</span><span>+{formatMoney(combinedTotalGST)}</span></div>
+              )}
+              {billTaxPreview.serviceCharge > 0 && (
+                <div className="flex justify-between text-gray-600"><span>{taxConfig.serviceChargeLabel || 'Service Charge'}</span><span>+{formatMoney(billTaxPreview.serviceCharge)}</span></div>
+              )}
+              {discountFlat > 0 && <div className="flex justify-between text-green-600"><span>Discount</span><span>−{formatMoney(discountFlat)}</span></div>}
+              <div className="flex justify-between text-gray-400 text-xs"><span>Round-off</span><span>{roundOff >= 0 ? '+' : '−'}{formatMoney(Math.abs(roundOff))}</span></div>
+              <div className="flex justify-between font-bold text-xl text-maroon border-t pt-3 mt-2"><span>Total</span><span>{formatMoney(finalTotal)}</span></div>
               {walletAppliedINR > 0 && (
                 <>
-                  <div className="flex justify-between text-emerald-700 font-semibold"><span>Store Wallet</span><span>−₹{walletAppliedINR.toFixed(2)}</span></div>
-                  <div className="flex justify-between font-bold text-gray-900"><span>Balance Due</span><span>₹{remainingAfterWallet}</span></div>
+                  <div className="flex justify-between text-emerald-700 font-semibold"><span>Store Wallet</span><span>−{formatMoney(walletAppliedINR)}</span></div>
+                  <div className="flex justify-between font-bold text-gray-900"><span>Balance Due</span><span>{formatMoney(remainingAfterWallet)}</span></div>
                 </>
               )}
               <p className="text-xs text-gray-400 italic">
-                ({discountFlat > 0 ? `After ₹${discountFlat} discount · ` : ''}
-                CGST ₹{combinedGstBreakup.reduce((s, g) => s + g.cgst, 0).toFixed(2)} + SGST ₹{combinedGstBreakup.reduce((s, g) => s + g.sgst, 0).toFixed(2)})
+                ({discountFlat > 0 ? `After ${formatMoney(discountFlat)} discount · ` : ''}
+                {taxConfig.taxLabel || 'Tax'} {formatMoney(combinedTotalGST)})
               </p>
             </div>
           </div>
@@ -1294,17 +1340,17 @@ export default function BillingScreen() {
                   <span className="text-sm font-bold text-gray-700 flex items-center gap-2">
                     <Banknote size={18} className="text-emerald-600" /> Cash Tendered
                   </span>
-                  <span className="text-xs font-semibold text-gray-500">Collect ₹{finalTotal}</span>
+                  <span className="text-xs font-semibold text-gray-500">Collect {formatMoney(finalTotal)}</span>
                 </div>
                 <div className="relative">
-                  <span className="absolute inset-y-0 left-3 flex items-center text-gray-500 font-bold">₹</span>
+                  <span className="absolute inset-y-0 left-3 flex items-center text-gray-500 font-bold">{currencySymbol}</span>
                   <input
                     type="number"
                     min="0"
-                    placeholder={`Enter cash received (₹${finalTotal})`}
+                    placeholder={`Enter cash received (${formatMoney(finalTotal)})`}
                     value={cashReceived}
                     onChange={(e) => setCash(e.target.value)}
-                    className="w-full pl-8 pr-3 py-2.5 border border-gray-300 rounded-lg text-base font-bold text-gray-900 focus:ring-2 focus:ring-maroon outline-none"
+                    className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-base font-bold text-gray-900 focus:ring-2 focus:ring-maroon outline-none"
                   />
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1315,14 +1361,14 @@ export default function BillingScreen() {
                   >
                     Exact
                   </button>
-                  {[100, 500, 2000].map((note) => (
+                  {(currencyCode === 'INR' ? [100, 500, 2000] : [20, 50, 100]).map((note) => (
                     <button
                       key={note}
                       type="button"
                       onClick={() => setCash(String(note))}
                       className="py-1.5 px-2 rounded-lg text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200"
                     >
-                      ₹{note}
+                      {formatMoney(note, 0)}
                     </button>
                   ))}
                 </div>
@@ -1335,7 +1381,7 @@ export default function BillingScreen() {
                     }`}
                   >
                     <span>{changeDue >= 0 ? 'Change Due' : 'Short By'}</span>
-                    <span>₹{Math.abs(changeDue).toFixed(2)}</span>
+                    <span>{formatMoney(Math.abs(changeDue))}</span>
                   </div>
                 )}
               </div>
@@ -1345,7 +1391,7 @@ export default function BillingScreen() {
           {paymentMode === 'ADVANCE' && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 text-center space-y-2">
               <Wallet size={48} className="text-gray-300 mx-auto" />
-              <p className="text-sm text-gray-500">Deduct ₹{finalTotal} from Customer Balance</p>
+              <p className="text-sm text-gray-500">Deduct {formatMoney(finalTotal)} from Customer Balance</p>
               {!customerPhone && (
                 <p className="text-xs text-red-500 mt-2 font-bold">⚠️ Customer phone required for balance payment</p>
               )}
@@ -1354,7 +1400,7 @@ export default function BillingScreen() {
 
           {paymentMode === 'UPI' && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 text-center space-y-3">
-              <p className="text-sm text-gray-500">Collect ₹{finalTotal} via UPI</p>
+              <p className="text-sm text-gray-500">Collect {formatMoney(finalTotal)} via UPI</p>
               <input type="text" placeholder="UPI Transaction ID (optional)" value={upiRef} onChange={e => setUpiRef(e.target.value)} className="w-full border rounded px-3 py-2 text-sm" />
             </div>
           )}
@@ -1362,7 +1408,7 @@ export default function BillingScreen() {
           {paymentMode === 'CARD' && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 text-center space-y-2">
               <CreditCard size={48} className="text-gray-300 mx-auto" />
-              <p className="text-sm text-gray-500">Swipe / insert card for ₹{finalTotal}</p>
+              <p className="text-sm text-gray-500">Swipe / insert card for {formatMoney(finalTotal)}</p>
               <p className="text-xs text-gray-400">Mark as paid after terminal approval</p>
             </div>
           )}
@@ -1376,15 +1422,15 @@ export default function BillingScreen() {
                     <option value="CASH">Cash</option><option value="CARD">Card</option><option value="UPI">UPI</option>
                   </select>
                   <div className="relative flex-1">
-                    <span className="absolute inset-y-0 left-2 flex items-center text-gray-500 text-sm">₹</span>
-                    <input type="number" value={sp.amountINR || ''} onChange={e => updateSplit(i, 'amountINR', +e.target.value)} className="w-full pl-6 border rounded px-2 py-2 text-sm" />
+                    <span className="absolute inset-y-0 left-2 flex items-center text-gray-500 text-sm">{currencySymbol}</span>
+                    <input type="number" value={sp.amountINR || ''} onChange={e => updateSplit(i, 'amountINR', +e.target.value)} className="w-full pl-8 border rounded px-2 py-2 text-sm" />
                   </div>
                   <button onClick={() => removeSplit(i)} className="text-red-400 hover:text-red-600">✕</button>
                 </div>
               ))}
               <button onClick={addSplit} className="text-sm text-saffron hover:underline">+ Add payment</button>
               <div className={`text-sm font-semibold text-right ${splitsTotal === remainingAfterWallet ? 'text-green-600' : 'text-red-500'}`}>
-                Collected: ₹{splitsTotal} / ₹{remainingAfterWallet}
+                Collected: {formatMoney(splitsTotal)} / {formatMoney(remainingAfterWallet)}
               </div>
             </div>
           )}

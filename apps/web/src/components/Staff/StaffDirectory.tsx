@@ -3,13 +3,14 @@ import { UserRole } from '@restaurant/types';
 import {
   Plus, Phone, Edit2, ArrowRightLeft, Trash2, X, Search, Filter,
   Mail, MapPin, Shield, CreditCard, Heart, Clock, ChevronRight,
-  IndianRupee, Calendar, User, AlertCircle, CheckCircle
+  DollarSign, Calendar, User, AlertCircle, CheckCircle
 } from 'lucide-react';
 import { useBranchStore } from '../../store/branchStore';
 import { api } from '../../utils/api';
 import StaffLedgerModal from './StaffLedgerModal';
 import { ManagePermissionsModal } from './ManagePermissionsModal';
 import { toast, confirmDialog } from '../../utils/feedback';
+import { formatMoney, shortMoney, getActiveCurrencySymbol } from '../../utils/format';
 
 const ROLE_COLORS: Record<string, string> = {
   SUPER_OWNER: 'bg-purple-100 text-purple-700',
@@ -314,9 +315,9 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                   <div className="flex justify-between text-xs text-gray-500 pt-2 border-t">
                     <span>Joined {new Date(s.joiningDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</span>
                     <span className="font-semibold text-gray-700">
-                      ₹{s.salaryType === 'MONTHLY'
-                        ? `${(s.salaryAmount / 1000).toFixed(0)}K/mo`
-                        : `${s.salaryAmount}/day`}
+                      {s.salaryType === 'MONTHLY'
+                        ? `${shortMoney(s.salaryAmount)}/mo`
+                        : `${formatMoney(s.salaryAmount)}/day`}
                     </span>
                   </div>
                   {s.currentShift && (
@@ -326,7 +327,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                   )}
                   {(s.totalAdvances > 0) && (
                     <div className="text-xs text-orange-600 font-medium flex items-center gap-1">
-                      <AlertCircle size={12} /> Advance: ₹{s.totalAdvances.toLocaleString('en-IN')}
+                      <AlertCircle size={12} /> Advance: {formatMoney(s.totalAdvances)}
                     </div>
                   )}
                 </div>
@@ -379,7 +380,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
               <DetailRow label="Role" value={ROLE_LABELS[detailStaff.role] || detailStaff.role} />
               {detailStaff.designation && <DetailRow label="Designation" value={detailStaff.designation} />}
               <DetailRow label="Joined" value={new Date(detailStaff.joiningDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} />
-              <DetailRow label="Salary" value={`₹${detailStaff.salaryAmount?.toLocaleString('en-IN')} / ${detailStaff.salaryType === 'MONTHLY' ? 'month' : 'day'}`} />
+              <DetailRow label="Salary" value={`${formatMoney(detailStaff.salaryAmount || 0)} / ${detailStaff.salaryType === 'MONTHLY' ? 'month' : 'day'}`} />
             </DetailSection>
 
             {/* Attendance Summary */}
@@ -404,10 +405,10 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
 
             {/* Advance Balance / Ledger */}
             {detailStaff.advanceBalance !== undefined && (
-              <DetailSection title="Ledger & Advances" icon={<IndianRupee size={14} />}>
+              <DetailSection title="Ledger & Advances" icon={<DollarSign size={14} />}>
                 <div className={`rounded-lg p-3 text-center ${detailStaff.advanceBalance > 0 ? 'bg-orange-50 border border-orange-200' : 'bg-green-50 border border-green-200'}`}>
                   <p className={`text-2xl font-black ${detailStaff.advanceBalance > 0 ? 'text-orange-600' : 'text-green-600'}`}>
-                    ₹{detailStaff.advanceBalance.toLocaleString('en-IN')}
+                    {formatMoney(detailStaff.advanceBalance)}
                   </p>
                   <p className="text-xs text-gray-500 mt-0.5">
                     {detailStaff.advanceBalance > 0 ? 'Outstanding Advance Balance' : 'No Active Advances'}
@@ -455,7 +456,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                   <div key={s._id} className="flex justify-between items-center text-xs py-1.5 border-b border-gray-100 last:border-0">
                     <span className="text-gray-700 font-medium">{s.month}</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold">₹{s.netPayable.toLocaleString('en-IN')}</span>
+                      <span className="font-semibold">{formatMoney(s.netPayable)}</span>
                       {s.isPaid
                         ? <span className="text-green-600 flex items-center gap-1"><CheckCircle size={12} /> Paid</span>
                         : <div className="flex items-center gap-1.5">
@@ -522,7 +523,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
             <div className="flex border-b text-xs">
               {[
                 { key: 'basic', label: 'Basic Info', icon: <User size={12} /> },
-                { key: 'salary', label: 'Salary & Role', icon: <IndianRupee size={12} /> },
+                { key: 'salary', label: 'Salary & Role', icon: <DollarSign size={12} /> },
                 { key: 'emergency', label: 'Emergency', icon: <Heart size={12} /> },
                 { key: 'bank', label: 'Bank Details', icon: <CreditCard size={12} /> },
               ].map(t => (
@@ -577,7 +578,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                         <option value="DAILY">Daily Wage</option>
                       </select>
                     </div>
-                    <FormField label={form.salaryType === 'MONTHLY' ? 'Monthly (₹)' : 'Daily (₹)'} type="number"
+                    <FormField label={form.salaryType === 'MONTHLY' ? `Monthly (${getActiveCurrencySymbol()})` : `Daily (${getActiveCurrencySymbol()})`} type="number"
                       value={form.salaryAmount} onChange={v => setForm(p => ({ ...p, salaryAmount: v }))} />
                   </div>
                 </>

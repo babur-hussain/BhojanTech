@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Calculator, CheckCircle, Download, Plus, X, IndianRupee,
-  FileText, CreditCard, Clock, AlertCircle, ChevronDown, ChevronUp, Printer
-} from 'lucide-react';
+import { Calculator, CheckCircle, Download, Plus, X, DollarSign, FileText, CreditCard, Clock, AlertCircle, ChevronDown, ChevronUp, Printer } from 'lucide-react';
 import { api } from '../../utils/api';
 import PageLoader from '../PageLoader';
 import { toast, confirmDialog } from '../../utils/feedback';
+import { formatMoney, getActiveCurrencySymbol } from '../../utils/format';
 
 interface Props { staff: any[]; }
 
@@ -192,20 +190,20 @@ export default function PayrollView({ staff }: Props) {
         </table>
         <p class="section-title">EARNINGS</p>
         <table>
-          <tr><th>Description</th><th>Amount (₹)</th></tr>
-          <tr><td>Base Salary (${esc(sal.salaryType)})</td><td>${esc(sal.baseSalary.toLocaleString('en-IN'))}</td></tr>
+          <tr><th>Description</th><th>Amount (${esc(getActiveCurrencySymbol())})</th></tr>
+          <tr><td>Base Salary (${esc(sal.salaryType)})</td><td>${esc(formatMoney(sal.baseSalary))}</td></tr>
           <tr><td>Working Days</td><td>${esc(sal.totalWorkingDays)}</td></tr>
           <tr><td>Present Days</td><td>${esc(sal.presentDays)} ${sal.halfDays > 0 ? `(+${esc(sal.halfDays)} half)` : ''}</td></tr>
         </table>
         <p class="section-title">DEDUCTIONS</p>
         <table>
-          <tr><th>Description</th><th>Amount (₹)</th></tr>
-          <tr><td>Absence Deductions (${esc(sal.absentDays)} days)</td><td>${esc(sal.deductions.toLocaleString('en-IN'))}</td></tr>
-          <tr><td>Advance Deductions</td><td>${esc(sal.advances.toLocaleString('en-IN'))}</td></tr>
-          ${advanceDeductions.map((a: any) => `<tr><td style="padding-left:30px;color:#888">↳ ${esc(new Date(a.date).toLocaleDateString('en-IN'))} — ${esc(a.reason || 'Advance')}</td><td style="color:#888">${esc(a.amount.toLocaleString('en-IN'))}</td></tr>`).join('')}
+          <tr><th>Description</th><th>Amount (${esc(getActiveCurrencySymbol())})</th></tr>
+          <tr><td>Absence Deductions (${esc(sal.absentDays)} days)</td><td>${esc(formatMoney(sal.deductions))}</td></tr>
+          <tr><td>Advance Deductions</td><td>${esc(formatMoney(sal.advances))}</td></tr>
+          ${advanceDeductions.map((a: any) => `<tr><td style="padding-left:30px;color:#888">↳ ${esc(new Date(a.date).toLocaleDateString())} — ${esc(a.reason || 'Advance')}</td><td style="color:#888">${esc(formatMoney(a.amount))}</td></tr>`).join('')}
         </table>
         <table>
-          <tr class="total"><td>NET PAYABLE</td><td>₹${esc(sal.netPayable.toLocaleString('en-IN'))}</td></tr>
+          <tr class="total"><td>NET PAYABLE</td><td>${esc(formatMoney(sal.netPayable))}</td></tr>
         </table>
         <p>Status: <span class="${sal.isPaid ? 'paid-badge' : 'pending-badge'}">${sal.isPaid ? 'PAID' : 'PENDING'}</span>
         ${sal.isPaid ? ` | Paid on: ${esc(new Date(sal.paidDate).toLocaleDateString('en-IN'))}` : ''}</p>
@@ -256,10 +254,10 @@ export default function PayrollView({ staff }: Props) {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: 'Total Payable', value: `₹${totalPayable.toLocaleString('en-IN')}`, color: 'bg-blue-50 text-blue-700 border-blue-200' },
-          { label: 'Total Paid', value: `₹${totalPaid.toLocaleString('en-IN')}`, color: 'bg-green-50 text-green-700 border-green-200' },
-          { label: 'Pending', value: `₹${totalPending.toLocaleString('en-IN')}`, color: 'bg-amber-50 text-amber-700 border-amber-200' },
-          { label: 'Advances Deducted', value: `₹${totalAdvances.toLocaleString('en-IN')}`, color: 'bg-orange-50 text-orange-700 border-orange-200' },
+          { label: 'Total Payable', value: formatMoney(totalPayable), color: 'bg-blue-50 text-blue-700 border-blue-200' },
+          { label: 'Total Paid', value: formatMoney(totalPaid), color: 'bg-green-50 text-green-700 border-green-200' },
+          { label: 'Pending', value: formatMoney(totalPending), color: 'bg-amber-50 text-amber-700 border-amber-200' },
+          { label: 'Advances Deducted', value: formatMoney(totalAdvances), color: 'bg-orange-50 text-orange-700 border-orange-200' },
         ].map(c => (
           <div key={c.label} className={`rounded-xl border p-3 ${c.color}`}>
             <p className="text-xs opacity-70">{c.label}</p>
@@ -275,7 +273,7 @@ export default function PayrollView({ staff }: Props) {
             <h3 className="font-bold text-orange-800 text-sm flex items-center gap-2">
               <CreditCard size={15} /> All Advance Payments
               {allAdvances && <span className="text-xs font-normal text-orange-600">
-                (Active: ₹{allAdvances.totalActiveAmount?.toLocaleString('en-IN') || 0})
+                (Active: {formatMoney(allAdvances.totalActiveAmount || 0)})
               </span>}
             </h3>
           </div>
@@ -294,7 +292,7 @@ export default function PayrollView({ staff }: Props) {
                 {allAdvances.advances.map((a: any) => (
                   <tr key={a._id} className="hover:bg-orange-50/50">
                     <td className="px-4 py-2 font-medium text-gray-800">{a.staffName}</td>
-                    <td className="px-4 py-2 font-bold text-orange-700">₹{a.amount.toLocaleString('en-IN')}</td>
+                    <td className="px-4 py-2 font-bold text-orange-700">{formatMoney(a.amount)}</td>
                     <td className="px-4 py-2 text-gray-500 text-xs">{a.reason || '—'}</td>
                     <td className="px-4 py-2 text-gray-500 text-xs">{new Date(a.date).toLocaleDateString('en-IN')}</td>
                     <td className="px-4 py-2">
@@ -350,20 +348,20 @@ export default function PayrollView({ staff }: Props) {
                   <td className="px-4 py-3 text-green-600 font-semibold">{r.presentDays + (r.halfDays * 0.5)}</td>
                   <td className="px-4 py-3 text-red-500">{r.absentDays}</td>
                   <td className="px-4 py-3 text-blue-500">{r.halfDays}</td>
-                  <td className="px-4 py-3">₹{r.baseSalary.toLocaleString('en-IN')}</td>
-                  <td className="px-4 py-3 text-red-500">{r.deductions > 0 ? `-₹${r.deductions.toLocaleString('en-IN')}` : '—'}</td>
+                  <td className="px-4 py-3">{formatMoney(r.baseSalary)}</td>
+                  <td className="px-4 py-3 text-red-500">{r.deductions > 0 ? `-${formatMoney(r.deductions)}` : '—'}</td>
                   <td className="px-4 py-3">
                     {r.advances > 0 ? (
                       <button onClick={() => setExpandedRow(expandedRow === r._id ? null : r._id)}
                         className="flex items-center gap-1 text-orange-600 font-semibold hover:text-orange-800">
-                        -₹{r.advances.toLocaleString('en-IN')}
+                        -{formatMoney(r.advances)}
                         {expandedRow === r._id ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                       </button>
                     ) : (
                       <span className="text-gray-300">—</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 font-black text-lg">₹{r.netPayable.toLocaleString('en-IN')}</td>
+                  <td className="px-4 py-3 font-black text-lg">{formatMoney(r.netPayable)}</td>
                   <td className="px-4 py-3">
                     {r.isPaid
                       ? <span className="flex items-center gap-1 text-xs text-green-600 font-semibold"><CheckCircle size={12}/> Paid</span>
@@ -387,7 +385,7 @@ export default function PayrollView({ staff }: Props) {
                   <tr className="bg-orange-50">
                     <td colSpan={10} className="px-6 py-3">
                       <p className="text-xs font-semibold text-orange-700 mb-1">Advance Deductions for {r.staffName}:</p>
-                      <p className="text-xs text-gray-500">Total ₹{r.advances.toLocaleString('en-IN')} deducted from salary this month</p>
+                      <p className="text-xs text-gray-500">Total {formatMoney(r.advances)} deducted from salary this month</p>
                     </td>
                   </tr>
                 )}
@@ -405,7 +403,7 @@ export default function PayrollView({ staff }: Props) {
             <tfoot className="bg-gray-50 border-t">
               <tr>
                 <td colSpan={7} className="px-4 py-3 font-bold text-gray-600 text-right">Total</td>
-                <td className="px-4 py-3 font-black text-maroon text-lg">₹{totalPayable.toLocaleString('en-IN')}</td>
+                <td className="px-4 py-3 font-black text-maroon text-lg">{formatMoney(totalPayable)}</td>
                 <td colSpan={2}/>
               </tr>
             </tfoot>
@@ -419,7 +417,7 @@ export default function PayrollView({ staff }: Props) {
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b flex items-center gap-3">
               <div className="w-9 h-9 rounded-full bg-orange-100 text-orange-600 flex justify-center items-center">
-                <IndianRupee size={18} />
+                <DollarSign size={18} />
               </div>
               <div>
                 <h2 className="font-bold text-gray-800 text-lg">Give Advance Payment</h2>
@@ -439,7 +437,7 @@ export default function PayrollView({ staff }: Props) {
                 </select>
               </div>
               <div>
-                <label className="label">Amount (₹)</label>
+                <label className="label">Amount ({getActiveCurrencySymbol()})</label>
                 <input type="number" className="input w-full" placeholder="5000"
                   value={advanceForm.amount} onChange={e => setAdvanceForm(p => ({ ...p, amount: e.target.value }))} />
               </div>
@@ -453,9 +451,9 @@ export default function PayrollView({ staff }: Props) {
                   <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
                   <div>
                     <p className="font-semibold">This advance will be automatically deducted when payroll is calculated.</p>
-                    <p className="mt-1">Current outstanding advances for this staff: ₹{
-                      (staff.find(s => (s.id || s._id) === advanceForm.staffId)?.totalAdvances || 0).toLocaleString('en-IN')
-                    }</p>
+                    <p className="mt-1">Current outstanding advances for this staff: {formatMoney(
+                      staff.find(s => (s.id || s._id) === advanceForm.staffId)?.totalAdvances || 0
+                    )}</p>
                   </div>
                 </div>
               )}
@@ -512,7 +510,7 @@ export default function PayrollView({ staff }: Props) {
                 <table className="w-full text-sm">
                   <tbody className="divide-y">
                     <tr><td className="py-2 text-gray-600">Base Salary ({slipData.salary.salaryType})</td>
-                      <td className="py-2 text-right font-semibold">₹{slipData.salary.baseSalary.toLocaleString('en-IN')}</td></tr>
+                      <td className="py-2 text-right font-semibold">{formatMoney(slipData.salary.baseSalary)}</td></tr>
                     <tr><td className="py-2 text-gray-600">Working Days</td>
                       <td className="py-2 text-right">{slipData.salary.totalWorkingDays}</td></tr>
                     <tr><td className="py-2 text-gray-600">Present Days</td>
@@ -529,13 +527,13 @@ export default function PayrollView({ staff }: Props) {
                 <table className="w-full text-sm">
                   <tbody className="divide-y">
                     <tr><td className="py-2 text-gray-600">Absence Deduction</td>
-                      <td className="py-2 text-right text-red-500 font-semibold">-₹{slipData.salary.deductions.toLocaleString('en-IN')}</td></tr>
+                      <td className="py-2 text-right text-red-500 font-semibold">-{formatMoney(slipData.salary.deductions)}</td></tr>
                     <tr><td className="py-2 text-gray-600">Advance Deductions</td>
-                      <td className="py-2 text-right text-orange-500 font-semibold">-₹{slipData.salary.advances.toLocaleString('en-IN')}</td></tr>
+                      <td className="py-2 text-right text-orange-500 font-semibold">-{formatMoney(slipData.salary.advances)}</td></tr>
                     {slipData.advanceDeductions?.map((a: any, i: number) => (
                       <tr key={i} className="text-xs">
-                        <td className="py-1.5 pl-6 text-gray-400">↳ {new Date(a.date).toLocaleDateString('en-IN')} — {a.reason || 'Advance'}</td>
-                        <td className="py-1.5 text-right text-gray-400">₹{a.amount.toLocaleString('en-IN')}</td>
+                        <td className="py-1.5 pl-6 text-gray-400">↳ {new Date(a.date).toLocaleDateString()} — {a.reason || 'Advance'}</td>
+                        <td className="py-1.5 text-right text-gray-400">{formatMoney(a.amount)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -546,7 +544,7 @@ export default function PayrollView({ staff }: Props) {
               <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-lg p-4 border border-green-200">
                 <div className="flex justify-between items-center">
                   <span className="text-sm font-bold text-gray-700">NET PAYABLE</span>
-                  <span className="text-2xl font-black text-green-700">₹{slipData.salary.netPayable.toLocaleString('en-IN')}</span>
+                  <span className="text-2xl font-black text-green-700">{formatMoney(slipData.salary.netPayable)}</span>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
                   {slipData.salary.isPaid ? (

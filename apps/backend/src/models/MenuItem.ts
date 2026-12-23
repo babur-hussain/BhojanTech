@@ -15,7 +15,8 @@ export interface IMenuItem extends Document {
   description?: string;
   isVeg: boolean;
   variants: IItemVariant[];
-  gstSlab: 0 | 5 | 12 | 18;
+  gstSlab: number;
+  taxExempt?: boolean;
   isAvailable: boolean;
   isAvailableOnline: boolean;
   isBestseller: boolean;
@@ -54,7 +55,8 @@ const MenuItemSchema: Schema = new Schema(
         specialPriceINR: { type: Number },
       },
     ],
-    gstSlab: { type: Number, enum: [0, 5, 12, 18], required: true },
+    gstSlab: { type: Number, min: 0, max: 100, required: true, default: 0 },
+    taxExempt: { type: Boolean, default: false },
     isAvailable: { type: Boolean, default: true },
     isAvailableOnline: { type: Boolean, default: true },
     isBestseller: { type: Boolean, default: false },

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Gift, Plus, Sparkles, X, ChevronDown, ChevronUp } from 'lucide-react';
 import type { AppliedVoucherInfo, SuggestedFreeItem } from './useRewardBilling';
+import { formatMoney } from '../../utils/format';
 
 interface VoucherPanelProps {
   voucherCodeInput: string;
@@ -51,7 +52,7 @@ export function VoucherPanel({
         {appliedVoucher && (
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 flex items-center gap-1">
             <Sparkles size={11} />
-            {appliedVoucher.code} (−₹{appliedVoucher.discountINR.toFixed(2)})
+            {appliedVoucher.code} (−{formatMoney(appliedVoucher.discountINR)})
             {!disabled && (
               <button type="button" onClick={onRemove} title="Remove voucher" className="ml-1 hover:opacity-75">
                 <X size={12} />

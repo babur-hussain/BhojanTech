@@ -35,7 +35,7 @@ const RetailItemSchema: Schema = new Schema(
     costPriceINR: { type: Number, min: 0 },
     mrp:          { type: Number, min: 0 },
     taxInclusive: { type: Boolean, default: true },
-    gstSlab:      { type: Number, enum: [0, 5, 12, 18, 28], default: 18 },
+    gstSlab:      { type: Number, min: 0, max: 100, default: 0 },
     unit:         { type: String, default: 'pcs', trim: true },
     stock:        { type: Number, default: 0, min: 0 },
     lowStockAlert:{ type: Number, default: 5 },

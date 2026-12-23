@@ -1,6 +1,7 @@
 import React from 'react';
 import { Wallet, ShieldCheck, AlertCircle, PlusCircle, Lock } from 'lucide-react';
 import type { WalletLookupSummary } from './useWalletBilling';
+import { formatMoney, getActiveCurrencySymbol } from '../../utils/format';
 
 interface WalletPanelProps {
   walletSummary: WalletLookupSummary | null;
@@ -67,7 +68,7 @@ export const WalletPanel: React.FC<WalletPanelProps> = ({
           <div className="min-w-0">
             <div className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
               Store Wallet
-              <span className="text-emerald-700">₹{walletSummary.availableINR.toFixed(2)} avail</span>
+              <span className="text-emerald-700">{formatMoney(walletSummary.availableINR)} avail</span>
               {isFrozen && (
                 <span className="inline-flex items-center gap-0.5 text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-bold">
                   <Lock size={10} /> FROZEN
@@ -75,8 +76,8 @@ export const WalletPanel: React.FC<WalletPanelProps> = ({
               )}
             </div>
             <div className="text-[11px] text-gray-500">
-              Paid ₹{walletSummary.paidINR} · Gift ₹{walletSummary.giftINR} · Bonus ₹{walletSummary.bonusINR}
-              {walletSummary.heldINR > 0 ? ` · Held ₹${walletSummary.heldINR}` : ''}
+              Paid {formatMoney(walletSummary.paidINR)} · Gift {formatMoney(walletSummary.giftINR)} · Bonus {formatMoney(walletSummary.bonusINR)}
+              {walletSummary.heldINR > 0 ? ` · Held ${formatMoney(walletSummary.heldINR)}` : ''}
             </div>
           </div>
         </div>
@@ -114,7 +115,7 @@ export const WalletPanel: React.FC<WalletPanelProps> = ({
       {useWallet && !isFrozen && !branchBlocked && (
         <div className="pt-2 border-t border-gray-100 space-y-2">
           <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold text-gray-600 shrink-0">Use Amount (₹)</label>
+            <label className="text-xs font-semibold text-gray-600 shrink-0">Use Amount ({getActiveCurrencySymbol()})</label>
             <input
               type="number"
               min="0"
@@ -137,10 +138,10 @@ export const WalletPanel: React.FC<WalletPanelProps> = ({
               onClick={() => onWalletAmountChange(String(maxUsable))}
               className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded border border-emerald-200"
             >
-              Max (₹{maxUsable})
+              Max ({formatMoney(maxUsable)})
             </button>
             <span className="ml-auto text-xs font-semibold text-gray-600">
-              Remaining due: <b className="text-gray-900">₹{remainingBill.toFixed(2)}</b>
+              Remaining due: <b className="text-gray-900">{formatMoney(remainingBill)}</b>
             </span>
           </div>
 
@@ -156,7 +157,7 @@ export const WalletPanel: React.FC<WalletPanelProps> = ({
               ) : !otpRequested ? (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-amber-900 font-semibold">
-                    OTP required above ₹{walletSummary.otpThresholdINR} wallet spend
+                    OTP required above {formatMoney(walletSummary.otpThresholdINR ?? 0)} wallet spend
                   </span>
                   <button
                     type="button"

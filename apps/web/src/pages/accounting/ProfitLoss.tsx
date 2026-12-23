@@ -3,9 +3,11 @@ import PageLoader from '../../components/PageLoader';
 import { api } from '../../utils/api';
 import { useBranchStore } from '../../store/branchStore';
 import { RefreshCw, Download, PiggyBank } from 'lucide-react';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export default function ProfitLoss() {
     const { selectedBranchId } = useBranchStore();
+    const { formatMoney, taxConfig } = useCurrency();
     const [data, setData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [month, setMonth] = useState(new Date().getMonth() + 1);
@@ -109,19 +111,19 @@ export default function ProfitLoss() {
                 <div className="bg-white rounded-xl shadow border border-gray-200 p-8">
                     {/* Revenue */}
                     <div className="mb-6">
-                        <h3 className="text-lg font-bold text-gray-800 border-b pb-2 mb-3">1. Revenue Summary (Net of GST)</h3>
+                        <h3 className="text-lg font-bold text-gray-800 border-b pb-2 mb-3">1. Revenue Summary (Net of {taxConfig.taxLabel || 'Tax'})</h3>
                         <div className="space-y-2 text-sm">
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Dine-In & Takeaway</span>
-                                <span className="font-medium">₹{data?.revenue?.dineIn?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.revenue?.dineIn || 0)}</span>
                             </div>
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Online Delivery Platforms</span>
-                                <span className="font-medium">₹{data?.revenue?.online?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.revenue?.online || 0)}</span>
                             </div>
                             <div className="flex justify-between pt-2 border-t font-semibold text-base py-1 bg-green-50 px-2 rounded mt-2">
                                 <span className="text-green-800">Total Operational Revenue</span>
-                                <span className="text-green-800">₹{data?.revenue?.total?.toFixed(2) || '0.00'}</span>
+                                <span className="text-green-800">{formatMoney(data?.revenue?.total || 0)}</span>
                             </div>
                         </div>
                     </div>
@@ -132,11 +134,11 @@ export default function ProfitLoss() {
                         <div className="space-y-2 text-sm">
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Raw Materials Consumed</span>
-                                <span className="font-medium">₹{data?.cogs?.rawMaterials?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.cogs?.rawMaterials || 0)}</span>
                             </div>
                             <div className="flex justify-between pt-2 border-t font-semibold text-base py-1 bg-yellow-50 px-2 rounded mt-2">
                                 <span className="text-yellow-800">Gross Profit</span>
-                                <span className="text-yellow-800">₹{data?.cogs?.grossProfit?.toFixed(2) || '0.00'}</span>
+                                <span className="text-yellow-800">{formatMoney(data?.cogs?.grossProfit || 0)}</span>
                             </div>
                             <div className="flex justify-between px-2 text-xs text-gray-500">
                                 <span>Gross Margin</span>
@@ -151,31 +153,31 @@ export default function ProfitLoss() {
                         <div className="space-y-2 text-sm">
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Staff Salaries & Wages</span>
-                                <span className="font-medium">₹{data?.opex?.salaries?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.opex?.salaries || 0)}</span>
                             </div>
                             <div className="flex justify-between">
-                                <span className="text-gray-600">Zomato/Swiggy Commissions</span>
-                                <span className="font-medium">₹{data?.opex?.commissions?.toFixed(2) || '0.00'}</span>
+                                <span className="text-gray-600">Delivery Partner Commissions</span>
+                                <span className="font-medium">{formatMoney(data?.opex?.commissions || 0)}</span>
                             </div>
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Rent</span>
-                                <span className="font-medium">₹{data?.opex?.rent?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.opex?.rent || 0)}</span>
                             </div>
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Utilities (Electricity/Water)</span>
-                                <span className="font-medium">₹{data?.opex?.utilities?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.opex?.utilities || 0)}</span>
                             </div>
                             <div className="flex justify-between">
-                                <span className="text-gray-600">Marketing & SMS</span>
-                                <span className="font-medium">₹{data?.opex?.marketing?.toFixed(2) || '0.00'}</span>
+                                <span className="text-gray-600">Marketing &amp; Messaging</span>
+                                <span className="font-medium">{formatMoney(data?.opex?.marketing || 0)}</span>
                             </div>
                             <div className="flex justify-between">
                                 <span className="text-gray-600">Miscellaneous</span>
-                                <span className="font-medium">₹{data?.opex?.miscellaneous?.toFixed(2) || '0.00'}</span>
+                                <span className="font-medium">{formatMoney(data?.opex?.miscellaneous || 0)}</span>
                             </div>
                             <div className="flex justify-between pt-2 border-t font-semibold text-base py-1 bg-red-50 px-2 rounded mt-2">
                                 <span className="text-red-800">Total Operating Expenses</span>
-                                <span className="text-red-800">₹{data?.opex?.total?.toFixed(2) || '0.00'}</span>
+                                <span className="text-red-800">{formatMoney(data?.opex?.total || 0)}</span>
                             </div>
                         </div>
                     </div>
@@ -184,7 +186,7 @@ export default function ProfitLoss() {
                     <div className="pt-6 border-t-4 border-maroon">
                         <div className="flex justify-between font-bold text-xl py-2 px-3 bg-maroon text-white rounded">
                             <span>EBITDA (Net Operating Income)</span>
-                            <span>₹{data?.ebitda?.toFixed(2) || '0.00'}</span>
+                            <span>{formatMoney(data?.ebitda || 0)}</span>
                         </div>
                         <p className="text-xs text-gray-400 mt-2 text-right">Earnings Before Interest, Taxes, Depreciation, and Amortization.</p>
                     </div>

@@ -1,7 +1,8 @@
 import React from 'react';
-import { GSTSlabBreakup, InvoiceLineItem, PaymentMode } from '@restaurant/types';
+import { GSTSlabBreakup, InvoiceLineItem, PaymentMode, TaxRateBreakup, formatCurrencyAmount, getCurrencyMeta } from '@restaurant/types';
 import { getMediaUrl } from '../../utils/api';
 import { UpiQrCode } from '../UpiQrCode';
+import { useCurrency } from '../../context/CurrencyContext';
 
 interface RestaurantInfo {
   name: string;
@@ -18,8 +19,17 @@ interface Props {
     order: { tableNumber: string; waiterName: string };
     lineItems: InvoiceLineItem[];
     gstBreakup: GSTSlabBreakup[];
+    taxBreakup?: TaxRateBreakup[];
     subtotalINR: number;
     totalGSTINR: number;
+    serviceChargeINR?: number;
+    serviceChargeLabel?: string;
+    currencyCode?: string;
+    taxLabel?: string;
+    taxIdLabel?: string;
+    taxMode?: string;
+    taxPricingMode?: string;
+    totalInWords?: string;
   };
   finalTotal: number;
   discountFlat: number;
@@ -34,14 +44,25 @@ interface Props {
 export default function InvoicePrint({
   preview, finalTotal, discountFlat, roundOff, paymentMode, invoiceNumber, restaurant, customerName, customerPhone
 }: Props) {
+  const { currencyCode: ctxCurrencyCode, locale: ctxLocale, timezone: ctxTimezone, taxConfig } = useCurrency();
+  const curCode = (preview.currencyCode || ctxCurrencyCode || 'INR').toUpperCase();
+  const curMeta = getCurrencyMeta(curCode);
+  const dec = curMeta.decimals;
+  const fmt = (v: number) => formatCurrencyAmount(v, curCode, { decimals: dec, locale: curCode === ctxCurrencyCode ? ctxLocale : curMeta.locale });
+  const taxLabel = preview.taxLabel || taxConfig.taxLabel || 'GST';
+  const taxIdLabel = preview.taxIdLabel || taxConfig.taxIdLabel || 'GSTIN';
+  const taxMode = preview.taxMode || taxConfig.mode || 'INDIA_GST';
+  const taxPricingMode = preview.taxPricingMode || taxConfig.pricingMode || 'INCLUSIVE';
+
   const now = new Date();
-  const dateStr = now.toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' });
-  const timeStr = now.toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
+  const dateStr = now.toLocaleDateString(curCode === ctxCurrencyCode ? ctxLocale : curMeta.locale, { timeZone: ctxTimezone, day:'2-digit', month:'short', year:'numeric' });
+  const timeStr = now.toLocaleTimeString(curCode === ctxCurrencyCode ? ctxLocale : curMeta.locale, { timeZone: ctxTimezone, hour:'2-digit', minute:'2-digit' });
 
-  const totalWords = toWordsEN(finalTotal);
-  const totalHindi = toWordsHI(finalTotal);
+  const totalWords = preview.totalInWords || toWordsEN(finalTotal, curCode);
+  const totalHindi = curCode === 'INR' ? toWordsHI(finalTotal) : '';
 
-  const totalGST = preview.gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0);
+  const totalGST = preview.totalGSTINR ?? preview.gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0);
+  const useGenericTaxBreakup = Array.isArray(preview.taxBreakup) && preview.taxBreakup.length > 0 && taxMode !== 'INDIA_GST';
 
   return (
     <div className="bg-white shadow-2xl rounded-sm border border-gray-200 mx-auto relative overflow-hidden" style={{ width: '302px' }}>
@@ -88,8 +109,8 @@ export default function InvoicePrint({
           {restaurant.contactNumber && (
             <div className="text-xs text-gray-700 font-semibold mt-0.5">Ph: {restaurant.contactNumber}</div>
           )}
-          <div className="text-xs text-gray-700 mt-1">GSTIN: {restaurant.gstin}</div>
-          <div className="text-xs text-gray-700">FSSAI: {restaurant.fssai}</div>
+          {restaurant.gstin && <div className="text-xs text-gray-700 mt-1">{taxIdLabel}: {restaurant.gstin}</div>}
+          {restaurant.fssai && <div className="text-xs text-gray-700">{curCode === 'INR' ? 'FSSAI' : 'License'}: {restaurant.fssai}</div>}
         </div>
 
         <DottedLine />
@@ -144,7 +165,10 @@ export default function InvoicePrint({
               </div>
               <div className="flex justify-between text-[10px] text-gray-500 pl-1 mt-0.5">
                 <span>{item.hindiName || ''}</span>
-                <span>HSN:{item.hsnCode} | GST:{item.gstSlab}%</span>
+                <span>
+                  {curCode === 'INR' && item.hsnCode ? `HSN:${item.hsnCode} | ` : ''}
+                  {taxMode !== 'NONE' ? `${taxLabel}:${item.gstSlab}%` : 'Tax Exempt'}
+                </span>
               </div>
             </div>
           ))}
@@ -154,80 +178,119 @@ export default function InvoicePrint({
 
         {/* ── Subtotal / Discount / Totals ────────────────────────────── */}
         <div className="my-2 space-y-1">
-          <Row label="Sub-total" value={`₹${preview.subtotalINR.toFixed(2)}`} />
-          {discountFlat > 0 && <Row label="Discount" value={`-₹${discountFlat.toFixed(2)}`} />}
-          {roundOff !== 0 && <Row label="Round-off" value={`${roundOff > 0 ? '+' : ''}₹${roundOff.toFixed(2)}`} small />}
+          <Row label="Sub-total" value={fmt(preview.subtotalINR)} />
+          {discountFlat > 0 && <Row label="Discount" value={`-${fmt(discountFlat)}`} />}
+          {preview.serviceChargeINR && preview.serviceChargeINR > 0 ? (
+            <Row label={preview.serviceChargeLabel || 'Service Charge'} value={fmt(preview.serviceChargeINR)} />
+          ) : null}
+          {taxPricingMode === 'EXCLUSIVE' && totalGST > 0 ? (
+            <Row label={taxLabel} value={fmt(totalGST)} />
+          ) : null}
+          {roundOff !== 0 && <Row label="Round-off" value={`${roundOff > 0 ? '+' : ''}${fmt(roundOff)}`} small />}
         </div>
         
         <div className="border-t-2 border-black border-dashed pt-2 pb-1 mt-1">
           <div className="flex justify-between items-center font-black text-lg">
             <span>TOTAL PAYABLE</span>
-            <span>₹{finalTotal}</span>
+            <span>{fmt(finalTotal)}</span>
           </div>
         </div>
 
         <DottedLine />
 
-        {/* ── GST Breakup ─────────────────────────────────────────────── */}
-        <div className="mt-3">
-          <div className="text-[11px] font-bold uppercase tracking-wider mb-1 text-center">Tax Summary</div>
-          <div className="flex text-[9px] font-bold border-b border-gray-400 pb-1 mb-1">
-            <span className="flex-1">Slab</span>
-            <span className="flex-[1.5] text-right">Taxable</span>
-            <span className="flex-1 text-right">CGST</span>
-            <span className="flex-1 text-right">SGST</span>
-            <span className="flex-[1.5] text-right">Total Tax</span>
-          </div>
-          {preview.gstBreakup.map((g, i) => (
-            <div key={i} className="flex text-[10px] my-0.5">
-              <span className="flex-1 font-semibold">{g.slab}%</span>
-              <span className="flex-[1.5] text-right">{g.taxableAmount.toFixed(2)}</span>
-              <span className="flex-1 text-right">{g.cgst.toFixed(2)}</span>
-              <span className="flex-1 text-right">{g.sgst.toFixed(2)}</span>
-              <span className="flex-[1.5] text-right">{(g.cgst+g.sgst).toFixed(2)}</span>
+        {/* ── Tax Breakup ─────────────────────────────────────────────── */}
+        {taxMode !== 'NONE' && totalGST > 0 && (
+          <>
+            <div className="mt-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider mb-1 text-center">
+                {taxLabel} Summary
+              </div>
+              {useGenericTaxBreakup ? (
+                <>
+                  <div className="flex text-[9px] font-bold border-b border-gray-400 pb-1 mb-1">
+                    <span className="flex-1">Rate</span>
+                    <span className="flex-[1.5] text-right">Taxable</span>
+                    <span className="flex-[2] text-right">Breakdown</span>
+                    <span className="flex-[1.5] text-right">Total Tax</span>
+                  </div>
+                  {(preview.taxBreakup || []).map((tb, i) => (
+                    <div key={i} className="flex text-[10px] my-0.5">
+                      <span className="flex-1 font-semibold">{tb.rate}%</span>
+                      <span className="flex-[1.5] text-right">{tb.taxableAmount.toFixed(dec)}</span>
+                      <span className="flex-[2] text-right truncate">
+                        {(tb.components || []).map((c) => `${c.name} ${c.amount.toFixed(dec)}`).join(' · ')}
+                      </span>
+                      <span className="flex-[1.5] text-right">{tb.taxAmount.toFixed(dec)}</span>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <div className="flex text-[9px] font-bold border-b border-gray-400 pb-1 mb-1">
+                    <span className="flex-1">Slab</span>
+                    <span className="flex-[1.5] text-right">Taxable</span>
+                    <span className="flex-1 text-right">CGST</span>
+                    <span className="flex-1 text-right">SGST</span>
+                    <span className="flex-[1.5] text-right">Total Tax</span>
+                  </div>
+                  {preview.gstBreakup.map((g, i) => (
+                    <div key={i} className="flex text-[10px] my-0.5">
+                      <span className="flex-1 font-semibold">{g.slab}%</span>
+                      <span className="flex-[1.5] text-right">{g.taxableAmount.toFixed(dec)}</span>
+                      <span className="flex-1 text-right">{g.cgst.toFixed(dec)}</span>
+                      <span className="flex-1 text-right">{g.sgst.toFixed(dec)}</span>
+                      <span className="flex-[1.5] text-right">{(g.cgst + g.sgst).toFixed(dec)}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+              <div className="flex justify-between text-[10px] font-bold mt-1 pt-1 border-t border-gray-300">
+                <span>Total {taxLabel} {taxPricingMode === 'INCLUSIVE' ? 'Included' : 'Added'}</span>
+                <span>{fmt(totalGST)}</span>
+              </div>
             </div>
-          ))}
-          <div className="flex justify-between text-[10px] font-bold mt-1 pt-1 border-t border-gray-300">
-            <span>Total GST Included</span>
-            <span>₹{totalGST.toFixed(2)}</span>
-          </div>
-        </div>
 
-        <DottedLine />
+            <DottedLine />
+          </>
+        )}
 
         {/* ── Total in Words ──────────────────────────────────────────── */}
         <div className="text-[10px] italic text-center text-gray-700 my-3 leading-tight space-y-1">
           <div>{totalWords}</div>
-          <div>{totalHindi}</div>
+          {totalHindi && <div>{totalHindi}</div>}
         </div>
 
         <DottedLine />
 
         {/* ── UPI QR & Footer ─────────────────────────────────────────── */}
         <div className="text-center mt-4 space-y-1">
-          {/* Live UPI QR Code */}
-          <div className="mb-4">
-            {restaurant.upiId ? (
-              <>
-                <div className="inline-block p-1 bg-white border-2 border-black rounded-lg">
-                  <UpiQrCode
-                    upiId={restaurant.upiId}
-                    payeeName={restaurant.name}
-                    amountINR={Number(finalTotal)}
-                    size={96}
-                    className="w-24 h-24"
-                  />
-                </div>
-                <div className="text-[10px] font-bold mt-1">Scan to Pay via UPI</div>
-                <div className="text-[9px] text-gray-500 font-mono">{restaurant.upiId}</div>
-              </>
-            ) : (
-              <div className="text-[10px] text-gray-400 italic">UPI not configured</div>
-            )}
-          </div>
+          {/* Live UPI QR Code (India / INR) */}
+          {curCode === 'INR' && (
+            <div className="mb-4">
+              {restaurant.upiId ? (
+                <>
+                  <div className="inline-block p-1 bg-white border-2 border-black rounded-lg">
+                    <UpiQrCode
+                      upiId={restaurant.upiId}
+                      payeeName={restaurant.name}
+                      amountINR={Number(finalTotal)}
+                      size={96}
+                      className="w-24 h-24"
+                    />
+                  </div>
+                  <div className="text-[10px] font-bold mt-1">Scan to Pay via UPI</div>
+                  <div className="text-[9px] text-gray-500 font-mono">{restaurant.upiId}</div>
+                </>
+              ) : (
+                <div className="text-[10px] text-gray-400 italic">UPI not configured</div>
+              )}
+            </div>
+          )}
 
           <div className="font-bold text-sm tracking-wide">THANK YOU!</div>
-          <div className="font-bold text-sm tracking-wide">धन्यवाद, फिर पधारें! 🙏</div>
+          <div className="font-bold text-sm tracking-wide">
+            {curCode === 'INR' ? 'धन्यवाद, फिर पधारें! 🙏' : 'Please visit us again!'}
+          </div>
           
           <div className="mt-4 flex flex-col items-center">
              {/* Mock Barcode using a font or border trick */}
@@ -274,14 +337,23 @@ function threeEn(n: number): string {
   const h = Math.floor(n/100), r = n%100;
   return (h ? ones_en[h]+' Hundred ' : '') + twoEn(r);
 }
-function toWordsEN(n: number): string {
-  n = Math.round(n);
-  if (!n) return 'Zero Rupees Only';
+function toWordsEN(n: number, currencyCode = 'INR'): string {
+  const code = (currencyCode || 'INR').toUpperCase();
+  const meta = getCurrencyMeta(code);
+  const intVal = Math.round(n);
+  if (!intVal) return `Zero ${meta.wordPlural} Only`;
   let r = '';
-  if (n >= 1e7) { r += threeEn(Math.floor(n/1e7))+' Crore '; n %= 1e7; }
-  if (n >= 1e5) { r += threeEn(Math.floor(n/1e5))+' Lakh '; n %= 1e5; }
-  if (n >= 1e3) { r += threeEn(Math.floor(n/1e3))+' Thousand '; n %= 1e3; }
-  return (r + threeEn(n)).trim() + ' Rupees Only';
+  let rem = intVal;
+  if (meta.shortScale === 'INDIAN') {
+    if (rem >= 1e7) { r += threeEn(Math.floor(rem / 1e7)) + ' Crore '; rem %= 1e7; }
+    if (rem >= 1e5) { r += threeEn(Math.floor(rem / 1e5)) + ' Lakh '; rem %= 1e5; }
+  } else {
+    if (rem >= 1e9) { r += threeEn(Math.floor(rem / 1e9)) + ' Billion '; rem %= 1e9; }
+    if (rem >= 1e6) { r += threeEn(Math.floor(rem / 1e6)) + ' Million '; rem %= 1e6; }
+  }
+  if (rem >= 1e3) { r += threeEn(Math.floor(rem / 1e3)) + ' Thousand '; rem %= 1e3; }
+  const unitWord = intVal === 1 ? meta.wordSingular : meta.wordPlural;
+  return (r + threeEn(rem)).trim() + ` ${unitWord} Only`;
 }
 
 const ones_hi = ['','एक','दो','तीन','चार','पाँच','छह','सात','आठ','नौ','दस','ग्यारह','बारह','तेरह','चौदह','पंद्रह','सोलह','सत्रह','अठारह','उन्नीस'];

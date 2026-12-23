@@ -8,6 +8,7 @@ import {
 import { api } from '../utils/api';
 import { useSocket } from '../hooks/useSocket';
 import { useBranchStore } from '../store/branchStore';
+import { formatMoney } from '../utils/format';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -104,7 +105,7 @@ function OrderCard({ order, onClick }: { order: any; onClick: () => void }) {
               <span className="text-gray-700 truncate font-medium">{item.quantity}× {item.name}</span>
               {item.variantName && <span className="text-gray-400 text-xs flex-shrink-0">({item.variantName})</span>}
             </div>
-            <span className="text-gray-500 text-xs flex-shrink-0 ml-2">₹{(item.priceAtOrderTime * item.quantity).toLocaleString()}</span>
+            <span className="text-gray-500 text-xs flex-shrink-0 ml-2">{formatMoney(item.priceAtOrderTime * item.quantity)}</span>
           </div>
         ))}
         {itemCount > 3 && (
@@ -127,7 +128,7 @@ function OrderCard({ order, onClick }: { order: any; onClick: () => void }) {
           )}
         </div>
         <span className="font-black text-gray-900 text-base">
-          ₹{order.totalAmountINR?.toLocaleString('en-IN') || '0'}
+          {formatMoney(order.totalAmountINR || 0)}
         </span>
       </div>
     </div>
@@ -177,7 +178,7 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-gray-50 rounded-xl p-3 text-center">
               <p className="text-xs text-gray-500 mb-1">Bill Amount</p>
-              <p className="text-xl font-black text-gray-900">₹{order.totalAmountINR?.toLocaleString('en-IN')}</p>
+              <p className="text-xl font-black text-gray-900">{formatMoney(order.totalAmountINR || 0)}</p>
             </div>
             <div className="bg-gray-50 rounded-xl p-3 text-center">
               <p className="text-xs text-gray-500 mb-1">Status</p>
@@ -202,7 +203,7 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
                       <span className="font-semibold text-sm text-gray-800">{item.quantity}× {item.name}</span>
                       {item.variantName && <span className="text-xs text-gray-400">({item.variantName})</span>}
                     </div>
-                    <span className="text-sm font-bold text-gray-700">₹{(item.priceAtOrderTime * item.quantity).toLocaleString()}</span>
+                    <span className="text-sm font-bold text-gray-700">{formatMoney(item.priceAtOrderTime * item.quantity)}</span>
                   </div>
                 ))}
               </div>
@@ -225,7 +226,7 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
                       {item.variantName && <span className="text-xs text-gray-400">({item.variantName})</span>}
                       {item.notes && <span className="text-xs bg-yellow-200 text-yellow-800 px-1.5 py-0.5 rounded font-semibold">📝 {item.notes}</span>}
                     </div>
-                    <span className="text-sm font-bold text-gray-700">₹{(item.priceAtOrderTime * item.quantity).toLocaleString()}</span>
+                    <span className="text-sm font-bold text-gray-700">{formatMoney(item.priceAtOrderTime * item.quantity)}</span>
                   </div>
                 ))}
               </div>
@@ -462,7 +463,7 @@ export default function LiveOrders() {
           <div className="p-2.5 bg-green-50 rounded-xl"><Activity size={20} className="text-green-600" /></div>
           <div>
             <p className="text-xs text-gray-400 font-medium">Live Tab Value</p>
-            <p className="text-2xl font-black text-gray-900">₹{totalRevenue.toLocaleString('en-IN')}</p>
+            <p className="text-2xl font-black text-gray-900">{formatMoney(totalRevenue)}</p>
           </div>
         </div>
       </div>

@@ -18,6 +18,7 @@ import {
 import { toast } from '../../utils/feedback';
 import { Permission, UserRole } from '@restaurant/types';
 import { api } from '../../utils/api';
+import { formatMoney } from '../../utils/format';
 import { useAuth } from '../../context/AuthContext';
 import { resolveEffectivePermissions } from '../../config/navigation';
 import { useLoyaltyClub } from './LoyaltyClubContext';
@@ -531,7 +532,7 @@ export const OpsReadinessTab: React.FC = () => {
                       )}
                       {inc.shortfallINR > 0 && (
                         <span className="text-red-600 font-bold">
-                          Shortfall: ₹{inc.shortfallINR}
+                          Shortfall: {formatMoney(inc.shortfallINR)}
                         </span>
                       )}
                       <span className="text-gray-400">
@@ -830,8 +831,7 @@ export const OpsReadinessTab: React.FC = () => {
                 {reissueCodeModal.code || `****${reissueCodeModal.giftCard?.codeLast4 || ''}`}
               </p>
               <p className="text-[11px] text-gray-600 mt-1">
-                Face Value: ₹{reissueCodeModal.giftCard?.faceValueINR} · Balance: ₹
-                {reissueCodeModal.giftCard?.balanceINR}
+                Face Value: {formatMoney(reissueCodeModal.giftCard?.faceValueINR ?? 0)} · Balance: {formatMoney(reissueCodeModal.giftCard?.balanceINR ?? 0)}
               </p>
             </div>
             <div className="flex justify-end gap-2">

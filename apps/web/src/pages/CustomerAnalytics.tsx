@@ -11,11 +11,12 @@ import {
   UserCheck, Repeat, ArrowRight, Phone,
 } from 'lucide-react';
 import { api } from '../utils/api';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function fmtInr(n: number | undefined | null) {
-  return '₹' + (n ?? 0).toLocaleString('en-IN');
+  return formatMoney(n ?? 0);
 }
 
 const SEGMENT_META: Record<string, { color: string; bg: string; icon: React.ReactNode; desc: string }> = {
@@ -292,7 +293,7 @@ export default function CustomerAnalytics() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis yAxisId="left" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                <YAxis yAxisId="right" orientation="right" tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+                <YAxis yAxisId="right" orientation="right" tickFormatter={v => `${getActiveCurrencySymbol()}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip content={<ChartTooltip />} />
                 <Bar yAxisId="left" dataKey="count" fill="#7c3aed" radius={[6, 6, 0, 0]} />
                 <Line yAxisId="right" type="monotone" dataKey="revenue" stroke="#16a34a" strokeWidth={2.5} dot={{ r: 4, fill: '#16a34a' }} activeDot={{ r: 6 }} />

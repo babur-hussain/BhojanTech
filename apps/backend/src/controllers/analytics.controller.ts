@@ -11,6 +11,8 @@ import { PurchaseLog } from '../models/PurchaseLog';
 import { redis } from '../config/redis';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { formatISTDateIN, getISTDateISO, getISTDateParts, getISTDayRange, getISTMonthISO, getISTMonthRange, shiftISTMonthISO } from '../utils/istDate';
+import { getZonedMonthRange } from '../utils/timezoneDate';
+import { resolveOutletContext } from '../utils/outletContext';
 import { sanitizeSpreadsheetCell } from '../utils/security';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -406,44 +408,68 @@ export const revenueByCategory = async (req: AuthRequest, res: Response) => {
 export const gstReport = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const month = (req.query.month as string) || getISTMonthISO();
-    const { start, end } = monthRange(month);
-
     const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
+    const outletCtx = await resolveOutletContext(rid.toString(), bId === 'all' || bId.includes(',') ? null : bId);
+    const month = (req.query.month as string) || getISTMonthISO();
+    const { start, end } = getZonedMonthRange(month, outletCtx.timezone);
+
     const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } })
-      .select('createdAt invoiceNumber tableNumber grandTotalINR totalGSTINR gstBreakup')
+      .select('createdAt invoiceNumber tableNumber grandTotalINR totalGSTINR gstBreakup taxBreakup currencyCode taxLabel')
       .lean();
 
-    // Aggregate by slab
-    const slabMap: Record<number, { taxable: number; cgst: number; sgst: number; count: number }> = {};
-    invoices.forEach(inv => {
-      inv.gstBreakup.forEach(g => {
-        if (!slabMap[g.slab]) slabMap[g.slab] = { taxable: 0, cgst: 0, sgst: 0, count: 0 };
-        slabMap[g.slab].taxable += g.taxableAmount;
-        slabMap[g.slab].cgst += g.cgst;
-        slabMap[g.slab].sgst += g.sgst;
-        slabMap[g.slab].count += 1;
-      });
+    // Aggregate by slab (legacy & modern)
+    const slabMap: Record<number, { taxable: number; cgst: number; sgst: number; totalTax: number; count: number }> = {};
+    invoices.forEach((inv: any) => {
+      if (Array.isArray(inv.taxBreakup) && inv.taxBreakup.length > 0) {
+        inv.taxBreakup.forEach((tb: any) => {
+          const r = Number(tb.rate || 0);
+          if (!slabMap[r]) slabMap[r] = { taxable: 0, cgst: 0, sgst: 0, totalTax: 0, count: 0 };
+          const comps = Array.isArray(tb.components) ? tb.components : [];
+          const cgst = comps.find((c: any) => String(c.id || '').toLowerCase() === 'cgst')?.amount ?? (tb.totalTax || 0) / 2;
+          const sgst = comps.find((c: any) => String(c.id || '').toLowerCase() === 'sgst')?.amount ?? (tb.totalTax || 0) / 2;
+          slabMap[r].taxable += tb.taxableAmount || 0;
+          slabMap[r].cgst += cgst;
+          slabMap[r].sgst += sgst;
+          slabMap[r].totalTax += tb.totalTax || 0;
+          slabMap[r].count += 1;
+        });
+      } else {
+        (inv.gstBreakup || []).forEach((g: any) => {
+          if (!slabMap[g.slab]) slabMap[g.slab] = { taxable: 0, cgst: 0, sgst: 0, totalTax: 0, count: 0 };
+          slabMap[g.slab].taxable += g.taxableAmount;
+          slabMap[g.slab].cgst += g.cgst;
+          slabMap[g.slab].sgst += g.sgst;
+          slabMap[g.slab].totalTax += (g.cgst || 0) + (g.sgst || 0);
+          slabMap[g.slab].count += 1;
+        });
+      }
     });
 
     const totalGST = invoices.reduce((s, i) => s + i.totalGSTINR, 0);
 
     return res.json({
       month,
+      outletMeta: {
+        currencyCode: outletCtx.currencyCode,
+        currencySymbol: outletCtx.currencySymbol,
+        decimals: outletCtx.decimals,
+        taxConfig: outletCtx.taxConfig,
+      },
       totalInvoices: invoices.length,
-      totalRevenue: +invoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(2),
-      totalGST: +totalGST.toFixed(2),
-      totalCGST: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(2),
-      totalSGST: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(2),
+      totalRevenue: +invoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(outletCtx.decimals),
+      totalGST: +totalGST.toFixed(outletCtx.decimals),
+      totalCGST: +invoices.reduce((s, i) => s + (i.gstBreakup || []).reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(outletCtx.decimals),
+      totalSGST: +invoices.reduce((s, i) => s + (i.gstBreakup || []).reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(outletCtx.decimals),
       slabBreakup: Object.entries(slabMap).map(([slab, v]) => ({ slab: +slab, ...v })),
       invoices: invoices.map(i => ({
         date: formatISTDateIN(i.createdAt as Date),
         invoiceNumber: i.invoiceNumber,
         tableNumber: i.tableNumber,
         grandTotal: i.grandTotalINR,
-        taxableAmount: i.gstBreakup.reduce((s, g) => s + g.taxableAmount, 0),
-        cgst: i.gstBreakup.reduce((s, g) => s + g.cgst, 0),
-        sgst: i.gstBreakup.reduce((s, g) => s + g.sgst, 0),
+        taxableAmount: (i.gstBreakup || []).reduce((s, g) => s + g.taxableAmount, 0),
+        cgst: (i.gstBreakup || []).reduce((s, g) => s + g.cgst, 0),
+        sgst: (i.gstBreakup || []).reduce((s, g) => s + g.sgst, 0),
         totalGST: i.totalGSTINR,
         hsnCode: '9963',
       })),
@@ -451,94 +477,147 @@ export const gstReport = async (req: AuthRequest, res: Response) => {
   } catch { return res.status(500).json({ error: 'Server error' }); }
 };
 
-// ─── Excel GST Export (GSTR-1 format) ────────────────────────────────────────
+// ─── Excel Tax / GST Export ──────────────────────────────────────────────────
 
 export const exportGSTExcel = async (req: AuthRequest, res: Response) => {
   try {
     const rid = new mongoose.Types.ObjectId(req.user!.restaurantId);
-    const month = (req.query.month as string) || getISTMonthISO();
-    const { start, end } = monthRange(month);
-
     const query = getBaseQuery(req);
+    const bId = getBranchCacheKey(req, query);
+    const outletCtx = await resolveOutletContext(rid.toString(), bId === 'all' || bId.includes(',') ? null : bId);
+    const month = (req.query.month as string) || getISTMonthISO();
+    const { start, end } = getZonedMonthRange(month, outletCtx.timezone);
+
     const invoices = await Invoice.find({ ...query, createdAt: { $gte: start, $lte: end } })
-      .select('createdAt invoiceNumber tableNumber grandTotalINR totalGSTINR gstBreakup lineItems.quantity')
+      .select('createdAt invoiceNumber tableNumber grandTotalINR totalGSTINR gstBreakup taxBreakup lineItems.quantity')
       .lean();
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Restaurant Management System';
 
-    // Sheet 1: B2C Summary (GSTR-1 Table 7)
-    const ws = wb.addWorksheet('B2C GST Summary');
-    ws.columns = [
-      { header: 'Invoice No.', key: 'inv', width: 22 },
-      { header: 'Date', key: 'date', width: 14 },
-      { header: 'Table', key: 'table', width: 8 },
-      { header: 'HSN Code', key: 'hsn', width: 12 },
-      { header: 'GST Rate %', key: 'rate', width: 12 },
-      { header: 'Taxable Value (₹)', key: 'taxable', width: 20 },
-      { header: 'CGST (₹)', key: 'cgst', width: 14 },
-      { header: 'SGST (₹)', key: 'sgst', width: 14 },
-      { header: 'Total GST (₹)', key: 'gst', width: 14 },
-      { header: 'Invoice Value (₹)', key: 'total', width: 18 },
-    ];
+    const cur = outletCtx.currencyCode;
+    const taxLabel = outletCtx.taxConfig.taxLabel || 'Tax';
+    const isIndiaGst = outletCtx.taxConfig.mode === 'INDIA_GST';
+    const dec = outletCtx.decimals;
+
+    // Sheet 1: Tax Summary
+    const ws = wb.addWorksheet(isIndiaGst ? 'B2C GST Summary' : `${taxLabel} Summary`);
+    ws.columns = isIndiaGst
+      ? [
+          { header: 'Invoice No.', key: 'inv', width: 22 },
+          { header: 'Date', key: 'date', width: 14 },
+          { header: 'Table', key: 'table', width: 8 },
+          { header: 'HSN Code', key: 'hsn', width: 12 },
+          { header: 'GST Rate %', key: 'rate', width: 12 },
+          { header: `Taxable Value (${cur})`, key: 'taxable', width: 20 },
+          { header: `CGST (${cur})`, key: 'cgst', width: 14 },
+          { header: `SGST (${cur})`, key: 'sgst', width: 14 },
+          { header: `Total GST (${cur})`, key: 'gst', width: 14 },
+          { header: `Invoice Value (${cur})`, key: 'total', width: 18 },
+        ]
+      : [
+          { header: 'Invoice No.', key: 'inv', width: 22 },
+          { header: 'Date', key: 'date', width: 14 },
+          { header: 'Table', key: 'table', width: 8 },
+          { header: 'Tax Rate %', key: 'rate', width: 12 },
+          { header: `Taxable Value (${cur})`, key: 'taxable', width: 20 },
+          { header: `${taxLabel} Breakdown`, key: 'breakdown', width: 28 },
+          { header: `Total ${taxLabel} (${cur})`, key: 'gst', width: 16 },
+          { header: `Invoice Value (${cur})`, key: 'total', width: 18 },
+        ];
 
     const hdrRow = ws.getRow(1);
     hdrRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     hdrRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
 
-    invoices.forEach(inv => {
-      inv.gstBreakup.forEach(g => {
-        ws.addRow({
-          inv: sanitizeSpreadsheetCell(inv.invoiceNumber),
-          date: formatISTDateIN(inv.createdAt as Date),
-          table: sanitizeSpreadsheetCell(inv.tableNumber),
-          hsn: '9963',
-          rate: `${g.slab}%`,
-          taxable: +g.taxableAmount.toFixed(2),
-          cgst: +g.cgst.toFixed(2),
-          sgst: +g.sgst.toFixed(2),
-          gst: +(g.cgst + g.sgst).toFixed(2),
-          total: +inv.grandTotalINR.toFixed(2),
+    let sumTaxable = 0;
+    let sumCgst = 0;
+    let sumSgst = 0;
+
+    invoices.forEach((inv: any) => {
+      const dateStr = new Date(inv.createdAt as Date).toLocaleDateString(outletCtx.locale, { timeZone: outletCtx.timezone });
+      if (Array.isArray(inv.taxBreakup) && inv.taxBreakup.length > 0) {
+        inv.taxBreakup.forEach((tb: any) => {
+          const taxable = +(tb.taxableAmount || 0).toFixed(dec);
+          const totalTax = +(tb.totalTax || 0).toFixed(dec);
+          const comps = Array.isArray(tb.components) ? tb.components : [];
+          const cgst = +(comps.find((c: any) => String(c.id || '').toLowerCase() === 'cgst')?.amount ?? totalTax / 2).toFixed(dec);
+          const sgst = +(comps.find((c: any) => String(c.id || '').toLowerCase() === 'sgst')?.amount ?? totalTax / 2).toFixed(dec);
+          sumTaxable += taxable;
+          sumCgst += cgst;
+          sumSgst += sgst;
+          ws.addRow({
+            inv: sanitizeSpreadsheetCell(inv.invoiceNumber),
+            date: dateStr,
+            table: sanitizeSpreadsheetCell(inv.tableNumber),
+            hsn: '9963',
+            rate: `${tb.rate}%`,
+            taxable,
+            cgst,
+            sgst,
+            breakdown: comps.map((c: any) => `${c.name}: ${Number(c.amount || 0).toFixed(dec)}`).join(' | ') || `${taxLabel}: ${totalTax.toFixed(dec)}`,
+            gst: totalTax,
+            total: +inv.grandTotalINR.toFixed(dec),
+          });
         });
-      });
+      } else {
+        (inv.gstBreakup || []).forEach((g: any) => {
+          sumTaxable += g.taxableAmount || 0;
+          sumCgst += g.cgst || 0;
+          sumSgst += g.sgst || 0;
+          ws.addRow({
+            inv: sanitizeSpreadsheetCell(inv.invoiceNumber),
+            date: dateStr,
+            table: sanitizeSpreadsheetCell(inv.tableNumber),
+            hsn: '9963',
+            rate: `${g.slab}%`,
+            taxable: +g.taxableAmount.toFixed(dec),
+            cgst: +g.cgst.toFixed(dec),
+            sgst: +g.sgst.toFixed(dec),
+            breakdown: `CGST: ${g.cgst.toFixed(dec)} | SGST: ${g.sgst.toFixed(dec)}`,
+            gst: +(g.cgst + g.sgst).toFixed(dec),
+            total: +inv.grandTotalINR.toFixed(dec),
+          });
+        });
+      }
     });
 
     // Totals row
-    const last = ws.lastRow!.number + 1;
     const totRow = ws.addRow({
       inv: 'TOTAL',
-      taxable: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.taxableAmount, 0), 0).toFixed(2),
-      cgst: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(2),
-      sgst: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(2),
-      gst: +invoices.reduce((s, i) => s + i.totalGSTINR, 0).toFixed(2),
-      total: +invoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(2),
+      taxable: +sumTaxable.toFixed(dec),
+      cgst: +sumCgst.toFixed(dec),
+      sgst: +sumSgst.toFixed(dec),
+      gst: +invoices.reduce((s, i) => s + i.totalGSTINR, 0).toFixed(dec),
+      total: +invoices.reduce((s, i) => s + i.grandTotalINR, 0).toFixed(dec),
     });
     totRow.font = { bold: true };
     totRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF0E0' } };
 
-    // Sheet 2: HSN Summary
-    const ws2 = wb.addWorksheet('HSN Summary');
+    // Sheet 2: Item / HSN Summary
+    const ws2 = wb.addWorksheet(isIndiaGst ? 'HSN Summary' : 'Summary');
     ws2.columns = [
-      { header: 'HSN/SAC', key: 'hsn', width: 12 },
+      { header: isIndiaGst ? 'HSN/SAC' : 'Category Code', key: 'hsn', width: 14 },
       { header: 'Description', key: 'desc', width: 30 },
       { header: 'UQC', key: 'uqc', width: 8 },
       { header: 'Total Qty', key: 'qty', width: 12 },
-      { header: 'Taxable Value (₹)', key: 'taxable', width: 20 },
-      { header: 'CGST (₹)', key: 'cgst', width: 14 },
-      { header: 'SGST (₹)', key: 'sgst', width: 14 },
+      { header: `Taxable Value (${cur})`, key: 'taxable', width: 20 },
+      { header: isIndiaGst ? `CGST (${cur})` : `Total ${taxLabel} (${cur})`, key: 'cgst', width: 16 },
+      ...(isIndiaGst ? [{ header: `SGST (${cur})`, key: 'sgst', width: 14 }] : []),
     ];
     ws2.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
     ws2.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
     ws2.addRow({
       hsn: '9963', desc: 'Restaurant Services', uqc: 'OTH',
-      qty: invoices.reduce((s, i) => s + i.lineItems.reduce((ss, l) => ss + l.quantity, 0), 0),
-      taxable: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.taxableAmount, 0), 0).toFixed(2),
-      cgst: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.cgst, 0), 0).toFixed(2),
-      sgst: +invoices.reduce((s, i) => s + i.gstBreakup.reduce((ss, g) => ss + g.sgst, 0), 0).toFixed(2),
+      qty: invoices.reduce((s, i) => s + (i.lineItems || []).reduce((ss, l) => ss + l.quantity, 0), 0),
+      taxable: +sumTaxable.toFixed(dec),
+      cgst: isIndiaGst ? +sumCgst.toFixed(dec) : +invoices.reduce((s, i) => s + i.totalGSTINR, 0).toFixed(dec),
+      sgst: +sumSgst.toFixed(dec),
     });
 
+    const filePrefix = (isIndiaGst ? 'GSTR1' : taxLabel.replace(/[^A-Za-z0-9_-]/g, '') || 'TaxReturn');
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="GSTR1-${month}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${filePrefix}-${month}.xlsx"`);
     await wb.xlsx.write(res);
     return res.end();
   } catch (e) { console.error(e); return res.status(500).json({ error: 'Server error' }); }

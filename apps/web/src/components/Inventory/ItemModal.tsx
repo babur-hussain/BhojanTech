@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { InventoryItem, InventoryUnit } from '@restaurant/types';
 import { X } from 'lucide-react';
+import { useCurrency } from '../../context/CurrencyContext';
 
 const UNITS: InventoryUnit[] = ['kg','grams','litres','ml','pieces','dozen','packets'];
 const CATEGORIES = ['Dairy','Vegetables','Spices','Grains','Oil','Proteins','Beverages','Other'];
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export default function ItemModal({ item, onClose, onSave }: Props) {
+  const { currencySymbol } = useCurrency();
   const [form, setForm] = useState({
     name:         item?.name        ?? '',
     category:     item?.category    ?? 'Other',
@@ -73,7 +75,7 @@ export default function ItemModal({ item, onClose, onSave }: Props) {
               <input type="number" min={0} step={0.01} className="input" value={form.reorderQty} onChange={f('reorderQty')} />
             </div>
             <div>
-              <label className="label">Cost / Unit (₹)</label>
+              <label className="label">Cost / Unit ({currencySymbol})</label>
               <input type="number" min={0} step={0.01} className="input" value={form.costPerUnit} onChange={f('costPerUnit')} />
             </div>
           </div>

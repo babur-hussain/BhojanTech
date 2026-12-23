@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Trash2, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
 import { toast } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export interface OnboardingCategory {
   _id: string;
@@ -32,12 +33,13 @@ export default function StepMenu({
   onCategoriesChange,
   onItemsChange,
 }: StepMenuProps) {
+  const { currencySymbol, formatMoney, taxConfig } = useCurrency();
   const [catName, setCatName] = useState('');
   const [itemName, setItemName] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemCategoryId, setItemCategoryId] = useState('');
   const [itemIsVeg, setItemIsVeg] = useState(true);
-  const [itemGstSlab, setItemGstSlab] = useState('5');
+  const [itemGstSlab, setItemGstSlab] = useState(() => String(taxConfig.defaultRate ?? 5));
   const [busy, setBusy] = useState(false);
 
   const selectedCatId = itemCategoryId || categories[0]?._id || '';
@@ -222,7 +224,7 @@ export default function StepMenu({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs text-gray-600 mb-1">Price (₹)</label>
+            <label className="block text-xs text-gray-600 mb-1">Price ({currencySymbol})</label>
             <input
               type="number"
               min={0}
@@ -235,16 +237,17 @@ export default function StepMenu({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs text-gray-600 mb-1">GST %</label>
+            <label className="block text-xs text-gray-600 mb-1">{taxConfig.taxLabel || 'Tax'} %</label>
             <select
               value={itemGstSlab}
               onChange={(e) => setItemGstSlab(e.target.value)}
               className="w-full px-3 py-2 text-sm bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-maroon"
             >
-              <option value="0">0%</option>
-              <option value="5">5%</option>
-              <option value="12">12%</option>
-              <option value="18">18%</option>
+              {(taxConfig.rates?.length ? taxConfig.rates : [{ rate: 0, label: '0%' }, { rate: 5, label: '5%' }, { rate: 12, label: '12%' }, { rate: 18, label: '18%' }]).map((r) => (
+                <option key={r.rate} value={String(r.rate)}>
+                  {r.rate}%
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -314,7 +317,7 @@ export default function StepMenu({
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   <span className="font-medium text-gray-800 tabular-nums">
-                    ₹{item.variants?.[0]?.priceINR ?? 0}
+                    {formatMoney(item.variants?.[0]?.priceINR ?? 0)}
                   </span>
                   <button
                     type="button"

@@ -9,6 +9,7 @@ import CameraScanner from '../components/CameraScanner';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { useBranchStore } from '../store/branchStore';
 import { toast, confirmDialog } from '../utils/feedback';
+import { useCurrency } from '../context/CurrencyContext';
 import PageHeader from '../components/UI/PageHeader';
 import SegmentedControl from '../components/UI/SegmentedControl';
 import { TableRowSkeleton } from '../components/UI/Skeletons';
@@ -50,6 +51,7 @@ const EMPTY_FORM = {
 };
 
 export default function RetailItems() {
+  const { currencySymbol, formatMoney, locale, timezone, taxConfig } = useCurrency();
   const [items, setItems] = useState<RetailItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
@@ -383,7 +385,7 @@ export default function RetailItems() {
           },
           {
             label: 'Stock Value',
-            value: `₹${activeItems.reduce((s, i) => s + Math.max(0, i.stock) * i.priceINR, 0).toLocaleString('en-IN')}`,
+            value: formatMoney(activeItems.reduce((s, i) => s + Math.max(0, i.stock) * i.priceINR, 0)),
             icon: TrendingUp,
             color: 'bg-emerald-50 text-emerald-600',
             onClick: undefined,
@@ -554,7 +556,7 @@ export default function RetailItems() {
                 <th className="px-4 py-3.5 text-left">Item</th>
                 <th className="px-4 py-3.5 text-left">Category</th>
                 <th className="px-4 py-3.5 text-right">Price</th>
-                <th className="px-4 py-3.5 text-center">GST</th>
+                <th className="px-4 py-3.5 text-center">{taxConfig.taxLabel || 'Tax'}</th>
                 <th className="px-4 py-3.5 text-center">Stock</th>
                 <th className="px-4 py-3.5 text-center">Actions</th>
               </tr>
@@ -582,7 +584,7 @@ export default function RetailItems() {
                     </span>
                   </td>
                   <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F] tabular-nums text-[15px]">
-                    ₹{item.priceINR}
+                    {formatMoney(item.priceINR)}
                   </td>
                   <td className="px-4 py-3.5 text-center">
                     <span className="bg-purple-50 text-purple-700 text-xs font-bold px-2.5 py-1 rounded-full tabular-nums">
@@ -701,21 +703,23 @@ export default function RetailItems() {
                 </h3>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Selling Price (₹) *</label>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Selling Price ({currencySymbol}) *</label>
                     <input type="number" value={form.priceINR} onChange={e => setForm({ ...form, priceINR: e.target.value })} placeholder="0" className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-maroon focus:border-transparent transition-all" />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Cost Price (₹)</label>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">Cost Price ({currencySymbol})</label>
                     <input type="number" value={form.costPriceINR} onChange={e => setForm({ ...form, costPriceINR: e.target.value })} placeholder="0" className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition-all" />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">MRP (₹)</label>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">MRP ({currencySymbol})</label>
                     <input type="number" value={form.mrp} onChange={e => setForm({ ...form, mrp: e.target.value })} placeholder="0" className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition-all" />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">GST Slab</label>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">{taxConfig.taxLabel || 'Tax'} Rate</label>
                     <select value={form.gstSlab} onChange={e => setForm({ ...form, gstSlab: +e.target.value })} className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-maroon focus:border-transparent transition-all bg-white">
-                      {GST_SLABS.map(s => <option key={s} value={s}>{s}%</option>)}
+                      {Array.from(new Set([...GST_SLABS, ...(taxConfig.rates?.map((r) => r.rate) || []), Number(form.gstSlab) || 0]))
+                        .sort((a, b) => a - b)
+                        .map(s => <option key={s} value={s}>{s}%</option>)}
                     </select>
                   </div>
                   <div>
@@ -952,7 +956,7 @@ export default function RetailItems() {
               {/* Cost Price (optional update) */}
               <div>
                 <label className="block text-sm font-bold text-gray-700 mb-1.5">
-                  Purchase/Cost Price (₹) <span className="text-gray-400 font-normal text-xs">optional — updates cost for margin calc</span>
+                  Purchase/Cost Price ({currencySymbol}) <span className="text-gray-400 font-normal text-xs">optional — updates cost for margin calc</span>
                 </label>
                 <input
                   type="number" min="0"
@@ -1055,8 +1059,8 @@ export default function RetailItems() {
                           </span>
                         </div>
                         <div className="text-right">
-                          <p className="text-xs text-gray-400">{new Date(log.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
-                          <p className="text-xs text-gray-400">{new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</p>
+                          <p className="text-xs text-gray-400">{new Date(log.createdAt).toLocaleDateString(locale, { timeZone: timezone, day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                          <p className="text-xs text-gray-400">{new Date(log.createdAt).toLocaleTimeString(locale, { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: true })}</p>
                         </div>
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-xs mb-2">

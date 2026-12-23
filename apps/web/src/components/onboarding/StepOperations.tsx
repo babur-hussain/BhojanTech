@@ -12,6 +12,7 @@ import {
 import { useQZTray } from '../../hooks/useQZTray';
 import { printTestReceipt } from '../../utils/thermalPrint';
 import { toast } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 import { BasicsFormState, LoyaltyFormState, OperationsFormState } from './types';
 
 interface StepOperationsProps {
@@ -32,6 +33,7 @@ export default function StepOperations({
   onChange,
   summary,
 }: StepOperationsProps) {
+  const { taxConfig } = useCurrency();
   const {
     qzConnected,
     checking: qzChecking,
@@ -124,10 +126,10 @@ export default function StepOperations({
           />
           <div>
             <div className="text-sm font-medium text-gray-900">
-              Line-level GST discount allocation
+              Line-level {taxConfig.taxLabel || 'tax'} discount allocation
             </div>
             <div className="text-xs text-gray-500">
-              Proportionally split bill discounts across each dish&apos;s tax slab before computing GST.
+              Proportionally split bill discounts across each dish&apos;s tax rate before computing {taxConfig.taxLabel || 'tax'}.
             </div>
           </div>
         </label>

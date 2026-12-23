@@ -41,6 +41,7 @@ import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import CameraScanner from '../components/CameraScanner';
 import { useBranchStore } from '../store/branchStore';
 import { useAuth } from '../context/AuthContext';
+import { useCurrency } from '../context/CurrencyContext';
 import { toast } from '../utils/feedback';
 
 interface CartItem {
@@ -98,6 +99,7 @@ export default function DirectPOS() {
   const [searchParams, setSearchParams] = useSearchParams();
   const editInvoiceId = searchParams.get('edit');
   const { user } = useAuth();
+  const { currencySymbol, formatMoney, taxConfig, computeTaxPreview } = useCurrency();
   const kitchenPrefKey = `${POS_SEND_TO_KITCHEN_KEY}_${user?.id || 'default'}`;
 
   const [sendToKitchen, setSendToKitchen] = useState<boolean>(() => {
@@ -547,13 +549,13 @@ export default function DirectPOS() {
     subtotal,
     +(manualDiscountFlat + couponDiscountFlat + voucherDiscountFlat + tierDiscountFlat).toFixed(2)
   );
-  const discountRatio = subtotal > 0 ? discountFlat / subtotal : 0;
-  const inclusiveGst = cart.reduce((s, c) => {
-    const effective = c.price * c.quantity * (1 - discountRatio);
-    const rate = (c.gstSlab ?? 0) / 100;
-    const taxable = rate > 0 ? effective / (1 + rate) : effective;
-    return s + (effective - taxable);
-  }, 0);
+  const pointsDiscount = computePointsDiscount(+(subtotal - discountFlat).toFixed(2));
+  const totalBillDiscount = Math.min(subtotal, +(discountFlat + pointsDiscount).toFixed(2));
+  const posTaxPreview = computeTaxPreview(
+    cart.map((c) => ({ unitPrice: c.price, quantity: c.quantity, taxRate: c.gstSlab ?? taxConfig.defaultRate })),
+    totalBillDiscount
+  );
+  const inclusiveGst = posTaxPreview.totalTax;
   useEffect(() => {
     if (cart.length === 0) return;
     const t = setTimeout(() => {
@@ -566,10 +568,8 @@ export default function DirectPOS() {
     return () => clearTimeout(t);
   }, [cart.length, subtotal, customerPhone]);
 
-  const afterDiscount = +(subtotal - discountFlat).toFixed(2);
-  const pointsDiscount = computePointsDiscount(afterDiscount);
-  const payableTotal = Math.max(0, Math.round(afterDiscount - pointsDiscount));
-  const roundOff = +(payableTotal - (afterDiscount - pointsDiscount)).toFixed(2);
+  const payableTotal = posTaxPreview.grandTotal;
+  const roundOff = posTaxPreview.roundOff;
   const totalItems = cart.reduce((s, c) => s + c.quantity, 0);
   const walletAppliedINR = !editInvoiceId && useWallet ? Math.min(effectiveWalletAmount, payableTotal) : 0;
   const remainingAfterWallet = Math.max(0, +(payableTotal - walletAppliedINR).toFixed(2));
@@ -610,7 +610,7 @@ export default function DirectPOS() {
   const handleProceed = useCallback(async () => {
     if (cart.length === 0 || paying || inFlightRef.current) return;
     if (splitInvalid) {
-      toast.warning(`Split total ₹${splitsTotal} must match remaining total ₹${remainingAfterWallet}`);
+      toast.warning(`Split total ${formatMoney(splitsTotal)} must match remaining total ${formatMoney(remainingAfterWallet)}`);
       return;
     }
     if (walletAppliedINR > 0 && needsOtp && !walletOtpToken) {
@@ -1112,7 +1112,7 @@ export default function DirectPOS() {
                 />
                 <input
                   type="number"
-                  placeholder="₹ Price"
+                  placeholder={`${currencySymbol} Price`}
                   value={customItemPrice}
                   onChange={(e) => setCustomItemPrice(e.target.value)}
                   className="flex-1 min-w-0 px-2 py-1.5 border border-orange-200 rounded text-sm focus:outline-none focus:border-maroon"
@@ -1122,10 +1122,9 @@ export default function DirectPOS() {
                   onChange={(e) => setCustomItemGst(e.target.value)}
                   className="w-16 px-1 py-1.5 border border-orange-200 rounded text-sm focus:outline-none focus:border-maroon bg-white"
                 >
-                  <option value="0">0%</option>
-                  <option value="5">5%</option>
-                  <option value="12">12%</option>
-                  <option value="18">18%</option>
+                  {(taxConfig.rates?.length ? taxConfig.rates : [{ rate: 0 }, { rate: 5 }, { rate: 12 }, { rate: 18 }]).map((r) => (
+                    <option key={r.rate} value={String(r.rate)}>{r.rate}%</option>
+                  ))}
                 </select>
               </div>
               <button
@@ -1257,7 +1256,7 @@ export default function DirectPOS() {
                             </span>
                           )}
                           <span className="text-[10px] font-mono text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded shrink-0">
-                            {item.gstSlab ?? 0}% GST
+                            {item.gstSlab ?? 0}% {taxConfig.taxLabel || 'Tax'}
                           </span>
                         </div>
 
@@ -1273,12 +1272,12 @@ export default function DirectPOS() {
                                 }}
                                 className="px-2 py-1 text-xs font-bold bg-gray-100 hover:bg-maroon hover:text-white rounded-md transition-colors"
                               >
-                                {v.name} · ₹{v.specialPriceINR || v.priceINR}
+                                {v.name} · {formatMoney(v.specialPriceINR || v.priceINR)}
                               </button>
                             ))
                           ) : (
                             <span className="font-bold text-sm text-gray-900 min-w-[56px] text-right">
-                              ₹{item.variants[0]?.specialPriceINR || item.variants[0]?.priceINR}
+                              {formatMoney(item.variants[0]?.specialPriceINR || item.variants[0]?.priceINR)}
                             </span>
                           )}
                         </div>
@@ -1351,11 +1350,11 @@ export default function DirectPOS() {
                         <div className="flex items-center gap-1 shrink-0 tabular-nums">
                           {item.variants[0].specialPriceINR && (
                             <span className="text-xs text-gray-400 line-through">
-                              ₹{item.variants[0].priceINR}
+                              {formatMoney(item.variants[0].priceINR)}
                             </span>
                           )}
                           <span className="font-bold text-[#1D1D1F] text-sm">
-                            ₹{item.variants[0].specialPriceINR || item.variants[0].priceINR}
+                            {formatMoney(item.variants[0].specialPriceINR || item.variants[0].priceINR)}
                           </span>
                         </div>
                       </div>
@@ -1406,7 +1405,7 @@ export default function DirectPOS() {
                             {item.category}
                           </span>
                           <span className="font-black text-gray-800 text-sm">
-                            ₹{item.priceINR}
+                            {formatMoney(item.priceINR)}
                           </span>
                         </div>
                         <h3 className="font-semibold text-gray-800 text-sm leading-tight mb-1">
@@ -1570,7 +1569,7 @@ export default function DirectPOS() {
                       <div className="flex-1 min-w-0 pr-2">
                         <p className="font-semibold text-gray-800 text-sm truncate">{c.name}</p>
                         <p className="text-xs text-gray-500">
-                          ₹{c.price}
+                          {formatMoney(c.price)}
                           {c.variantName ? ` · ${c.variantName}` : ''}
                         </p>
                       </div>
@@ -1592,7 +1591,7 @@ export default function DirectPOS() {
                         </button>
                       </div>
                       <div className="w-16 text-right font-bold text-gray-800 text-sm pl-2">
-                        ₹{c.price * c.quantity}
+                        {formatMoney(c.price * c.quantity)}
                       </div>
                     </div>
                   ))}
@@ -1616,7 +1615,7 @@ export default function DirectPOS() {
                           <div className="flex-1 min-w-0 pr-2">
                             <p className="font-semibold text-gray-800 text-sm truncate">{c.name}</p>
                             <p className="text-xs text-blue-500">
-                              ₹{c.price} · {c.unit}
+                              {formatMoney(c.price)} · {c.unit}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 bg-white rounded-lg border border-blue-200 p-0.5">
@@ -1637,7 +1636,7 @@ export default function DirectPOS() {
                             </button>
                           </div>
                           <div className="w-16 text-right font-bold text-blue-700 text-sm pl-2">
-                            ₹{c.price * c.quantity}
+                            {formatMoney(c.price * c.quantity)}
                           </div>
                         </div>
                       ))}
@@ -1741,7 +1740,7 @@ export default function DirectPOS() {
               >
                 <Tag size={13} /> {showDiscount ? 'Hide Discount' : 'Apply Discount'}
                 {discountFlat > 0 && (
-                  <span className="text-emerald-700 font-bold">(−₹{discountFlat.toFixed(2)})</span>
+                  <span className="text-emerald-700 font-bold">(−{formatMoney(discountFlat)})</span>
                 )}
               </button>
               {showDiscount && (
@@ -1754,7 +1753,7 @@ export default function DirectPOS() {
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold"
                   >
                     <option value="PERCENT">% Off</option>
-                    <option value="FLAT">₹ Flat</option>
+                    <option value="FLAT">{currencySymbol} Flat</option>
                   </select>
                   <input
                     type="number"
@@ -1762,7 +1761,7 @@ export default function DirectPOS() {
                     max={discountType === 'PERCENT' ? 100 : subtotal}
                     value={discountVal}
                     onChange={(e) => updateActiveTab({ discountVal: e.target.value })}
-                    placeholder={discountType === 'PERCENT' ? '0–100%' : 'Amount ₹'}
+                    placeholder={discountType === 'PERCENT' ? '0–100%' : `Amount ${currencySymbol}`}
                     className="flex-1 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
                   />
                 </div>
@@ -1772,36 +1771,54 @@ export default function DirectPOS() {
             {/* Totals Breakdown */}
             <div className="pt-2 border-t border-gray-200 space-y-1 text-xs">
               <div className="flex justify-between text-gray-600">
-                <span>Sub-total (incl. ₹{inclusiveGst.toFixed(2)} GST)</span>
-                <span className="tabular-nums">₹{subtotal.toFixed(2)}</span>
+                <span>
+                  {taxConfig.mode === 'NONE'
+                    ? 'Sub-total'
+                    : taxConfig.pricingMode === 'EXCLUSIVE'
+                      ? 'Sub-total'
+                      : `Sub-total (incl. ${formatMoney(inclusiveGst)} ${taxConfig.taxLabel || 'Tax'})`}
+                </span>
+                <span className="tabular-nums">{formatMoney(subtotal)}</span>
               </div>
+              {taxConfig.pricingMode === 'EXCLUSIVE' && posTaxPreview.totalTax > 0 && (
+                <div className="flex justify-between text-gray-600 tabular-nums">
+                  <span>{taxConfig.taxLabel || 'Tax'}</span>
+                  <span>+{formatMoney(posTaxPreview.totalTax)}</span>
+                </div>
+              )}
+              {posTaxPreview.serviceCharge > 0 && (
+                <div className="flex justify-between text-gray-600 tabular-nums">
+                  <span>{taxConfig.serviceChargeLabel || 'Service Charge'}</span>
+                  <span>+{formatMoney(posTaxPreview.serviceCharge)}</span>
+                </div>
+              )}
               {discountFlat > 0 && (
                 <div className="flex justify-between text-emerald-700 font-semibold tabular-nums">
                   <span>Discount</span>
-                  <span>−₹{discountFlat.toFixed(2)}</span>
+                  <span>−{formatMoney(discountFlat)}</span>
                 </div>
               )}
               {roundOff !== 0 && (
                 <div className="flex justify-between text-gray-400 tabular-nums">
                   <span>Round-off</span>
                   <span>
-                    {roundOff >= 0 ? '+' : ''}₹{roundOff.toFixed(2)}
+                    {roundOff >= 0 ? '+' : '−'}{formatMoney(Math.abs(roundOff))}
                   </span>
                 </div>
               )}
               <div className="flex justify-between text-[17px] font-bold tracking-tight text-maroon pt-1 tabular-nums">
                 <span>Payable Total</span>
-                <span>₹{payableTotal}</span>
+                <span>{formatMoney(payableTotal)}</span>
               </div>
               {walletAppliedINR > 0 && (
                 <>
                   <div className="flex justify-between text-emerald-700 font-semibold tabular-nums">
                     <span>Store Wallet</span>
-                    <span>−₹{walletAppliedINR.toFixed(2)}</span>
+                    <span>−{formatMoney(walletAppliedINR)}</span>
                   </div>
                   <div className="flex justify-between text-gray-900 font-bold tabular-nums">
                     <span>Balance Due</span>
-                    <span>₹{remainingAfterWallet}</span>
+                    <span>{formatMoney(remainingAfterWallet)}</span>
                   </div>
                 </>
               )}
@@ -1957,7 +1974,7 @@ export default function DirectPOS() {
                       type="number"
                       min="0"
                       value={sp.amountINR || ''}
-                      placeholder="₹ Amt"
+                      placeholder={`${currencySymbol} Amt`}
                       onChange={(e) =>
                         updateActiveTab({
                           splits: splits.map((s, idx) =>
@@ -2000,7 +2017,7 @@ export default function DirectPOS() {
                       splitsTotal === remainingAfterWallet ? 'text-emerald-600' : 'text-red-600'
                     }`}
                   >
-                    ₹{splitsTotal} / ₹{remainingAfterWallet}
+                    {formatMoney(splitsTotal)} / {formatMoney(remainingAfterWallet)}
                   </span>
                 </div>
               </div>
@@ -2016,8 +2033,8 @@ export default function DirectPOS() {
               {paying
                 ? 'Processing...'
                 : editInvoiceId
-                  ? `Update Invoice · ₹${payableTotal}`
-                  : `Create Invoice · ₹${payableTotal}`}
+                  ? `Update Invoice · ${formatMoney(payableTotal)}`
+                  : `Create Invoice · ${formatMoney(payableTotal)}`}
             </button>
           </div>
         </div>
@@ -2082,12 +2099,12 @@ export default function DirectPOS() {
                     {v.specialPriceINR && v.specialPriceINR < v.priceINR ? (
                       <>
                         <span className="text-xs text-gray-400 line-through mr-1.5">
-                          ₹{v.priceINR}
+                          {formatMoney(v.priceINR)}
                         </span>
-                        <span className="font-bold text-maroon">₹{v.specialPriceINR}</span>
+                        <span className="font-bold text-maroon">{formatMoney(v.specialPriceINR)}</span>
                       </>
                     ) : (
-                      <span className="font-bold text-gray-800">₹{v.priceINR}</span>
+                      <span className="font-bold text-gray-800">{formatMoney(v.priceINR)}</span>
                     )}
                   </div>
                 </button>

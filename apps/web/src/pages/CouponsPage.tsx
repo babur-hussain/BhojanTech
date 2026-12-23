@@ -14,6 +14,7 @@ import {
 import { api } from '../utils/api';
 import { toast, confirmDialog } from '../utils/feedback';
 import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CHANNELS = ['POS', 'ONLINE', 'QR'] as const;
@@ -157,9 +158,9 @@ export default function CouponsPage({
     const parts: string[] = [];
     if (form.type === 'PERCENT') {
       parts.push(`${form.value || 0}% off`);
-      if (form.maxDiscountINR) parts.push(`up to ₹${form.maxDiscountINR}`);
+      if (form.maxDiscountINR) parts.push(`up to ${formatMoney(Number(form.maxDiscountINR))}`);
     } else if (form.type === 'FLAT') {
-      parts.push(`₹${form.value || 0} flat off`);
+      parts.push(`${formatMoney(Number(form.value || 0))} flat off`);
     } else {
       const pct = form.bogo?.getDiscountPercent ?? 100;
       parts.push(`Buy ${form.bogo?.buyQty || 1} Get ${form.bogo?.getQty || 1} (${pct === 100 ? 'Free' : `${pct}% off`})`);
@@ -177,7 +178,7 @@ export default function CouponsPage({
       parts.push(`${form.conditions.timeFrom}–${form.conditions.timeTo} IST`);
     }
     if (form.conditions?.minBillINR) {
-      parts.push(`min bill ₹${form.conditions.minBillINR}`);
+      parts.push(`min bill ${formatMoney(Number(form.conditions.minBillINR))}`);
     }
     return parts.join(', ');
   }, [form, categories]);
@@ -412,16 +413,16 @@ export default function CouponsPage({
           </div>
           <div className="bg-white border rounded-xl p-4">
             <p className="text-xs font-semibold text-gray-500">Total Discount</p>
-            <p className="text-2xl font-black text-maroon mt-1">₹{overview.totalDiscountINR?.toLocaleString()}</p>
+            <p className="text-2xl font-black text-maroon mt-1">{formatMoney(overview.totalDiscountINR || 0)}</p>
           </div>
           <div className="bg-white border rounded-xl p-4">
             <p className="text-xs font-semibold text-gray-500">Coupon Invoice Revenue</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">₹{overview.couponRevenueINR?.toLocaleString()}</p>
+            <p className="text-2xl font-black text-emerald-600 mt-1">{formatMoney(overview.couponRevenueINR || 0)}</p>
           </div>
           <div className="bg-white border rounded-xl p-4">
             <p className="text-xs font-semibold text-gray-500">Avg Bill (Coupon vs Non)</p>
             <p className="text-lg font-black text-gray-900 mt-1">
-              ₹{Math.round(overview.avgBillWithCouponINR || 0)} vs ₹{Math.round(overview.avgBillWithoutCouponINR || 0)}
+              {formatMoney(overview.avgBillWithCouponINR || 0, { decimals: 0 })} vs {formatMoney(overview.avgBillWithoutCouponINR || 0, { decimals: 0 })}
             </p>
           </div>
           <div className="bg-white border rounded-xl p-4">
@@ -470,9 +471,9 @@ export default function CouponsPage({
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold text-gray-700">
                         {c.type === 'PERCENT'
-                          ? `${c.value}%${c.maxDiscountINR ? ` (cap ₹${c.maxDiscountINR})` : ''}`
+                          ? `${c.value}%${c.maxDiscountINR ? ` (cap ${formatMoney(c.maxDiscountINR)})` : ''}`
                           : c.type === 'FLAT'
-                          ? `₹${c.value} Flat`
+                          ? `${formatMoney(c.value)} Flat`
                           : `BOGO ${c.bogo?.buyQty}+${c.bogo?.getQty}`}
                       </td>
                       <td className="px-4 py-3">
@@ -623,7 +624,7 @@ export default function CouponsPage({
               <div className="space-y-3">
                 <div className={`p-3 rounded-xl text-sm font-bold ${simResult.evaluation?.eligible ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>
                   {simResult.evaluation?.eligible
-                    ? `Eligible! Discount: ₹${simResult.evaluation.discountINR.toFixed(2)}`
+                    ? `Eligible! Discount: ${formatMoney(simResult.evaluation.discountINR)}`
                     : `${simResult.evaluation?.reasonCode}: ${simResult.evaluation?.reasonMessage}`}
                 </div>
               </div>
@@ -686,7 +687,7 @@ export default function CouponsPage({
                 )}
                 {form.type === 'PERCENT' && (
                   <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1">Max Discount Cap (₹)</label>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Max Discount Cap ({getActiveCurrencySymbol()})</label>
                     <input type="number" value={form.maxDiscountINR} onChange={(e) => setForm({ ...form, maxDiscountINR: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
                   </div>
                 )}
@@ -718,7 +719,7 @@ export default function CouponsPage({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Min Bill (₹)</label>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Min Bill ({getActiveCurrencySymbol()})</label>
                   <input type="number" value={form.conditions.minBillINR} onChange={(e) => setForm({ ...form, conditions: { ...form.conditions, minBillINR: e.target.value } })} className="w-full border rounded-lg px-2 py-1.5 text-sm" />
                 </div>
                 <div>
@@ -948,7 +949,7 @@ export default function CouponsPage({
                         <span className="font-bold">{r.customerId?.name || 'Guest'}</span>
                         <span className="text-gray-500 ml-2">{r.channel} • {r.status}</span>
                       </div>
-                      <span className="font-bold text-maroon">−₹{r.discountINR}</span>
+                      <span className="font-bold text-maroon">−{formatMoney(r.discountINR)}</span>
                     </div>
                   ))}
                 </div>

@@ -4,11 +4,12 @@ import { useBranchStore } from '../../store/branchStore';
 import { Download, Edit, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 
-const downloadCSV = (invoices: any[]) => {
-    const headers = ['Date', 'Invoice No', 'Table/Type', 'Pre-Tax (₹)', 'GST (₹)', 'Grand Total (₹)', 'Payment Mode'];
+const downloadCSV = (invoices: any[], currencyCode: string, taxLabel: string, locale: string, timezone: string) => {
+    const headers = ['Date', 'Invoice No', 'Table/Type', `Pre-Tax (${currencyCode})`, `${taxLabel} (${currencyCode})`, `Grand Total (${currencyCode})`, 'Payment Mode'];
     const rows = invoices.map(inv => [
-        new Date(inv.createdAt).toLocaleString('en-IN'),
+        new Date(inv.createdAt).toLocaleString(locale, { timeZone: timezone }),
         inv.invoiceNumber,
         inv.orderType === 'DINE_IN' ? `Table ${inv.tableNumber}` : inv.orderType.replace('_', ' '),
         inv.subtotalINR.toFixed(2),
@@ -30,6 +31,7 @@ const downloadCSV = (invoices: any[]) => {
 
 export default function InvoiceRegister() {
     const { selectedBranchId } = useBranchStore();
+    const { currencyCode, formatMoney, taxConfig, locale, timezone } = useCurrency();
     const navigate = useNavigate();
     const [invoices, setInvoices] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -97,7 +99,7 @@ export default function InvoiceRegister() {
                 toast.warning('No invoices to export for the selected period.');
                 return;
             }
-            downloadCSV(allInvoices);
+            downloadCSV(allInvoices, currencyCode, taxConfig.taxLabel || 'Tax', locale, timezone);
         } catch (e) {
             toast.error('Failed to export invoices.');
         }
@@ -152,9 +154,9 @@ export default function InvoiceRegister() {
                             <th className="px-6 py-3">Date</th>
                             <th className="px-6 py-3">Invoice No</th>
                             <th className="px-6 py-3">Table/Type</th>
-                            <th className="px-6 py-3">Pre-Tax (₹)</th>
-                            <th className="px-6 py-3">GST (₹)</th>
-                            <th className="px-6 py-3">Grand Total (₹)</th>
+                            <th className="px-6 py-3">Pre-Tax ({currencyCode})</th>
+                            <th className="px-6 py-3">{taxConfig.taxLabel || 'Tax'} ({currencyCode})</th>
+                            <th className="px-6 py-3">Grand Total ({currencyCode})</th>
                             <th className="px-6 py-3">Status</th>
                             <th className="px-6 py-3 text-right">Actions</th>
                         </tr>
@@ -165,12 +167,12 @@ export default function InvoiceRegister() {
                         ) : invoices.length > 0 ? (
                             invoices.map((inv) => (
                                 <tr key={inv._id} className="border-b hover:bg-gray-50">
-                                    <td className="px-6 py-4">{new Date(inv.createdAt).toLocaleString('en-IN')}</td>
+                                    <td className="px-6 py-4">{new Date(inv.createdAt).toLocaleString(locale, { timeZone: timezone })}</td>
                                     <td className="px-6 py-4 font-medium text-maroon">{inv.invoiceNumber}</td>
                                     <td className="px-6 py-4">{inv.orderType === 'DINE_IN' ? `Table ${inv.tableNumber}` : inv.orderType.replace('_', ' ')}</td>
-                                    <td className="px-6 py-4">{inv.subtotalINR.toFixed(2)}</td>
-                                    <td className="px-6 py-4">{inv.totalGSTINR.toFixed(2)}</td>
-                                    <td className="px-6 py-4 font-bold text-gray-800">{(inv.grandTotalINR || 0).toFixed(2)}</td>
+                                    <td className="px-6 py-4">{formatMoney(inv.subtotalINR || 0)}</td>
+                                    <td className="px-6 py-4">{formatMoney(inv.totalGSTINR || 0)}</td>
+                                    <td className="px-6 py-4 font-bold text-gray-800">{formatMoney(inv.grandTotalINR || 0)}</td>
                                     <td className="px-6 py-4">
                                         <span className={`px-2 py-1 text-xs font-bold rounded-full ${getOrderStatusColor('PAID')}`}>
                                             VALID

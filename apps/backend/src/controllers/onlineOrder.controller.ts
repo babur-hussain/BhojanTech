@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Order } from '../models/Order';
+import { resolveOutletContext } from '../utils/outletContext';
 import { KOT } from '../models/KOT';
 import { Table } from '../models/Table';
 import { Customer } from '../models/Customer';
@@ -247,7 +248,7 @@ export const verifyTableQrSession = async (req: Request, res: Response) => {
 export const lookupCustomerForOnlineOrder = async (req: Request, res: Response) => {
     try {
         const { restaurantId, phone } = req.params;
-        if (!mongoose.Types.ObjectId.isValid(restaurantId) || !/^[6-9]\d{9}$/.test(phone)) {
+        if (!mongoose.Types.ObjectId.isValid(restaurantId) || !/^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$/.test(phone)) {
             return res.status(400).json({ error: 'Invalid restaurantId or phone number' });
         }
         const customer = await Customer.findByPhone(restaurantId, phone);
@@ -963,14 +964,19 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
         }
 
         if (paymentMode === 'RAZORPAY' && razorpay) {
+            const outletCtx = await resolveOutletContext(
+                restaurantId.toString(),
+                branchId ? branchId.toString() : null
+            );
+            const minorFactor = Math.pow(10, outletCtx.decimals);
             const payableINR = Math.max(
                 0,
-                +(totalAmountINR - couponDiscountINR - voucherDiscountINR - loyaltyDiscountINR - paiseToInr(walletHoldPaise)).toFixed(2)
+                +(totalAmountINR - couponDiscountINR - voucherDiscountINR - loyaltyDiscountINR - paiseToInr(walletHoldPaise)).toFixed(outletCtx.decimals)
             );
             // Create Razorpay order with order_id in notes for webhook correlation
             const options = {
-                amount: Math.round(payableINR * 100), // paise
-                currency: 'INR',
+                amount: Math.round(payableINR * minorFactor),
+                currency: outletCtx.currencyCode,
                 receipt: newOrder._id.toString(),
                 notes: {
                     kind: 'FOOD_ORDER',
@@ -990,6 +996,7 @@ export const createOnlineOrder = async (req: Request, res: Response) => {
                 orderSessionToken,
                 razorpayOrderId: rpOrder.id,
                 amount: options.amount,
+                currency: outletCtx.currencyCode,
                 walletPaidINR: paiseToInr(walletHoldPaise),
                 loyaltyDiscountINR,
                 redeemedPoints: heldRedeemPoints,
@@ -1431,10 +1438,16 @@ export const payOnlineOrder = async (req: Request, res: Response) => {
         }
         
         if (!razorpay) return res.status(500).json({ error: 'Razorpay not configured' });
+
+        const outletCtx = await resolveOutletContext(
+            order.restaurantId.toString(),
+            order.branchId ? order.branchId.toString() : null
+        );
+        const minorFactor = Math.pow(10, outletCtx.decimals);
         
         const options = {
-            amount: Math.round(order.totalAmountINR * 100), // paise
-            currency: 'INR',
+            amount: Math.round(order.totalAmountINR * minorFactor),
+            currency: outletCtx.currencyCode,
             receipt: order._id.toString(),
             notes: {
                 order_id: order._id.toString(),
@@ -1446,7 +1459,8 @@ export const payOnlineOrder = async (req: Request, res: Response) => {
         res.status(200).json({
             orderId: order._id,
             razorpayOrderId: rpOrder.id,
-            amount: options.amount
+            amount: options.amount,
+            currency: outletCtx.currencyCode,
         });
     } catch (error) {
         console.error('payOnlineOrder Error:', error);

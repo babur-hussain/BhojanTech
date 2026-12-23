@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, IndianRupee, ArrowDownRight, ArrowUpRight, Plus, Loader2 } from 'lucide-react';
+import { X, DollarSign, ArrowDownRight, ArrowUpRight, Plus, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
+import { formatMoney, getActiveCurrencySymbol } from '../../utils/format';
 
 interface LedgerEvent {
   date: string;
@@ -72,7 +73,7 @@ export default function StaffLedgerModal({ staff, onClose, defaultShowAddAdvance
         <div className="bg-gradient-to-r from-maroon to-red-800 p-5 text-white flex justify-between items-center shrink-0">
           <div>
             <h2 className="text-xl font-bold flex items-center gap-2">
-              <IndianRupee size={20} />
+              <DollarSign size={20} />
               Salary Ledger
             </h2>
             <p className="text-sm text-white/80 mt-0.5">{staff.name} — {staff.role}</p>
@@ -97,7 +98,7 @@ export default function StaffLedgerModal({ staff, onClose, defaultShowAddAdvance
                   <p className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Current Balance</p>
                   <div className="flex items-center gap-3">
                     <span className={`text-3xl font-black ${data.currentBalance < 0 ? 'text-orange-600' : data.currentBalance > 0 ? 'text-green-600' : 'text-gray-800'}`}>
-                      {data.currentBalance < 0 ? '-' : ''}₹{Math.abs(data.currentBalance).toLocaleString('en-IN')}
+                      {data.currentBalance < 0 ? '-' : ''}{formatMoney(Math.abs(data.currentBalance))}
                     </span>
                     {data.currentBalance < 0 && (
                       <span className="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full font-medium">
@@ -126,7 +127,7 @@ export default function StaffLedgerModal({ staff, onClose, defaultShowAddAdvance
                   <h4 className="text-sm font-bold text-gray-800 mb-3">Record New Advance Payment</h4>
                   <div className="flex gap-3">
                     <div className="w-1/3">
-                      <label className="block text-xs font-medium text-gray-500 mb-1">Amount (₹)</label>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">Amount ({getActiveCurrencySymbol()})</label>
                       <input 
                         type="number" 
                         required min="1"
@@ -194,20 +195,20 @@ export default function StaffLedgerModal({ staff, onClose, defaultShowAddAdvance
                             <td className="p-4 text-right">
                               {entry.debit > 0 ? (
                                 <span className="text-orange-600 font-medium flex items-center justify-end gap-1">
-                                  <ArrowDownRight size={14} /> ₹{entry.debit.toLocaleString('en-IN')}
+                                  <ArrowDownRight size={14} /> {formatMoney(entry.debit)}
                                 </span>
                               ) : '-'}
                             </td>
                             <td className="p-4 text-right">
                               {entry.credit > 0 ? (
                                 <span className="text-green-600 font-medium flex items-center justify-end gap-1">
-                                  <ArrowUpRight size={14} /> ₹{entry.credit.toLocaleString('en-IN')}
+                                  <ArrowUpRight size={14} /> {formatMoney(entry.credit)}
                                 </span>
                               ) : '-'}
                             </td>
                             <td className="p-4 text-right font-bold text-gray-900">
                               <span className={entry.balance < 0 ? 'text-orange-600' : ''}>
-                                {entry.balance < 0 ? '-' : ''}₹{Math.abs(entry.balance).toLocaleString('en-IN')}
+                                {entry.balance < 0 ? '-' : ''}{formatMoney(Math.abs(entry.balance))}
                               </span>
                             </td>
                           </tr>

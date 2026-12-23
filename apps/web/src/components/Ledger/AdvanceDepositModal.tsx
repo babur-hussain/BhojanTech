@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { api } from '../../utils/api';
 import { toast } from '../../utils/feedback';
+import { getActiveCurrencySymbol } from '../../utils/format';
 
 interface Props { customerId: string; onClose: () => void; onSuccess: () => void; }
 
@@ -32,7 +33,7 @@ export default function AdvanceDepositModal({ customerId, onClose, onSuccess }: 
         </div>
         <div className="p-6 space-y-4">
           <div>
-            <label className="block text-sm font-bold text-gray-700 mb-1">Deposit Amount (₹)</label>
+            <label className="block text-sm font-bold text-gray-700 mb-1">Deposit Amount ({getActiveCurrencySymbol()})</label>
             <input type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00"
               className="w-full border border-gray-300 rounded-xl px-4 py-3 text-lg font-bold focus:ring-teal-500 focus:border-teal-500" />
           </div>

@@ -21,6 +21,7 @@ import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from '../utils/feedback';
 import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 
 type WalletTab = 'overview' | 'plans' | 'customers' | 'approvals' | 'giftcards' | 'reports' | 'settings';
 const VALID_WALLET_TABS: WalletTab[] = [
@@ -215,7 +216,7 @@ export default function WalletPage({
         ? Number(planForm.bonusINR || 0)
         : Math.round((amt * Number(planForm.bonusPercent || 0)) / 100);
     const exp = planForm.bonusExpiryDays ? `valid ${planForm.bonusExpiryDays} days` : 'using default expiry';
-    return bonus > 0 ? `Add ₹${amt.toLocaleString('en-IN')}, get ₹${bonus.toLocaleString('en-IN')} bonus ${exp}` : `Add ₹${amt.toLocaleString('en-IN')}`;
+    return bonus > 0 ? `Add ${formatMoney(amt)}, get ${formatMoney(bonus)} bonus ${exp}` : `Add ${formatMoney(amt)}`;
   }, [planForm]);
 
   const savePlan = async (e: React.FormEvent) => {
@@ -353,33 +354,33 @@ export default function WalletPage({
       {tab === 'overview' && overview && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <StatCard label="Total Liability" value={`₹${overview.liability.totalINR.toLocaleString('en-IN')}`} sub={`${overview.liability.walletCount} wallets`} accent="maroon" />
-            <StatCard label="Paid Balance" value={`₹${overview.liability.paidINR.toLocaleString('en-IN')}`} sub="Refundable under policy" accent="emerald" />
-            <StatCard label="Gift Card Balance" value={`₹${overview.liability.giftINR.toLocaleString('en-IN')}`} sub="Non-refundable" accent="blue" />
-            <StatCard label="Bonus Balance" value={`₹${overview.liability.bonusINR.toLocaleString('en-IN')}`} sub={`Expired 30d: ₹${overview.bonusExpiredINR}`} accent="amber" />
+            <StatCard label="Total Liability" value={formatMoney(overview.liability.totalINR)} sub={`${overview.liability.walletCount} wallets`} accent="maroon" />
+            <StatCard label="Paid Balance" value={formatMoney(overview.liability.paidINR)} sub="Refundable under policy" accent="emerald" />
+            <StatCard label="Gift Card Balance" value={formatMoney(overview.liability.giftINR)} sub="Non-refundable" accent="blue" />
+            <StatCard label="Bonus Balance" value={formatMoney(overview.liability.bonusINR)} sub={`Expired 30d: ${formatMoney(overview.bonusExpiredINR)}`} accent="amber" />
           </div>
 
           <div className="grid lg:grid-cols-3 gap-4">
             <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-2">
               <h3 className="text-sm font-bold text-gray-800">30d Top-Ups vs Spend</h3>
               <div className="text-xs space-y-1.5">
-                <div className="flex justify-between"><span>Total Top-Ups</span><b className="text-emerald-700">₹{overview.topupsTotalINR.toLocaleString('en-IN')}</b></div>
-                <div className="flex justify-between text-gray-600 pl-2"><span>Razorpay Online</span><span>₹{overview.topupsByMethod.RAZORPAY.amountINR.toLocaleString('en-IN')}</span></div>
-                <div className="flex justify-between text-gray-600 pl-2"><span>Counter Cash</span><span>₹{overview.topupsByMethod.CASH.amountINR.toLocaleString('en-IN')}</span></div>
-                <div className="flex justify-between text-gray-600 pl-2"><span>Counter UPI</span><span>₹{overview.topupsByMethod.UPI_COUNTER.amountINR.toLocaleString('en-IN')}</span></div>
-                <div className="flex justify-between text-gray-600 pl-2"><span>Counter Card</span><span>₹{overview.topupsByMethod.CARD_COUNTER.amountINR.toLocaleString('en-IN')}</span></div>
-                <div className="flex justify-between pt-2 border-t"><span>Bonus Granted</span><b>₹{overview.bonusGrantedINR.toLocaleString('en-IN')}</b></div>
-                <div className="flex justify-between"><span>Wallet Spend</span><b className="text-maroon">₹{overview.spendTotalINR.toLocaleString('en-IN')}</b></div>
-                <div className="flex justify-between"><span>Refunds Approved/Paid</span><span>₹{overview.refundsINR.toLocaleString('en-IN')}</span></div>
+                <div className="flex justify-between"><span>Total Top-Ups</span><b className="text-emerald-700">{formatMoney(overview.topupsTotalINR)}</b></div>
+                <div className="flex justify-between text-gray-600 pl-2"><span>Razorpay Online</span><span>{formatMoney(overview.topupsByMethod.RAZORPAY.amountINR)}</span></div>
+                <div className="flex justify-between text-gray-600 pl-2"><span>Counter Cash</span><span>{formatMoney(overview.topupsByMethod.CASH.amountINR)}</span></div>
+                <div className="flex justify-between text-gray-600 pl-2"><span>Counter UPI</span><span>{formatMoney(overview.topupsByMethod.UPI_COUNTER.amountINR)}</span></div>
+                <div className="flex justify-between text-gray-600 pl-2"><span>Counter Card</span><span>{formatMoney(overview.topupsByMethod.CARD_COUNTER.amountINR)}</span></div>
+                <div className="flex justify-between pt-2 border-t"><span>Bonus Granted</span><b>{formatMoney(overview.bonusGrantedINR)}</b></div>
+                <div className="flex justify-between"><span>Wallet Spend</span><b className="text-maroon">{formatMoney(overview.spendTotalINR)}</b></div>
+                <div className="flex justify-between"><span>Refunds Approved/Paid</span><span>{formatMoney(overview.refundsINR)}</span></div>
               </div>
             </div>
 
             <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-2">
               <h3 className="text-sm font-bold text-gray-800">Gift Cards Summary</h3>
               <div className="text-xs space-y-1.5">
-                <div className="flex justify-between"><span>Active Unredeemed ({overview.giftCards.activeCount})</span><b>₹{overview.giftCards.activeOutstandingINR.toLocaleString('en-IN')}</b></div>
-                <div className="flex justify-between"><span>Redeemed ({overview.giftCards.redeemedCount})</span><b className="text-emerald-700">₹{overview.giftCards.redeemedINR.toLocaleString('en-IN')}</b></div>
-                <div className="flex justify-between"><span>Expired Breakage</span><b className="text-gray-600">₹{overview.giftCards.expiredBreakageINR.toLocaleString('en-IN')}</b></div>
+                <div className="flex justify-between"><span>Active Unredeemed ({overview.giftCards.activeCount})</span><b>{formatMoney(overview.giftCards.activeOutstandingINR)}</b></div>
+                <div className="flex justify-between"><span>Redeemed ({overview.giftCards.redeemedCount})</span><b className="text-emerald-700">{formatMoney(overview.giftCards.redeemedINR)}</b></div>
+                <div className="flex justify-between"><span>Expired Breakage</span><b className="text-gray-600">{formatMoney(overview.giftCards.expiredBreakageINR)}</b></div>
                 <div className="flex justify-between"><span>Expiring in 7 days</span><b className="text-amber-700">{overview.giftCards.expiringSoonCount} cards</b></div>
               </div>
             </div>
@@ -535,10 +536,10 @@ export default function WalletPage({
                       <div className="font-bold text-gray-900">{w.customerName}</div>
                       <div className="text-gray-500">{w.customerPhone} · {w.tier}</div>
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold">₹{w.paidINR}</td>
-                    <td className="px-4 py-3 text-right font-semibold">₹{w.giftINR}</td>
-                    <td className="px-4 py-3 text-right font-semibold">₹{w.bonusINR}</td>
-                    <td className="px-4 py-3 text-right font-black text-maroon">₹{w.availableINR}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{formatMoney(w.paidINR)}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{formatMoney(w.giftINR)}</td>
+                    <td className="px-4 py-3 text-right font-semibold">{formatMoney(w.bonusINR)}</td>
+                    <td className="px-4 py-3 text-right font-black text-maroon">{formatMoney(w.availableINR)}</td>
                     <td className="px-4 py-3 text-center">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${w.status === 'FROZEN' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
                         {w.status}
@@ -581,7 +582,7 @@ export default function WalletPage({
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded font-bold bg-gray-100 text-gray-800">{reqItem.kind}</span>
                       <span className="font-bold text-gray-900">{reqItem.customerName}</span>
-                      <span className="text-gray-500">₹{reqItem.amountINR} {reqItem.bucket ? `(${reqItem.bucket})` : `(${reqItem.payoutMode})`}</span>
+                      <span className="text-gray-500">{formatMoney(reqItem.amountINR)} {reqItem.bucket ? `(${reqItem.bucket})` : `(${reqItem.payoutMode})`}</span>
                       <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
                         reqItem.status === 'PENDING_APPROVAL' ? 'bg-amber-100 text-amber-800' :
                         reqItem.status === 'APPROVED' ? 'bg-blue-100 text-blue-700' :
@@ -676,7 +677,7 @@ export default function WalletPage({
                       <div className="font-semibold">{gc.recipientName}</div>
                       <div className="text-gray-500">{gc.recipientMaskedPhone}</div>
                     </td>
-                    <td className="px-4 py-3 text-right font-bold">₹{gc.faceValueINR}</td>
+                    <td className="px-4 py-3 text-right font-bold">{formatMoney(gc.faceValueINR)}</td>
                     <td className="px-4 py-3 text-center">{gc.purchaseChannel}</td>
                     <td className="px-4 py-3 text-center font-bold">{gc.status}</td>
                     <td className="px-4 py-3">{new Date(gc.expiresAt).toLocaleDateString()}</td>
@@ -734,23 +735,23 @@ export default function WalletPage({
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
                   <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
                     <div className="text-emerald-700 font-semibold">Wallet top-ups (cash)</div>
-                    <div className="text-lg font-black text-emerald-900">₹{dailyReport.counterTopupsByMethod.cashINR}</div>
+                    <div className="text-lg font-black text-emerald-900">{formatMoney(dailyReport.counterTopupsByMethod.cashINR)}</div>
                   </div>
                   <div className="p-3 bg-purple-50 rounded-lg border border-purple-200">
                     <div className="text-purple-700 font-semibold">Counter UPI</div>
-                    <div className="text-lg font-black text-purple-900">₹{dailyReport.counterTopupsByMethod.upiINR}</div>
+                    <div className="text-lg font-black text-purple-900">{formatMoney(dailyReport.counterTopupsByMethod.upiINR)}</div>
                   </div>
                   <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
                     <div className="text-blue-700 font-semibold">Counter Card</div>
-                    <div className="text-lg font-black text-blue-900">₹{dailyReport.counterTopupsByMethod.cardINR}</div>
+                    <div className="text-lg font-black text-blue-900">{formatMoney(dailyReport.counterTopupsByMethod.cardINR)}</div>
                   </div>
                   <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
                     <div className="text-gray-600 font-semibold">Online Razorpay</div>
-                    <div className="text-lg font-black">₹{dailyReport.onlineTopupsRazorpayINR}</div>
+                    <div className="text-lg font-black">{formatMoney(dailyReport.onlineTopupsRazorpayINR)}</div>
                   </div>
                   <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
                     <div className="text-amber-700 font-semibold">Wallet Spend / Cash Refunds</div>
-                    <div className="text-lg font-black">₹{dailyReport.walletSpendINR} / ₹{dailyReport.cashRefundsPaidINR}</div>
+                    <div className="text-lg font-black">{formatMoney(dailyReport.walletSpendINR)} / {formatMoney(dailyReport.cashRefundsPaidINR)}</div>
                   </div>
                 </div>
                 {dailyReport.byCashier?.length > 0 && (
@@ -760,7 +761,7 @@ export default function WalletPage({
                     </thead>
                     <tbody className="divide-y">
                       {dailyReport.byCashier.map((c: any) => (
-                        <tr key={c.userId}><td className="py-2 font-semibold">{c.name}</td><td className="text-right">₹{c.cashINR}</td><td className="text-right">₹{c.upiINR}</td><td className="text-right">₹{c.cardINR}</td><td className="text-right font-bold">₹{c.totalINR}</td></tr>
+                        <tr key={c.userId}><td className="py-2 font-semibold">{c.name}</td><td className="text-right">{formatMoney(c.cashINR)}</td><td className="text-right">{formatMoney(c.upiINR)}</td><td className="text-right">{formatMoney(c.cardINR)}</td><td className="text-right font-bold">{formatMoney(c.totalINR)}</td></tr>
                       ))}
                     </tbody>
                   </table>
@@ -812,10 +813,10 @@ export default function WalletPage({
                       <td className="px-3 py-2 text-gray-500">{new Date(it.at).toLocaleString()}</td>
                       <td className="px-3 py-2 font-semibold">{it.customerName}</td>
                       <td className="px-3 py-2 font-mono">{it.type}</td>
-                      <td className="px-3 py-2 text-right">{it.deltasINR.paid !== 0 ? `₹${it.deltasINR.paid}` : '—'}</td>
-                      <td className="px-3 py-2 text-right">{it.deltasINR.gift !== 0 ? `₹${it.deltasINR.gift}` : '—'}</td>
-                      <td className="px-3 py-2 text-right">{it.deltasINR.bonus !== 0 ? `₹${it.deltasINR.bonus}` : '—'}</td>
-                      <td className="px-3 py-2 text-right font-bold">₹{it.balancesAfterINR.total}</td>
+                      <td className="px-3 py-2 text-right">{it.deltasINR.paid !== 0 ? formatMoney(it.deltasINR.paid) : '—'}</td>
+                      <td className="px-3 py-2 text-right">{it.deltasINR.gift !== 0 ? formatMoney(it.deltasINR.gift) : '—'}</td>
+                      <td className="px-3 py-2 text-right">{it.deltasINR.bonus !== 0 ? formatMoney(it.deltasINR.bonus) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-bold">{formatMoney(it.balancesAfterINR.total)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -852,19 +853,19 @@ export default function WalletPage({
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             {([
-              ['maxWalletBalanceINR', 'Max Wallet Balance (₹)'],
-              ['minTopupINR', 'Min Top-up (₹)'],
-              ['maxTopupPerTransactionINR', 'Max Top-up / Tx (₹)'],
-              ['maxTopupPerDayINR', 'Max Customer Top-up / Day (₹)'],
-              ['maxCounterTopupPerDayINR', 'Max Cashier Counter / Day (₹)'],
-              ['walletSpendOtpThresholdINR', 'POS OTP Threshold (₹, blank=never)'],
+              ['maxWalletBalanceINR', `Max Wallet Balance (${getActiveCurrencySymbol()})`],
+              ['minTopupINR', `Min Top-up (${getActiveCurrencySymbol()})`],
+              ['maxTopupPerTransactionINR', `Max Top-up / Tx (${getActiveCurrencySymbol()})`],
+              ['maxTopupPerDayINR', `Max Customer Top-up / Day (${getActiveCurrencySymbol()})`],
+              ['maxCounterTopupPerDayINR', `Max Cashier Counter / Day (${getActiveCurrencySymbol()})`],
+              ['walletSpendOtpThresholdINR', `POS OTP Threshold (${getActiveCurrencySymbol()}, blank=never)`],
               ['bonusExpiryDefaultDays', 'Default Bonus Expiry (Days, blank=never)'],
               ['giftCardValidityMonths', 'Gift Card Validity (Months, min 12)'],
-              ['giftCardMinINR', 'Gift Card Min (₹)'],
-              ['giftCardMaxINR', 'Gift Card Max (₹)'],
-              ['refundApprovalThresholdINR', 'Refund Approval Threshold (₹)'],
-              ['adjustmentApprovalThresholdINR', 'Adjustment Approval Threshold (₹)'],
-              ['maxManualAdjustmentINR', 'Max Manual Adjustment (₹)'],
+              ['giftCardMinINR', `Gift Card Min (${getActiveCurrencySymbol()})`],
+              ['giftCardMaxINR', `Gift Card Max (${getActiveCurrencySymbol()})`],
+              ['refundApprovalThresholdINR', `Refund Approval Threshold (${getActiveCurrencySymbol()})`],
+              ['adjustmentApprovalThresholdINR', `Adjustment Approval Threshold (${getActiveCurrencySymbol()})`],
+              ['maxManualAdjustmentINR', `Max Manual Adjustment (${getActiveCurrencySymbol()})`],
             ] as const).map(([key, label]) => (
               <div key={key}>
                 <label className="font-bold text-gray-600 block mb-1">{label}</label>
@@ -934,10 +935,10 @@ export default function WalletPage({
               <button onClick={() => setSelectedCustDetail(null)}><X size={20} /></button>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="p-3 bg-gray-50 rounded-lg">Paid: <b>₹{selectedCustDetail.wallet.paidINR}</b></div>
-              <div className="p-3 bg-gray-50 rounded-lg">Gift: <b>₹{selectedCustDetail.wallet.giftINR}</b></div>
-              <div className="p-3 bg-gray-50 rounded-lg">Bonus: <b>₹{selectedCustDetail.wallet.bonusINR}</b></div>
-              <div className="p-3 bg-red-50 rounded-lg text-maroon">Available: <b>₹{selectedCustDetail.wallet.availableINR}</b></div>
+              <div className="p-3 bg-gray-50 rounded-lg">Paid: <b>{formatMoney(selectedCustDetail.wallet.paidINR)}</b></div>
+              <div className="p-3 bg-gray-50 rounded-lg">Gift: <b>{formatMoney(selectedCustDetail.wallet.giftINR)}</b></div>
+              <div className="p-3 bg-gray-50 rounded-lg">Bonus: <b>{formatMoney(selectedCustDetail.wallet.bonusINR)}</b></div>
+              <div className="p-3 bg-red-50 rounded-lg text-maroon">Available: <b>{formatMoney(selectedCustDetail.wallet.availableINR)}</b></div>
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
               <button onClick={() => setShowAdjustModal(true)} className="px-3 py-1.5 bg-maroon text-white rounded-lg font-bold">Adjust Balance</button>
@@ -968,7 +969,7 @@ export default function WalletPage({
                     </div>
                     <div className="text-right font-mono">
                       <div>P:{t.deltasINR.paid} G:{t.deltasINR.gift} B:{t.deltasINR.bonus}</div>
-                      <div className="text-gray-500">Bal ₹{t.totalAfterINR}</div>
+                      <div className="text-gray-500">Bal {formatMoney(t.totalAfterINR)}</div>
                     </div>
                   </div>
                 ))}
@@ -986,15 +987,15 @@ export default function WalletPage({
             <div className="p-2.5 bg-emerald-50 text-emerald-800 rounded-lg font-semibold">{livePlanSummary}</div>
             <input required placeholder="Plan Name" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="w-full border rounded px-3 py-2" />
             <div className="grid grid-cols-2 gap-2">
-              <input type="number" required min="1" placeholder="Top-up ₹" value={planForm.amountINR} onChange={(e) => setPlanForm({ ...planForm, amountINR: Number(e.target.value) })} className="border rounded px-3 py-2" />
+              <input type="number" required min="1" placeholder={`Top-up ${getActiveCurrencySymbol()}`} value={planForm.amountINR} onChange={(e) => setPlanForm({ ...planForm, amountINR: Number(e.target.value) })} className="border rounded px-3 py-2" />
               <select value={planForm.bonusType} onChange={(e) => setPlanForm({ ...planForm, bonusType: e.target.value })} className="border rounded px-2 py-2">
-                <option value="FLAT">Flat Bonus ₹</option>
+                <option value="FLAT">Flat Bonus {getActiveCurrencySymbol()}</option>
                 <option value="PERCENT">Bonus %</option>
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {planForm.bonusType === 'FLAT' ? (
-                <input type="number" min="0" placeholder="Bonus ₹" value={planForm.bonusINR} onChange={(e) => setPlanForm({ ...planForm, bonusINR: Number(e.target.value) })} className="border rounded px-3 py-2" />
+                <input type="number" min="0" placeholder={`Bonus ${getActiveCurrencySymbol()}`} value={planForm.bonusINR} onChange={(e) => setPlanForm({ ...planForm, bonusINR: Number(e.target.value) })} className="border rounded px-3 py-2" />
               ) : (
                 <input type="number" min="0" max="500" placeholder="Bonus %" value={planForm.bonusPercent} onChange={(e) => setPlanForm({ ...planForm, bonusPercent: Number(e.target.value) })} className="border rounded px-3 py-2" />
               )}
@@ -1035,9 +1036,9 @@ export default function WalletPage({
             className="bg-white rounded-2xl w-full max-w-md p-5 space-y-3 text-xs"
           >
             <h3 className="font-bold text-base">Issue Gift Card</h3>
-            <input type="number" required min="1" placeholder="Amount ₹" value={gcForm.amountINR} onChange={(e) => setGcForm({ ...gcForm, amountINR: Number(e.target.value) })} className="w-full border rounded px-3 py-2" />
+            <input type="number" required min="1" placeholder={`Amount ${getActiveCurrencySymbol()}`} value={gcForm.amountINR} onChange={(e) => setGcForm({ ...gcForm, amountINR: Number(e.target.value) })} className="w-full border rounded px-3 py-2" />
             <input required placeholder="Recipient Name" value={gcForm.recipientName} onChange={(e) => setGcForm({ ...gcForm, recipientName: e.target.value })} className="w-full border rounded px-3 py-2" />
-            <input required pattern="^[6-9]\d{9}$" placeholder="Recipient 10-digit Phone" value={gcForm.recipientPhone} onChange={(e) => setGcForm({ ...gcForm, recipientPhone: e.target.value })} className="w-full border rounded px-3 py-2" />
+            <input required pattern="^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$" placeholder="Recipient Phone (e.g. +14155550192 or 10 digits)" value={gcForm.recipientPhone} onChange={(e) => setGcForm({ ...gcForm, recipientPhone: e.target.value })} className="w-full border rounded px-3 py-2" />
             <input placeholder="Gift Message (optional)" value={gcForm.message} onChange={(e) => setGcForm({ ...gcForm, message: e.target.value })} className="w-full border rounded px-3 py-2" />
             <select value={gcForm.paymentMode} onChange={(e) => setGcForm({ ...gcForm, paymentMode: e.target.value as any })} className="w-full border rounded px-3 py-2">
               <option value="CASH">Cash</option><option value="UPI">UPI</option><option value="CARD">Card</option><option value="COMPLIMENTARY">Complimentary</option>
@@ -1102,7 +1103,7 @@ export default function WalletPage({
             <select value={adjForm.bucket} onChange={(e) => setAdjForm({ ...adjForm, bucket: e.target.value as any })} className="w-full border rounded p-2">
               <option value="BONUS">BONUS</option><option value="GIFT">GIFT</option><option value="PAID">PAID</option>
             </select>
-            <input type="number" placeholder="Signed amount ₹ (e.g. 200 or -50)" value={adjForm.amountINR} onChange={(e) => setAdjForm({ ...adjForm, amountINR: e.target.value })} className="w-full border rounded p-2" />
+            <input type="number" placeholder={`Signed amount ${getActiveCurrencySymbol()} (e.g. 200 or -50)`} value={adjForm.amountINR} onChange={(e) => setAdjForm({ ...adjForm, amountINR: e.target.value })} className="w-full border rounded p-2" />
             <input placeholder="Reason (min 5 chars)" value={adjForm.reason} onChange={(e) => setAdjForm({ ...adjForm, reason: e.target.value })} className="w-full border rounded p-2" />
             <div className="flex gap-2">
               <button onClick={() => setShowAdjustModal(false)} className="flex-1 py-2 border rounded">Cancel</button>
@@ -1132,8 +1133,8 @@ export default function WalletPage({
       {showRefundModal && selectedCustDetail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl w-full max-w-sm p-5 space-y-3 text-xs">
-            <h3 className="font-bold text-base">Request Refund Payout (Paid max ₹{selectedCustDetail.wallet.paidINR})</h3>
-            <input type="number" min="1" max={selectedCustDetail.wallet.paidINR} placeholder="Amount ₹" value={refundForm.amountINR} onChange={(e) => setRefundForm({ ...refundForm, amountINR: e.target.value })} className="w-full border rounded p-2" />
+            <h3 className="font-bold text-base">Request Refund Payout (Paid max {formatMoney(selectedCustDetail.wallet.paidINR)})</h3>
+            <input type="number" min="1" max={selectedCustDetail.wallet.paidINR} placeholder={`Amount ${getActiveCurrencySymbol()}`} value={refundForm.amountINR} onChange={(e) => setRefundForm({ ...refundForm, amountINR: e.target.value })} className="w-full border rounded p-2" />
             <select value={refundForm.payoutMode} onChange={(e) => setRefundForm({ ...refundForm, payoutMode: e.target.value as any })} className="w-full border rounded p-2">
               <option value="CASH">Cash Payout</option><option value="UPI_MANUAL">UPI Manual</option><option value="BANK_MANUAL">Bank Transfer</option>
             </select>

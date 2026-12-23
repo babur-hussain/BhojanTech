@@ -3,6 +3,7 @@ import { MenuItem, MenuCategory, ItemVariant } from '@restaurant/types';
 import { X, Plus, Trash2, Upload, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import { api, getMediaUrl } from '../../utils/api';
 import { toast } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 
 interface Props {
   item: MenuItem | null;
@@ -66,6 +67,7 @@ const PRESETS: Record<string, { name: string; variants: { name: string }[] }> = 
 };
 
 export default function ItemModal({ item, categories, initialCategoryId, onClose, onSave, onDelete }: Props) {
+  const { currencySymbol, taxConfig } = useCurrency();
   const [isUploading, setIsUploading] = useState(false);
   const [showPresets, setShowPresets] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -76,7 +78,7 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
     categoryId: initialCategoryId || (categories[0] as any)?._id || categories[0]?.id || '',
     isVeg: true,
     variants: [{ name: 'Regular', priceINR: 0, specialPriceINR: undefined }],
-    gstSlab: 0,
+    gstSlab: taxConfig.defaultRate ?? 0,
     allergenTags: [],
     imageUrls: [],
     isAvailable: true,
@@ -235,14 +237,14 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
               </div>
 
               <p className="text-xs text-gray-500 mb-3">
-                Set different sizes/quantities with individual prices. E.g., Half Plate ₹69, Full Plate ₹109 or 500g ₹299, 1kg ₹549
+                Set different sizes/quantities with individual prices. E.g., Half Plate {currencySymbol}69, Full Plate {currencySymbol}109 or 500g {currencySymbol}299, 1kg {currencySymbol}549
               </p>
 
               {/* Column headers */}
               <div className="grid gap-2 mb-1" style={{ gridTemplateColumns: '1fr 1fr 1fr 32px' }}>
                 <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Size / Qty</span>
-                <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Price (₹)</span>
-                <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Offer Price (₹)</span>
+                <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Price ({currencySymbol})</span>
+                <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Offer Price ({currencySymbol})</span>
                 <span></span>
               </div>
 
@@ -256,21 +258,21 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
                     onChange={e => updateVariant(index, 'name', e.target.value)}
                   />
                   <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm">₹</span>
+                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm">{currencySymbol}</span>
                     <input
                       type="number"
                       placeholder="MRP"
-                      className="w-full pl-7 border-gray-300 rounded-md text-sm focus:border-saffron focus:ring-saffron bg-white"
+                      className="w-full pl-8 border-gray-300 rounded-md text-sm focus:border-saffron focus:ring-saffron bg-white"
                       value={variant.priceINR || ''}
                       onChange={e => updateVariant(index, 'priceINR', Number(e.target.value))}
                     />
                   </div>
                   <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm">₹</span>
+                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm">{currencySymbol}</span>
                     <input
                       type="number"
                       placeholder="Offer"
-                      className="w-full pl-7 border-gray-300 rounded-md text-sm focus:border-saffron focus:ring-saffron bg-white"
+                      className="w-full pl-8 border-gray-300 rounded-md text-sm focus:border-saffron focus:ring-saffron bg-white"
                       value={variant.specialPriceINR || ''}
                       onChange={e => updateVariant(index, 'specialPriceINR', Number(e.target.value) || 0)}
                     />
@@ -313,13 +315,15 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">GST Slab</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{taxConfig.taxLabel || 'Tax'} Rate</label>
                 <select className="w-full border-gray-300 rounded-md shadow-sm"
-                  value={formData.gstSlab} onChange={e => setFormData({...formData, gstSlab: Number(e.target.value) as 0|5|12|18})}>
-                  <option value={0}>0%</option>
-                  <option value={5}>5%</option>
-                  <option value={12}>12%</option>
-                  <option value={18}>18%</option>
+                  value={formData.gstSlab ?? 0} onChange={e => setFormData({...formData, gstSlab: Number(e.target.value)})}>
+                  {(taxConfig.rates?.length ? taxConfig.rates : [{ rate: 0, label: '0%' }, { rate: 5, label: '5%' }, { rate: 12, label: '12%' }, { rate: 18, label: '18%' }]).map((r) => (
+                    <option key={r.rate} value={r.rate}>{r.label} ({r.rate}%)</option>
+                  ))}
+                  {formData.gstSlab !== undefined && !(taxConfig.rates || []).some((r) => r.rate === Number(formData.gstSlab)) && (
+                    <option value={Number(formData.gstSlab)}>{formData.gstSlab}% (Custom)</option>
+                  )}
                 </select>
               </div>
               <div>
@@ -371,14 +375,14 @@ export default function ItemModal({ item, categories, initialCategoryId, onClose
                         value={formData.preparationTime || ''} onChange={e => setFormData({...formData, preparationTime: Number(e.target.value)})} />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Packing Charges (₹)</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Packing Charges ({currencySymbol})</label>
                       <input type="number" className="w-full border-gray-300 rounded-md shadow-sm focus:border-saffron" 
                         value={formData.packingCharges || ''} onChange={e => setFormData({...formData, packingCharges: Number(e.target.value)})} />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Cost Price (₹)</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Cost Price ({currencySymbol})</label>
                       <input type="number" className="w-full border-gray-300 rounded-md shadow-sm focus:border-saffron" 
                         value={formData.costPriceINR || ''} onChange={e => setFormData({...formData, costPriceINR: Number(e.target.value)})} />
                     </div>

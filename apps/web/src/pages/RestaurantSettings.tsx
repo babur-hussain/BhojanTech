@@ -5,6 +5,13 @@ import { UpiQrCode } from '../components/UpiQrCode';
 import { Save, Store, CreditCard, FileText, MapPin, Loader2, CheckCircle, AlertCircle, QrCode, Printer, Wifi, WifiOff, RefreshCw, Settings, BookOpen, Plus, X, Award, Upload, Trash2, Clock, ArrowRight } from 'lucide-react';
 import { useQZTray } from '../hooks/useQZTray';
 import { printTestReceipt } from '../utils/thermalPrint';
+import { useCurrency } from '../context/CurrencyContext';
+import GlobalTaxCurrencyPanel from '../components/Settings/GlobalTaxCurrencyPanel';
+import {
+  DEFAULT_INDIA_TAX_CONFIG,
+  TaxConfig,
+  normalizeTaxConfig,
+} from '@restaurant/types';
 
 interface AutoCloseSettings {
   autoCloseEnabled: boolean;
@@ -27,6 +34,11 @@ interface RestaurantForm {
   defaultBookingCategory: string;
   autoCloseSettings: AutoCloseSettings;
   gstLineLevelDiscountAllocation: boolean;
+  countryCode: string;
+  currencyCode: string;
+  locale: string;
+  timezone: string;
+  taxConfig: TaxConfig;
 }
 
 const DEFAULT_AUTO_CLOSE: AutoCloseSettings = {
@@ -41,6 +53,11 @@ const INITIAL: RestaurantForm = {
   businessType: 'Bakery', bookingCategories: ['Cake Pre-order', 'Sweets Box'], defaultBookingCategory: 'Cake Pre-order',
   autoCloseSettings: DEFAULT_AUTO_CLOSE,
   gstLineLevelDiscountAllocation: false,
+  countryCode: 'IN',
+  currencyCode: 'INR',
+  locale: 'en-IN',
+  timezone: 'Asia/Kolkata',
+  taxConfig: DEFAULT_INDIA_TAX_CONFIG,
 };
 
 interface LoyaltySummary {
@@ -70,6 +87,7 @@ const INITIAL_LOYALTY_SUMMARY: LoyaltySummary = {
 };
 
 export default function RestaurantSettings() {
+  const { refreshOutletConfig, currencySymbol, taxConfig: activeTaxConfig } = useCurrency();
   const [form, setForm] = useState<RestaurantForm>(INITIAL);
   const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary>(INITIAL_LOYALTY_SUMMARY);
   const [loading, setLoading] = useState(true);
@@ -126,6 +144,18 @@ export default function RestaurantSettings() {
             finalSweepTime: data.autoCloseSettings?.finalSweepTime || '03:00',
           },
           gstLineLevelDiscountAllocation: Boolean(data.gstLineLevelDiscountAllocation),
+          countryCode: data.countryCode || 'IN',
+          currencyCode: data.currencyCode || 'INR',
+          locale: data.locale || 'en-IN',
+          timezone: data.timezone || 'Asia/Kolkata',
+          taxConfig: normalizeTaxConfig(
+            {
+              ...(data.taxConfig || {}),
+              registrationNumber: data.taxConfig?.registrationNumber ?? data.gstin ?? '',
+              secondaryRegNumber: data.taxConfig?.secondaryRegNumber ?? data.fssaiNumber ?? '',
+            },
+            data.countryCode || 'IN'
+          ),
         });
         try {
           if (data.printerName) localStorage.setItem('qz_receipt_printer', data.printerName);
@@ -188,7 +218,13 @@ export default function RestaurantSettings() {
 
     try {
       setSaving(true);
-      await api.patch('/restaurant/info', form);
+      const payload = {
+        ...form,
+        gstin: form.taxConfig?.registrationNumber ?? form.gstin,
+        fssaiNumber: form.taxConfig?.secondaryRegNumber ?? form.fssaiNumber,
+      };
+      await api.patch('/restaurant/info', payload);
+      await refreshOutletConfig();
       try {
         if (form.printerName.trim()) {
           localStorage.setItem('qz_receipt_printer', form.printerName.trim());
@@ -413,54 +449,50 @@ export default function RestaurantSettings() {
             </div>
           </div>
 
-          {/* Compliance Tab */}
+          {/* Compliance Tab — Country, Currency & International Tax Engine */}
           <div className={activeTab === 'compliance' ? 'block' : 'hidden'}>
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b bg-gray-50">
-                <h2 className="font-bold text-gray-800 text-lg">Tax & Compliance</h2>
-                <p className="text-xs text-gray-500">Legal registration details for invoicing.</p>
-              </div>
-              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">GSTIN</label>
+            <div className="space-y-6">
+              <GlobalTaxCurrencyPanel
+                value={{
+                  countryCode: form.countryCode,
+                  currencyCode: form.currencyCode,
+                  locale: form.locale,
+                  timezone: form.timezone,
+                  taxConfig: form.taxConfig,
+                }}
+                onChange={(next) =>
+                  setForm((f) => ({
+                    ...f,
+                    countryCode: next.countryCode,
+                    currencyCode: next.currencyCode,
+                    locale: next.locale,
+                    timezone: next.timezone,
+                    taxConfig: next.taxConfig,
+                    gstin: next.taxConfig.registrationNumber ?? f.gstin,
+                    fssaiNumber: next.taxConfig.secondaryRegNumber ?? f.fssaiNumber,
+                  }))
+                }
+              />
+
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+                <label className="flex items-start gap-3 cursor-pointer">
                   <input
-                    type="text" value={form.gstin}
-                    onChange={e => setForm(f => ({ ...f, gstin: e.target.value.toUpperCase() }))}
-                    placeholder="22AAAAA0000A1Z5" maxLength={15}
-                    className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon focus:border-transparent transition uppercase"
+                    type="checkbox"
+                    checked={form.gstLineLevelDiscountAllocation}
+                    onChange={e => setForm(f => ({ ...f, gstLineLevelDiscountAllocation: e.target.checked }))}
+                    className="mt-1 h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon"
                   />
-                  <p className="text-xs text-gray-400 mt-1">15-character GST Identification Number</p>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">FSSAI License Number</label>
-                  <input
-                    type="text" value={form.fssaiNumber}
-                    onChange={e => setForm(f => ({ ...f, fssaiNumber: e.target.value }))}
-                    placeholder="12345678901234" maxLength={14}
-                    className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-maroon focus:border-transparent transition"
-                  />
-                  <p className="text-xs text-gray-400 mt-1">14-digit FSSAI food license number</p>
-                </div>
-                <div className="md:col-span-2 pt-4 border-t border-gray-100">
-                  <label className="flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.gstLineLevelDiscountAllocation}
-                      onChange={e => setForm(f => ({ ...f, gstLineLevelDiscountAllocation: e.target.checked }))}
-                      className="mt-1 h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon"
-                    />
-                    <div>
-                      <span className="block text-sm font-semibold text-gray-800">
-                        Line-level GST allocation for coupons &amp; vouchers
-                      </span>
-                      <span className="block text-xs text-gray-500 mt-0.5 leading-relaxed">
-                        When enabled, discounts from coupons or vouchers with per-item/category allocations are deducted
-                        from those specific lines before extracting GST across 0%/5%/12%/18% slabs. Tier, points, and
-                        manual discounts remain proportional across the bill. Confirm with your CA before enabling.
-                      </span>
-                    </div>
-                  </label>
-                </div>
+                  <div>
+                    <span className="block text-sm font-semibold text-gray-800">
+                      Line-level tax allocation for coupons &amp; vouchers
+                    </span>
+                    <span className="block text-xs text-gray-500 mt-0.5 leading-relaxed">
+                      When enabled, discounts from coupons or vouchers with per-item/category allocations are deducted
+                      from those specific lines before computing {activeTaxConfig.taxLabel || 'tax'}. Tier, points, and
+                      manual discounts remain proportional across the bill.
+                    </span>
+                  </div>
+                </label>
               </div>
             </div>
           </div>
@@ -803,7 +835,7 @@ export default function RestaurantSettings() {
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
                   <p className="text-gray-500 font-semibold">Earn &amp; Redeem Rate</p>
                   <p className="text-sm font-black text-gray-900 mt-1">
-                    {loyaltySummary.pointsPerRupee} pts/₹1 · {loyaltySummary.pointsPerRupeeRedemption} pts = ₹1
+                    {loyaltySummary.pointsPerRupee} pts/{currencySymbol}1 · {loyaltySummary.pointsPerRupeeRedemption} pts = {currencySymbol}1
                   </p>
                 </div>
                 <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">

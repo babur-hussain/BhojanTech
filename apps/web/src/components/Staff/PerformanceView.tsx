@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../utils/api';
 import PageLoader from '../PageLoader';
+import { formatMoney } from '../../utils/format';
 
 export default function PerformanceView({ staff }: { staff?: any[] }) {
   const now = new Date();
@@ -72,7 +73,7 @@ export default function PerformanceView({ staff }: { staff?: any[] }) {
         <div className="grid grid-cols-3 gap-3">
           <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl border border-green-200 p-4 text-center">
             <DollarSign size={20} className="mx-auto text-green-600 mb-1" />
-            <p className="text-xl font-black text-green-700">₹{totalRevenue.toLocaleString('en-IN')}</p>
+            <p className="text-xl font-black text-green-700">{formatMoney(totalRevenue)}</p>
             <p className="text-xs text-green-600">Total Revenue</p>
           </div>
           <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl border border-blue-200 p-4 text-center">
@@ -117,8 +118,8 @@ export default function PerformanceView({ staff }: { staff?: any[] }) {
                 <div className="space-y-3">
                   {[
                     { Icon:ShoppingBag, label:'Orders Handled',  val:String(p.ordersHandled), color:'text-blue-600' },
-                    { Icon:DollarSign,  label:'Revenue Generated',val:`₹${p.totalRevenue.toLocaleString('en-IN')}`, color:'text-green-600' },
-                    { Icon:TrendingUp,  label:'Avg Order Value',  val:`₹${p.avgOrderValue}`, color:'text-purple-600' },
+                    { Icon:DollarSign,  label:'Revenue Generated',val:formatMoney(p.totalRevenue), color:'text-green-600' },
+                    { Icon:TrendingUp,  label:'Avg Order Value',  val:formatMoney(p.avgOrderValue), color:'text-purple-600' },
                   ].map(m => (
                     <div key={m.label} className="flex items-center justify-between">
                       <div className="flex items-center gap-2 text-sm text-gray-500">

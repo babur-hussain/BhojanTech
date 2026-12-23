@@ -3,6 +3,8 @@ import { Upload, X, Loader2 } from 'lucide-react';
 import { api, getMediaUrl } from '../../utils/api';
 import { toast } from '../../utils/feedback';
 import { BasicsFormState } from './types';
+import GlobalTaxCurrencyPanel from '../Settings/GlobalTaxCurrencyPanel';
+import { DEFAULT_INDIA_TAX_CONFIG, getCountryPreset, normalizeTaxConfig } from '@restaurant/types';
 
 const BUSINESS_TYPES = [
   'Restaurant',
@@ -104,9 +106,59 @@ export default function StepBasics({ value, onChange, hasRestaurant }: StepBasic
             type="tel"
             value={value.phone}
             onChange={(e) => update('phone', e.target.value)}
-            placeholder="e.g. 9876543210"
+            placeholder="e.g. +1 415 555 0192 or +91 9876543210"
             className="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-maroon/20 focus:border-maroon"
           />
+        </div>
+      </div>
+
+      {/* Country, Currency & Tax Mode */}
+      <div className="pt-2 border-t border-gray-100">
+        <GlobalTaxCurrencyPanel
+          compact
+          value={{
+            countryCode: value.countryCode || 'IN',
+            currencyCode: value.currencyCode || 'INR',
+            locale: value.locale || 'en-IN',
+            timezone: value.timezone || 'Asia/Kolkata',
+            taxConfig: value.taxConfig || DEFAULT_INDIA_TAX_CONFIG,
+          }}
+          onChange={(next) =>
+            onChange({
+              ...value,
+              countryCode: next.countryCode,
+              currencyCode: next.currencyCode,
+              locale: next.locale,
+              timezone: next.timezone,
+              taxConfig: next.taxConfig,
+            })
+          }
+        />
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-gray-600">
+          <span className="font-semibold">Tax Pricing Basis:</span>
+          {(['INCLUSIVE', 'EXCLUSIVE'] as const).map((pm) => {
+            const cfg = value.taxConfig || getCountryPreset(value.countryCode || 'IN').taxConfig;
+            const active = cfg.pricingMode === pm;
+            return (
+              <button
+                key={pm}
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...value,
+                    taxConfig: normalizeTaxConfig({ ...cfg, pricingMode: pm }, value.countryCode || 'IN'),
+                  })
+                }
+                className={`px-3 py-1 rounded-lg border font-medium transition-colors ${
+                  active
+                    ? 'bg-maroon/10 border-maroon text-maroon'
+                    : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                {pm === 'INCLUSIVE' ? 'Tax Included in Prices' : 'Tax Added at Checkout'}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -160,29 +212,43 @@ export default function StepBasics({ value, onChange, hasRestaurant }: StepBasic
       <div className="pt-2 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label htmlFor="ob-gstin" className="block text-xs font-medium text-gray-700 mb-1.5">
-            GSTIN <span className="text-gray-400 font-normal">(optional)</span>
+            {value.taxConfig?.taxIdLabel || 'Tax Registration ID'} <span className="text-gray-400 font-normal">(optional)</span>
           </label>
           <input
             id="ob-gstin"
             type="text"
             value={value.gstin}
-            onChange={(e) => update('gstin', e.target.value.toUpperCase())}
-            placeholder="22AAAAA0000A1Z5"
-            maxLength={15}
+            onChange={(e) => {
+              const v = e.target.value.toUpperCase();
+              onChange({
+                ...value,
+                gstin: v,
+                taxConfig: { ...(value.taxConfig || DEFAULT_INDIA_TAX_CONFIG), registrationNumber: v },
+              });
+            }}
+            placeholder={value.countryCode === 'IN' ? '22AAAAA0000A1Z5' : 'Enter VAT / Tax / EIN ID'}
+            maxLength={64}
             className="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-lg uppercase tracking-wide focus:outline-none focus:ring-2 focus:ring-maroon/20 focus:border-maroon"
           />
         </div>
         <div>
           <label htmlFor="ob-fssai" className="block text-xs font-medium text-gray-700 mb-1.5">
-            FSSAI License Number <span className="text-gray-400 font-normal">(optional)</span>
+            {value.taxConfig?.secondaryRegLabel || 'Food / Trade License'} <span className="text-gray-400 font-normal">(optional)</span>
           </label>
           <input
             id="ob-fssai"
             type="text"
             value={value.fssaiNumber}
-            onChange={(e) => update('fssaiNumber', e.target.value)}
-            placeholder="14-digit FSSAI ID"
-            maxLength={14}
+            onChange={(e) => {
+              const v = e.target.value;
+              onChange({
+                ...value,
+                fssaiNumber: v,
+                taxConfig: { ...(value.taxConfig || DEFAULT_INDIA_TAX_CONFIG), secondaryRegNumber: v },
+              });
+            }}
+            placeholder="Optional license number"
+            maxLength={64}
             className="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-maroon/20 focus:border-maroon"
           />
         </div>

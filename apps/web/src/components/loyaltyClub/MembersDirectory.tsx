@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 import { resolveEffectivePermissions } from '../../config/navigation';
 import { useLoyaltyClubOptional } from './LoyaltyClubContext';
 import { toast } from '../../utils/feedback';
+import { formatMoney } from '../../utils/format';
 
 interface MemberRow {
   _id: string;
@@ -368,7 +369,7 @@ export default function MembersDirectory({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="font-semibold text-gray-900">
-                          ₹{(m.totalSpend ?? 0).toLocaleString('en-IN')}
+                          {formatMoney(m.totalSpend ?? 0)}
                         </div>
                         <div className="text-[11px] text-gray-400">{m.totalVisits ?? 0} visits</div>
                       </td>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Gift, ShieldCheck } from 'lucide-react';
 import { api } from '../../utils/api';
 import type { LoyaltyLookupCustomer } from './useLoyaltyBilling';
+import { formatMoney } from '../../utils/format';
 
 interface LoyaltyPanelProps {
   customer: LoyaltyLookupCustomer | null;
@@ -125,7 +126,7 @@ export function LoyaltyPanel({
                 <p className="font-black text-maroon">
                   {avail.toLocaleString()} pts
                   <span className="font-normal text-gray-500 ml-1 text-xs">
-                    = ₹{(avail / (pointValue || 1)).toFixed(2)}
+                    = {formatMoney(avail / (pointValue || 1))}
                   </span>
                 </p>
               </div>

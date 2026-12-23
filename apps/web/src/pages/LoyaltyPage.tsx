@@ -34,6 +34,7 @@ import { Permission } from '@restaurant/types';
 import { resolveEffectivePermissions } from '../config/navigation';
 import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
 import { useGlobalSettingsStore } from '../store/globalSettingsStore';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 
 type TabId = 'overview' | 'rules' | 'simulator' | 'settings' | 'readiness';
 
@@ -627,7 +628,7 @@ export default function LoyaltyPage({
                 <div className="bg-white border border-gray-200 rounded-xl p-4">
                   <p className="text-xs font-semibold text-gray-500">Outstanding Liability</p>
                   <p className="text-2xl font-black text-gray-900 mt-1">
-                    ₹{overview.outstandingLiabilityINR?.toLocaleString()}
+                    {formatMoney(overview.outstandingLiabilityINR || 0)}
                   </p>
                   <p className="text-xs text-gray-400 mt-1">
                     {overview.outstandingPoints?.toLocaleString()} pts ({overview.totalMembers} members)
@@ -752,7 +753,7 @@ export default function LoyaltyPage({
                             — {inc.customerId?.name || 'Customer'} ({inc.customerId?.phone || inc.orderId?.slice(-6) || 'Wallet'})
                           </div>
                           <div className="text-xs text-gray-500 mt-0.5">
-                            {inc.shortfallPoints > 0 ? `${inc.shortfallPoints} pts · ` : ''}₹{inc.shortfallINR} •{' '}
+                            {inc.shortfallPoints > 0 ? `${inc.shortfallPoints} pts · ` : ''}{formatMoney(inc.shortfallINR || 0)} •{' '}
                             {inc.notes || 'Recorded on late webhook capture'}
                           </div>
                         </div>
@@ -845,7 +846,7 @@ export default function LoyaltyPage({
                             ? `${rule.effect.value}x Multiplier`
                             : rule.effect.type === 'FLAT_BONUS'
                             ? `+${rule.effect.value} pts`
-                            : `${rule.effect.value} pts/₹`}
+                            : `${rule.effect.value} pts/${getActiveCurrencySymbol()}`}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -985,7 +986,7 @@ export default function LoyaltyPage({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">Discounts (₹)</label>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Discounts ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   value={simDiscounts}
@@ -1017,7 +1018,7 @@ export default function LoyaltyPage({
 
             <div className="space-y-2">
               <div className="flex justify-between items-center">
-                <label className="text-xs font-bold text-gray-700">Order Lines (Subtotal: ₹{simSubtotal})</label>
+                <label className="text-xs font-bold text-gray-700">Order Lines (Subtotal: {formatMoney(simSubtotal)})</label>
                 <button
                   type="button"
                   onClick={() => setSimLines((p) => [...p, { categoryId: '', quantity: 1, lineTotalINR: 250 }])}
@@ -1097,7 +1098,7 @@ export default function LoyaltyPage({
                   </div>
                   <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
                     <p className="text-xs text-gray-600 font-semibold">Earn Base</p>
-                    <p className="text-2xl font-black text-gray-900">₹{simResult.earnBaseINR || 0}</p>
+                    <p className="text-2xl font-black text-gray-900">{formatMoney(simResult.earnBaseINR || 0)}</p>
                   </div>
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
                     <p className="text-xs text-amber-800 font-semibold">Max Redeem</p>
@@ -1227,7 +1228,7 @@ export default function LoyaltyPage({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Points per ₹100 / ₹1 (pointsPerRupee)</label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Points per {getActiveCurrencySymbol()}100 / {getActiveCurrencySymbol()}1 (pointsPerRupee)</label>
               <input
                 type="number"
                 step="0.01"
@@ -1238,7 +1239,7 @@ export default function LoyaltyPage({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Points per ₹1 Redemption</label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Points per {getActiveCurrencySymbol()}1 Redemption</label>
               <input
                 type="number"
                 step="0.1"
@@ -1403,7 +1404,7 @@ export default function LoyaltyPage({
             <h4 className="text-sm font-bold text-gray-900">Insights, Preventive Controls &amp; Optional AI</h4>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">Offer Budget / Customer / Qtr (₹)</label>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Offer Budget / Customer / Qtr ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={0}
@@ -1550,7 +1551,7 @@ export default function LoyaltyPage({
                 <thead className="bg-gray-50 text-xs text-gray-500">
                   <tr>
                     <th className="px-3 py-2 text-left">Tier</th>
-                    <th className="px-3 py-2 text-left">Min Spend (₹)</th>
+                    <th className="px-3 py-2 text-left">Min Spend ({getActiveCurrencySymbol()})</th>
                     <th className="px-3 py-2 text-left">Discount %</th>
                     <th className="px-3 py-2 text-left">Earn Multiplier</th>
                   </tr>
@@ -1746,7 +1747,7 @@ export default function LoyaltyPage({
                   >
                     <option value="MULTIPLIER">Multiplier (e.g. 2x)</option>
                     <option value="FLAT_BONUS">Flat Bonus (pts)</option>
-                    <option value="RATE_OVERRIDE">Rate Override (pts/₹)</option>
+                    <option value="RATE_OVERRIDE">Rate Override (pts/{getActiveCurrencySymbol()})</option>
                   </select>
                 </div>
                 <div>

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import type { TaxMode, TaxPricingMode, TaxRateBreakup } from '@restaurant/types';
 
 export interface IInvoice extends Document {
   createdAt: Date;
@@ -30,7 +31,18 @@ export interface IInvoice extends Document {
     sgst: number;
     total: number;
   }[];
+  taxBreakup?: TaxRateBreakup[];
   totalGSTINR: number;
+  currencyCode?: string;
+  currencySymbol?: string;
+  taxMode?: TaxMode;
+  taxPricingMode?: TaxPricingMode;
+  taxLabel?: string;
+  taxIdLabel?: string;
+  taxRegistrationNumber?: string;
+  serviceChargeRate?: number;
+  serviceChargeINR?: number;
+  serviceChargeLabel?: string;
   discount?: {
     type: 'FLAT' | 'PERCENT';
     value: number;
@@ -113,7 +125,27 @@ const InvoiceSchema: Schema = new Schema(
     lineItems: [{ menuItemId: String, name: String, hindiName: String, variantName: String, quantity: Number, unitPrice: Number, gstSlab: Number, lineTotal: Number, discountINR: Number, hsnCode: String }],
     subtotalINR: { type: Number, required: true },
     gstBreakup: [{ slab: Number, taxableAmount: Number, cgst: Number, sgst: Number, total: Number }],
+    taxBreakup: [
+      {
+        rate: Number,
+        label: String,
+        taxableAmount: Number,
+        taxAmount: Number,
+        components: [{ name: String, rate: Number, amount: Number }],
+        total: Number,
+      },
+    ],
     totalGSTINR: { type: Number, required: true },
+    currencyCode: { type: String },
+    currencySymbol: { type: String },
+    taxMode: { type: String },
+    taxPricingMode: { type: String },
+    taxLabel: { type: String },
+    taxIdLabel: { type: String },
+    taxRegistrationNumber: { type: String },
+    serviceChargeRate: { type: Number, default: 0 },
+    serviceChargeINR: { type: Number, default: 0 },
+    serviceChargeLabel: { type: String },
     discount: {
       type: new Schema(
         { type: { type: String }, value: Number, flatAmount: Number, approvedBy: String },

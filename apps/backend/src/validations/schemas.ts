@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Accepts both standard 10-digit Indian mobile numbers AND global E.164/international phone numbers
+const GLOBAL_PHONE_REGEX = /^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$/;
+
 // ─── Auth Schemas ─────────────────────────────────────────────────────────────
 
 export const loginSchema = z.object({
@@ -14,8 +17,8 @@ export const loginSchema = z.object({
 
 export const inviteStaffSchema = z.object({
   body: z.object({
-    phoneNumber: z.string().regex(/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number').optional(),
-    phone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid 10-digit Indian mobile number').optional(),
+    phoneNumber: z.string().regex(GLOBAL_PHONE_REGEX, 'Invalid mobile number (enter 10-digit local or E.164 with +country code)').optional(),
+    phone: z.string().regex(GLOBAL_PHONE_REGEX, 'Invalid mobile number (enter 10-digit local or E.164 with +country code)').optional(),
     name: z.string().min(1, 'Name is required').max(100),
     role: z.enum(['WAITER', 'KITCHEN_STAFF', 'BRANCH_MANAGER', 'MANAGER', 'ACCOUNTANT']),
     branchId: z.string().optional(),
@@ -50,7 +53,7 @@ export const createTakeawaySchema = z.object({
     items: z.array(orderItemSchema).optional().default([]),
     retailItems: z.array(z.any()).optional().default([]),
     customerName: z.string().max(100).optional(),
-    customerPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
+    customerPhone: z.string().regex(GLOBAL_PHONE_REGEX).optional(),
   }).refine(data => data.items.length > 0 || data.retailItems.length > 0, {
     message: "At least one item required",
     path: ["items"]
@@ -93,7 +96,7 @@ export const createOnlineOrderSchema = z.object({
       notes: z.string().max(500).optional(),
     })).min(1),
     customerName: z.string().min(1).max(100),
-    customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid phone number'),
+    customerPhone: z.string().regex(GLOBAL_PHONE_REGEX, 'Invalid phone number'),
     pickupTime: z.string().optional(),
     paymentMode: z.enum(['RAZORPAY', 'PAY_AT_COUNTER', 'WALLET']),
     redeemPoints: z.number().int().min(0).optional(),
@@ -108,14 +111,14 @@ export const createOnlineOrderSchema = z.object({
 
 export const sendOTPSchema = z.object({
   body: z.object({
-    phone: z.string().regex(/^[6-9]\d{9}$/, 'Invalid 10-digit mobile number'),
+    phone: z.string().regex(GLOBAL_PHONE_REGEX, 'Invalid phone number'),
     restaurantId: z.string().min(1, 'Restaurant ID is required'),
   }),
 });
 
 export const verifyOTPSchema = z.object({
   body: z.object({
-    phone: z.string().regex(/^[6-9]\d{9}$/),
+    phone: z.string().regex(GLOBAL_PHONE_REGEX),
     restaurantId: z.string().min(1),
     otp: z.string().length(6, 'OTP must be 6 digits'),
     consent: consentPayloadSchema,
@@ -140,7 +143,7 @@ export const finalizeBillSchema = z.object({
     redeemPoints: z.number().int().min(0).optional(),
     walletAmountINR: z.number().min(0).optional(),
     walletOtpToken: z.string().trim().max(1024).optional(),
-    customerPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
+    customerPhone: z.string().regex(GLOBAL_PHONE_REGEX).optional(),
     customerName: z.string().max(100).optional(),
     referralCode: z.string().trim().max(32).optional(),
     couponCode: z.string().trim().max(32).optional(),
@@ -774,9 +777,15 @@ export const createBranchSchema = z.object({
     city: z.string().min(1).max(100),
     pincode: z.string().min(1).max(20),
     phone: z.string().min(1).max(100),
-    gstin: z.string().max(20).optional(),
-    fssaiNumber: z.string().max(50).optional(),
+    gstin: z.string().max(64).optional(),
+    fssaiNumber: z.string().max(64).optional(),
     invoicePrefix: z.string().min(1).max(10),
+    countryCode: z.string().max(8).optional(),
+    currencyCode: z.string().max(8).optional(),
+    locale: z.string().max(24).optional(),
+    timezone: z.string().max(64).optional(),
+    useRestaurantTaxConfig: z.boolean().optional(),
+    taxConfig: z.any().optional(),
     managerId: z.string().optional(),
     isActive: z.boolean().optional(),
   }),
@@ -787,7 +796,7 @@ export const createBranchSchema = z.object({
 export const createStaffSchema = z.object({
   body: z.object({
     name: z.string().min(1).max(200),
-    phone: z.string().regex(/^[6-9]\d{9}$/),
+    phone: z.string().regex(GLOBAL_PHONE_REGEX),
     role: z.enum(['WAITER', 'KITCHEN_STAFF', 'BRANCH_MANAGER', 'ACCOUNTANT']),
     designation: z.string().max(100).optional(),
     salaryType: z.enum(['MONTHLY', 'DAILY']).optional(),
@@ -907,7 +916,7 @@ export const customerWalletTopupBodySchema = z.object({
 
 export const counterWalletTopupBodySchema = z
   .object({
-    customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit customer mobile required'),
+    customerPhone: z.string().regex(GLOBAL_PHONE_REGEX, 'Valid customer mobile required'),
     customerName: z.string().trim().max(100).optional(),
     planId: z.string().optional(),
     amountINR: z.number().positive().optional(),
@@ -927,12 +936,12 @@ export const counterWalletTopupBodySchema = z
   });
 
 export const walletOtpRequestSchema = z.object({
-  customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit mobile required'),
+  customerPhone: z.string().regex(GLOBAL_PHONE_REGEX, 'Valid mobile required'),
   amountINR: z.number().positive('amountINR must be positive'),
 });
 
 export const walletOtpVerifySchema = z.object({
-  customerPhone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit mobile required'),
+  customerPhone: z.string().regex(GLOBAL_PHONE_REGEX, 'Valid mobile required'),
   amountINR: z.number().positive('amountINR must be positive'),
   otp: z.string().regex(/^\d{6}$/, '6-digit OTP required'),
 });
@@ -941,7 +950,7 @@ export const giftCardPurchaseOnlineSchema = z.object({
   amountINR: z.number().positive('amountINR must be positive'),
   recipient: z.object({
     name: z.string().trim().min(1, 'Recipient name required').max(100),
-    phone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit recipient phone required'),
+    phone: z.string().regex(GLOBAL_PHONE_REGEX, 'Valid recipient phone required'),
     message: z.string().trim().max(300).optional(),
   }),
   idempotencyKey: z.string().trim().min(8).max(128),
@@ -952,12 +961,12 @@ export const giftCardIssuePosSchema = z
     amountINR: z.number().positive('amountINR must be positive'),
     recipient: z.object({
       name: z.string().trim().min(1, 'Recipient name required').max(100),
-      phone: z.string().regex(/^[6-9]\d{9}$/, 'Valid 10-digit recipient phone required'),
+      phone: z.string().regex(GLOBAL_PHONE_REGEX, 'Valid recipient phone required'),
       message: z.string().trim().max(300).optional(),
     }),
     paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'COMPLIMENTARY']),
     paymentRef: z.string().trim().max(120).optional(),
-    purchaserPhone: z.string().regex(/^[6-9]\d{9}$/).optional(),
+    purchaserPhone: z.string().regex(GLOBAL_PHONE_REGEX).optional(),
     idempotencyKey: z.string().trim().min(8).max(128),
   })
   .superRefine((d, ctx) => {

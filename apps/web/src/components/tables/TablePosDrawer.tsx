@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../utils/api';
 import { toast, confirmDialog } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export interface TableWithOrder extends Table {
   _id?: string;
@@ -70,6 +71,7 @@ export default function TablePosDrawer({
   onRefreshFloor,
 }: TablePosDrawerProps) {
   const navigate = useNavigate();
+  const { currencySymbol, formatMoney, taxConfig, computeTaxPreview } = useCurrency();
   const tableId = (table as any)._id || table.id;
 
   const [activeTab, setActiveTab] = useState<DrawerTab>(initialTab);
@@ -336,14 +338,19 @@ export default function TablePosDrawer({
 
   // Discount & Total Calculation for Quick Invoice
   const baseSubtotal = Number(billPreview?.subtotalINR || 0);
-  const baseGst = Number(billPreview?.totalGSTINR || 0);
-  const baseGrand = Number(billPreview?.grandTotalINR || 0);
+  const baseItemsForTax = (billPreview?.lineItems || []).map((li: any) => ({
+    unitPrice: li.unitPrice,
+    quantity: li.quantity,
+    taxRate: li.gstSlab ?? taxConfig.defaultRate,
+  }));
   const numericDiscount = Math.max(0, Number(discountVal) || 0);
   const flatDiscount =
     discountType === 'PERCENT'
       ? Math.min(baseSubtotal, +((baseSubtotal * numericDiscount) / 100).toFixed(2))
       : Math.min(baseSubtotal, numericDiscount);
-  const effectivePayable = Math.max(0, Math.round(baseGrand - flatDiscount));
+  const drawerTaxPreview = computeTaxPreview(baseItemsForTax, flatDiscount);
+  const baseGst = baseItemsForTax.length > 0 ? drawerTaxPreview.totalTax : Number(billPreview?.totalGSTINR || 0);
+  const effectivePayable = baseItemsForTax.length > 0 ? drawerTaxPreview.grandTotal : Math.max(0, Math.round(Number(billPreview?.grandTotalINR || 0) - flatDiscount));
 
   const handlePrintProvisionalBill = async () => {
     if (!orderId) return;
@@ -365,9 +372,9 @@ export default function TablePosDrawer({
 
   const handleCollectPayment = async () => {
     if (!orderId) return;
-    const cleanPhone = customerPhone.replace(/\D/g, '');
-    if (cleanPhone.length !== 10 || !customerName.trim()) {
-      toast.warning('Enter 10-digit customer mobile number and guest name to create GST invoice.');
+    const cleanPhone = customerPhone.replace(/[^\d+]/g, '');
+    if (cleanPhone.length < 7 || !customerName.trim()) {
+      toast.warning(`Enter valid customer mobile number and guest name to create ${taxConfig.taxLabel || 'tax'} invoice.`);
       return;
     }
 
@@ -375,7 +382,7 @@ export default function TablePosDrawer({
     if (paymentMode === 'SPLIT') {
       const splitSum = splits.reduce((s, p) => s + Number(p.amountINR || 0), 0);
       if (splits.length === 0 || Math.abs(splitSum - effectivePayable) > 1) {
-        toast.warning(`Split amounts must add up to ₹${effectivePayable}`);
+        toast.warning(`Split amounts must add up to ${formatMoney(effectivePayable)}`);
         return;
       }
       finalSplits = splits.filter((s) => s.amountINR > 0);
@@ -405,7 +412,7 @@ export default function TablePosDrawer({
       });
       const invoiceId = res.data?.invoice?._id;
       await onRefreshFloor();
-      toast.success('Payment collected & GST Invoice created');
+      toast.success(`Payment collected & ${taxConfig.taxLabel || 'Tax'} Invoice created`);
       onClose();
       if (invoiceId) {
         navigate(`/invoice/${invoiceId}`);
@@ -668,7 +675,7 @@ export default function TablePosDrawer({
                               onClick={() => addDraftItem(item, 0)}
                               className="w-full flex items-center justify-between text-xs font-semibold text-maroon hover:bg-maroon/5 px-2 py-1 rounded-md transition-colors"
                             >
-                              <span className="tabular-nums text-gray-900">₹{firstPrice}</span>
+                              <span className="tabular-nums text-gray-900">{formatMoney(firstPrice)}</span>
                               <span className="inline-flex items-center gap-1">
                                 <Plus size={13} /> Add
                               </span>
@@ -682,7 +689,7 @@ export default function TablePosDrawer({
                                   onClick={() => addDraftItem(item, idx)}
                                   className="px-2 py-1 text-[11px] font-medium bg-gray-50 hover:bg-maroon hover:text-white text-gray-800 rounded border border-gray-200 transition-colors"
                                 >
-                                  {v.name} ₹{(v as any).specialPriceINR ?? v.priceINR}
+                                  {v.name} {formatMoney((v as any).specialPriceINR ?? v.priceINR)}
                                 </button>
                               ))}
                             </div>
@@ -783,7 +790,7 @@ export default function TablePosDrawer({
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                   <span className="text-sm font-semibold tabular-nums text-gray-900">
-                                    ₹{(d.priceAtOrderTime * d.quantity).toFixed(0)}
+                                    {formatMoney(d.priceAtOrderTime * d.quantity)}
                                   </span>
                                   <button
                                     type="button"
@@ -867,7 +874,7 @@ export default function TablePosDrawer({
                                   )}
                                 </div>
                                 <div className="text-sm font-semibold text-gray-800 tabular-nums shrink-0">
-                                  ₹{(Number(item.priceAtOrderTime || 0) * Number(item.quantity || 1)).toFixed(0)}
+                                  {formatMoney(Number(item.priceAtOrderTime || 0) * Number(item.quantity || 1))}
                                 </div>
                               </div>
                             ))}
@@ -883,7 +890,7 @@ export default function TablePosDrawer({
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-gray-600 font-medium">Running Subtotal</span>
                     <span className="text-lg font-bold text-[#1D1D1F] tabular-nums">
-                      ₹{combinedTotal.toFixed(2)}
+                      {formatMoney(combinedTotal)}
                     </span>
                   </div>
 
@@ -932,7 +939,7 @@ export default function TablePosDrawer({
                     </div>
                   ) : !billPreview ? (
                     <div className="p-6 text-center text-sm text-gray-500">
-                      Add items to the table first to preview GST and create an invoice.
+                      Add items to the table first to preview taxes and create an invoice.
                     </div>
                   ) : (
                     <>
@@ -947,10 +954,10 @@ export default function TablePosDrawer({
                         <div className="grid grid-cols-2 gap-2.5">
                           <input
                             type="tel"
-                            maxLength={10}
+                            maxLength={18}
                             value={customerPhone}
-                            onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, ''))}
-                            placeholder="Mobile (10 digits)"
+                            onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d+]/g, ''))}
+                            placeholder="Mobile / Phone (+country)"
                             className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-maroon"
                           />
                           <input
@@ -972,7 +979,7 @@ export default function TablePosDrawer({
                         </label>
                       </div>
 
-                      {/* Discount & GST Totals */}
+                      {/* Discount & Tax Totals */}
                       <div className="p-3.5 rounded-xl border border-gray-200 space-y-2.5 text-sm">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">
@@ -985,7 +992,7 @@ export default function TablePosDrawer({
                               className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white"
                             >
                               <option value="PERCENT">%</option>
-                              <option value="FLAT">₹</option>
+                              <option value="FLAT">{currencySymbol}</option>
                             </select>
                             <input
                               type="number"
@@ -1001,21 +1008,29 @@ export default function TablePosDrawer({
                         <div className="pt-2 border-t border-gray-100 space-y-1 text-xs text-gray-600">
                           <div className="flex justify-between">
                             <span>Subtotal ({billPreview.lineItems?.length || 0} items)</span>
-                            <span className="tabular-nums">₹{baseSubtotal.toFixed(2)}</span>
+                            <span className="tabular-nums">{formatMoney(baseSubtotal)}</span>
                           </div>
                           {flatDiscount > 0 && (
                             <div className="flex justify-between text-emerald-700 font-medium">
                               <span>Discount</span>
-                              <span className="tabular-nums">-₹{flatDiscount.toFixed(2)}</span>
+                              <span className="tabular-nums">-{formatMoney(flatDiscount)}</span>
                             </div>
                           )}
-                          <div className="flex justify-between">
-                            <span>GST</span>
-                            <span className="tabular-nums">₹{baseGst.toFixed(2)}</span>
-                          </div>
+                          {taxConfig.mode !== 'NONE' && (
+                            <div className="flex justify-between">
+                              <span>{taxConfig.taxLabel || 'Tax'}</span>
+                              <span className="tabular-nums">{formatMoney(baseGst)}</span>
+                            </div>
+                          )}
+                          {drawerTaxPreview.serviceCharge > 0 && (
+                            <div className="flex justify-between">
+                              <span>{taxConfig.serviceChargeLabel || 'Service Charge'}</span>
+                              <span className="tabular-nums">{formatMoney(drawerTaxPreview.serviceCharge)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between text-base font-bold text-[#1D1D1F] pt-1.5 border-t border-gray-100">
                             <span>Payable Total</span>
-                            <span className="tabular-nums">₹{effectivePayable}</span>
+                            <span className="tabular-nums">{formatMoney(effectivePayable)}</span>
                           </div>
                         </div>
                       </div>
@@ -1116,7 +1131,7 @@ export default function TablePosDrawer({
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors disabled:opacity-50"
                     >
                       {submitting ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={16} />}
-                      Collect ₹{effectivePayable} & Create GST Invoice
+                      Collect {formatMoney(effectivePayable)} &amp; Create Invoice
                     </button>
                   </div>
                 )}

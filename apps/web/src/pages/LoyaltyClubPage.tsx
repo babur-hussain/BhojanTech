@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { formatMoney } from '../utils/format';
 import {
   Activity,
   AlertTriangle,
@@ -79,8 +80,8 @@ const VALID_SECTIONS: LoyaltyClubSection[] = [
 
 function formatInrCompact(value: number | undefined | null): string {
   const num = Number(value || 0);
-  if (!Number.isFinite(num)) return '₹0';
-  return `₹${Math.round(num).toLocaleString('en-IN')}`;
+  if (!Number.isFinite(num)) return formatMoney(0, { decimals: 0 });
+  return formatMoney(num, { decimals: 0 });
 }
 
 export default function LoyaltyClubPage() {

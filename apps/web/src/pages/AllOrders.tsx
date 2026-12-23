@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole } from '@restaurant/types';
 import { useBranchStore } from '../store/branchStore';
 import { toast, promptDialog } from '../utils/feedback';
+import { formatMoney } from '../utils/format';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   OPEN:      { label: 'Open',      color: 'bg-green-100 text-green-700 border-green-200',     icon: <Clock size={11} /> },
@@ -259,7 +260,7 @@ export default function AllOrders() {
         {[
           { label: 'Showing Orders', value: orders.length, sub: `of ${total.toLocaleString()} total`, color: 'text-[#1D1D1F]' },
           { label: 'Open / Billed', value: `${openCount} / ${billedCount}`, sub: 'on this page', color: 'text-saffron' },
-          { label: 'Page Revenue (Paid)', value: `₹${totalRevenue.toLocaleString()}`, sub: 'paid orders on this page', color: 'text-emerald-700' },
+          { label: 'Page Revenue (Paid)', value: formatMoney(totalRevenue), sub: 'paid orders on this page', color: 'text-emerald-700' },
         ].map(kpi => (
           <div key={kpi.label} className="apple-card px-5 py-4">
             <p className="text-xs text-gray-500 font-bold uppercase tracking-[0.05em] mb-1">{kpi.label}</p>
@@ -405,7 +406,7 @@ export default function AllOrders() {
                         <span className="font-bold text-gray-700 tabular-nums">{order.items?.length || 0}</span>
                       </td>
                       <td className="px-4 py-3.5 text-right font-bold text-[#1D1D1F] text-[15px] tabular-nums">
-                        ₹{(order.totalAmountINR || 0).toLocaleString()}
+                        {formatMoney(order.totalAmountINR || 0)}
                       </td>
                       <td className="px-4 py-3.5 text-center">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${cfg.color}`}>

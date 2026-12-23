@@ -18,6 +18,7 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
+import { getActiveCurrencySymbol } from '../../utils/format';
 import { toast } from '../../utils/feedback';
 import { Permission, UserRole } from '@restaurant/types';
 import { api } from '../../utils/api';
@@ -700,7 +701,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Points Earned per ₹1</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Points Earned per {getActiveCurrencySymbol()}1</label>
                 <input
                   type="number"
                   step="0.01"
@@ -711,7 +712,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Points Equal to ₹1 Redeem</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Points Equal to {getActiveCurrencySymbol()}1 Redeem</label>
                 <input
                   type="number"
                   min="1"
@@ -855,8 +856,8 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                   <thead>
                     <tr className="bg-gray-50/70 text-gray-500 text-left">
                       <th className="py-2 px-3">Tier</th>
-                      <th className="py-2 px-3">Min Spend (₹)</th>
-                      <th className="py-2 px-3">Max Spend (₹, -1=∞)</th>
+                      <th className="py-2 px-3">Min Spend ({getActiveCurrencySymbol()})</th>
+                      <th className="py-2 px-3">Max Spend ({getActiveCurrencySymbol()}, -1=∞)</th>
                       <th className="py-2 px-3">Multiplier</th>
                       <th className="py-2 px-3">Auto Discount (%)</th>
                       <th className="py-2 px-3 w-10"></th>
@@ -1173,7 +1174,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Min Top-up (₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Min Top-up ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={1}
@@ -1183,7 +1184,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Max Top-up / Txn (₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Max Top-up / Txn ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={1}
@@ -1195,7 +1196,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Max Wallet Balance Cap (₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Max Wallet Balance Cap ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={100}
@@ -1207,7 +1208,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Spend OTP Threshold (₹, optional)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Spend OTP Threshold ({getActiveCurrencySymbol()}, optional)</label>
                 <input
                   type="number"
                   min={0}
@@ -1225,7 +1226,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Refund Approval Threshold (₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Refund Approval Threshold ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={0}
@@ -1237,7 +1238,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Adjust Approval Threshold (₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Adjust Approval Threshold ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={0}
@@ -1265,7 +1266,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Gift Card Range (Min - Max ₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Gift Card Range (Min - Max {getActiveCurrencySymbol()})</label>
                 <div className="flex gap-1.5">
                   <input
                     type="number"
@@ -1456,7 +1457,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">Monthly Budget (₹, optional)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Monthly Budget ({getActiveCurrencySymbol()}, optional)</label>
                 <input
                   type="number"
                   min={0}
@@ -1551,7 +1552,7 @@ export const UnifiedSetupTab: React.FC<UnifiedSetupTabProps> = ({ onDirtyChange 
                 Enable Insights &amp; NBO
               </label>
               <div>
-                <label className="block text-[11px] font-bold text-gray-600 mb-1">NBO Offer Budget / Quarter (₹)</label>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">NBO Offer Budget / Quarter ({getActiveCurrencySymbol()})</label>
                 <input
                   type="number"
                   min={0}

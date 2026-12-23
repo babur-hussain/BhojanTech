@@ -24,6 +24,7 @@ import {
 } from 'recharts';
 import { api } from '../utils/api';
 import { useLoyaltyClubOptional } from '../components/loyaltyClub/LoyaltyClubContext';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 
 type TabKey = 'overview' | 'catalogue' | 'stamps' | 'milestones' | 'vouchers';
 const VALID_TABS: TabKey[] = ['overview', 'catalogue', 'stamps', 'milestones', 'vouchers'];
@@ -532,7 +533,7 @@ export default function RewardsPage({
                 <div className="bg-white border rounded-xl p-4">
                   <p className="text-xs text-gray-500 font-semibold">Unused Liability (Est.)</p>
                   <p className="text-2xl font-black text-amber-600 mt-1">
-                    ₹{overview.estimatedUnusedLiabilityINR?.toLocaleString()}
+                    {formatMoney(overview.estimatedUnusedLiabilityINR || 0)}
                   </p>
                   <p className="text-xs text-gray-400 mt-1">{overview.activeUnusedVoucherCount} active vouchers</p>
                 </div>
@@ -936,7 +937,7 @@ export default function RewardsPage({
                 <label className="block text-xs font-semibold mb-1">Offer Type</label>
                 <select value={rewardForm.template.kind} onChange={(e) => setRewardForm({ ...rewardForm, template: { ...rewardForm.template, kind: e.target.value } })} className="w-full border rounded-lg px-3 py-2 text-sm">
                   <option value="FREE_ITEM">Free Menu Item</option>
-                  <option value="FLAT">Flat Discount (₹)</option>
+                  <option value="FLAT">Flat Discount ({getActiveCurrencySymbol()})</option>
                   <option value="PERCENT">Percent Discount (%)</option>
                 </select>
               </div>
@@ -1039,7 +1040,7 @@ export default function RewardsPage({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Min Bill (₹)</label>
+                <label className="block text-xs font-semibold mb-1">Min Bill ({getActiveCurrencySymbol()})</label>
                 <input type="number" min={0} value={stampForm.minBillINR} onChange={(e) => setStampForm({ ...stampForm, minBillINR: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" />
               </div>
               <div>
@@ -1051,7 +1052,7 @@ export default function RewardsPage({
                 <input value={stampForm.rewardTemplate?.name || ''} onChange={(e) => setStampForm({ ...stampForm, rewardTemplate: { ...stampForm.rewardTemplate, name: e.target.value } })} className="w-full border rounded-lg px-3 py-2 text-sm" />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Voucher Value (₹ / %)</label>
+                <label className="block text-xs font-semibold mb-1">Voucher Value ({getActiveCurrencySymbol()} / %)</label>
                 <input type="number" min={1} value={stampForm.rewardTemplate?.value || 100} onChange={(e) => setStampForm({ ...stampForm, rewardTemplate: { ...stampForm.rewardTemplate, value: e.target.value } })} className="w-full border rounded-lg px-3 py-2 text-sm" />
               </div>
               <div>
@@ -1135,7 +1136,7 @@ export default function RewardsPage({
                 </div>
               ) : (
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Voucher Flat Value (₹)</label>
+                  <label className="block text-xs font-semibold mb-1">Voucher Flat Value ({getActiveCurrencySymbol()})</label>
                   <input type="number" min={1} value={milestoneForm.grant.rewardTemplate?.value || 100} onChange={(e) => setMilestoneForm({ ...milestoneForm, grant: { ...milestoneForm.grant, rewardTemplate: { ...milestoneForm.grant.rewardTemplate, kind: 'FLAT', value: e.target.value } } })} className="w-full border rounded-lg px-3 py-2 text-sm" />
                 </div>
               )}

@@ -12,6 +12,7 @@ import { useBranchStore } from '../store/branchStore';
 import { api, downloadApiFile } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { toast } from '../utils/feedback';
+import { useCurrency } from '../context/CurrencyContext';
 
 type EnrichedItem = InventoryItem & { status: StockStatus, _id: string, id?: string };
 
@@ -40,6 +41,7 @@ function statusBadge(status: StockStatus) {
 
 export default function Inventory() {
   const { selectedBranchId } = useBranchStore();
+  const { formatMoney } = useCurrency();
   const isAllBranches = selectedBranchId === 'all';
   
   const [items, setItems]             = useState<EnrichedItem[]>([]);
@@ -295,7 +297,7 @@ export default function Inventory() {
 
                   {/* Cost */}
                   <div className="text-xs text-gray-500 mb-3">
-                    ₹{item.costPerUnit}/{item.unit} · Total: ₹{(item.currentQty * item.costPerUnit).toFixed(0)}
+                    {formatMoney(item.costPerUnit)}/{item.unit} · Total: {formatMoney(item.currentQty * item.costPerUnit)}
                   </div>
 
                   {/* Actions */}

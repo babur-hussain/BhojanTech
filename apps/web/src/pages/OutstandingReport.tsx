@@ -2,8 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../utils/api';
 import { Loader2, Download, AlertCircle, ArrowUpRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { formatMoney, getActiveCurrencyCode, getActiveCurrencySymbol } from '../utils/format';
+import { useCurrency } from '../context/CurrencyContext';
 
 export default function OutstandingReport() {
+  const { locale, timezone } = useCurrency();
   const [report, setReport] = useState<any[]>([]);
   const [totalOutstanding, setTotalOutstanding] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -28,14 +31,15 @@ export default function OutstandingReport() {
 
   const downloadCSV = () => {
     if (!report.length) return;
-    const headers = ['Customer Name', 'Phone', 'Tier', 'Segment', 'Outstanding (₹)', 'Last Transaction', 'Total Debits (₹)', 'Total Credits (₹)'];
+    const cur = getActiveCurrencyCode();
+    const headers = ['Customer Name', 'Phone', 'Tier', 'Segment', `Outstanding (${cur})`, 'Last Transaction', `Total Debits (${cur})`, `Total Credits (${cur})`];
     const rows = report.map(r => [
       r.customerName,
       r.customerPhone,
       r.tier,
       r.segment,
       r.outstanding.toFixed(2),
-      new Date(r.lastTransaction).toLocaleDateString('en-IN'),
+      new Date(r.lastTransaction).toLocaleDateString(locale, { timeZone: timezone }),
       r.totalDebits.toFixed(2),
       r.totalCredits.toFixed(2),
     ]);
@@ -68,7 +72,7 @@ export default function OutstandingReport() {
             <AlertCircle className="text-red-500" size={20} />
             <span className="text-sm font-bold uppercase tracking-widest text-red-700">Total Outstanding</span>
           </div>
-          <p className="text-4xl font-black text-red-700">₹{totalOutstanding.toLocaleString()}</p>
+          <p className="text-4xl font-black text-red-700">{formatMoney(totalOutstanding)}</p>
         </div>
         <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm flex items-center justify-between">
           <div>
@@ -111,7 +115,7 @@ export default function OutstandingReport() {
                   </td>
                   <td className="px-6 py-4 text-right">
                     <span className="text-red-600 font-bold text-lg flex items-center justify-end gap-1">
-                      <ArrowUpRight size={16} /> ₹{r.outstanding.toLocaleString()}
+                      <ArrowUpRight size={16} /> {formatMoney(r.outstanding)}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-center">

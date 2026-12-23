@@ -445,6 +445,8 @@ function cols(left: string, right: string, width = 32): string {
   return line(left + ' '.repeat(Math.max(pad, 1)) + right);
 }
 
+import { getCurrencyMeta, formatCurrencyAmount, TaxRateBreakup } from '@restaurant/types';
+
 /** Build a complete ESC/POS string for a thermal receipt */
 export interface ReceiptData {
   restaurantName: string;
@@ -465,7 +467,15 @@ export interface ReceiptData {
   roundOff: number;
   grandTotal: number;
   gstBreakup: { slab: number; taxableAmount: number; cgst: number; sgst: number }[];
+  taxBreakup?: TaxRateBreakup[];
   totalGST: number;
+  serviceCharge?: number;
+  serviceChargeLabel?: string;
+  currencyCode?: string;
+  decimals?: number;
+  taxLabel?: string;
+  taxIdLabel?: string;
+  taxMode?: string;
   amountInWords: string;
   // Booking-specific extras
   customerName?: string;
@@ -475,7 +485,23 @@ export interface ReceiptData {
   bookingNote?: string;
 }
 
+function escMoney(amount: number, currencyCode = 'INR', decimals?: number): string {
+  const code = (currencyCode || 'INR').toUpperCase();
+  const meta = getCurrencyMeta(code);
+  const dec = decimals ?? meta.decimals;
+  const val = (Number.isFinite(amount) ? amount : 0).toFixed(dec);
+  if (code === 'INR') return `Rs.${val}`;
+  const asciiSymbols = new Set(['$', '£']);
+  if (asciiSymbols.has(meta.symbol)) return `${meta.symbol}${val}`;
+  return `${code} ${val}`;
+}
+
 export function buildESCPOS(r: ReceiptData): string {
+  const cur = (r.currencyCode || 'INR').toUpperCase();
+  const dec = r.decimals ?? getCurrencyMeta(cur).decimals;
+  const taxLabel = r.taxLabel || 'GST';
+  const taxIdLabel = r.taxIdLabel || 'GSTIN';
+  const fmt = (v: number) => escMoney(v, cur, dec);
   let s = '';
 
   s += INIT;
@@ -487,8 +513,8 @@ export function buildESCPOS(r: ReceiptData): string {
   s += DSIZE_OFF + BOLD_OFF;
   if (r.address)  s += line(r.address);
   if (r.contactNumber) s += line(`Ph: ${r.contactNumber}`);
-  if (r.gstin)    s += line(`GSTIN: ${r.gstin}`);
-  if (r.fssai)    s += line(`FSSAI: ${r.fssai}`);
+  if (r.gstin)    s += line(`${taxIdLabel}: ${r.gstin}`);
+  if (r.fssai)    s += line(`${cur === 'INR' ? 'FSSAI' : 'Lic'}: ${r.fssai}`);
 
   s += ALIGN_L;
   s += dashes();
@@ -521,42 +547,62 @@ export function buildESCPOS(r: ReceiptData): string {
     // Truncate to 24 chars for the name column
     const nameTrunc = name.length > 24 ? name.substring(0, 22) + '..' : name.padEnd(24);
     const qty  = String(item.quantity).padStart(3);
-    const rate = String(item.unitPrice).padStart(5);
-    const amt  = String(item.lineTotal.toFixed(2)).padStart(7);
+    const rate = String(Number(item.unitPrice).toFixed(dec > 0 ? dec : 0)).padStart(5);
+    const amt  = String(item.lineTotal.toFixed(dec)).padStart(7);
     s += line(`${nameTrunc}${qty}${rate}${amt}`);
-    s += line(`  GST@${item.gstSlab}%`);
+    if (r.taxMode !== 'NONE' && item.gstSlab > 0) {
+      s += line(`  ${taxLabel}@${item.gstSlab}%`);
+    }
   }
 
   s += dashes();
 
   // ── Totals ────────────────────────────────────────────────────────────────
-  s += cols('Sub-total', `Rs.${r.subtotal.toFixed(2)}`);
-  if (r.discountFlat > 0) s += cols('Discount', `-Rs.${r.discountFlat.toFixed(2)}`);
-  if (r.roundOff !== 0)   s += cols('Round-off', `${r.roundOff > 0 ? '+' : ''}Rs.${Math.abs(r.roundOff).toFixed(2)}`);
+  s += cols('Sub-total', fmt(r.subtotal));
+  if (r.discountFlat > 0) s += cols('Discount', `-${fmt(r.discountFlat)}`);
+  if (r.serviceCharge && r.serviceCharge > 0) {
+    s += cols(r.serviceChargeLabel || 'Service Charge', fmt(r.serviceCharge));
+  }
+  if (r.totalGST > 0) {
+    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
+  }
+  if (r.roundOff !== 0)   s += cols('Round-off', `${r.roundOff > 0 ? '+' : '-'}${fmt(Math.abs(r.roundOff))}`);
   s += dashes('-');
   s += BOLD_ON;
-  s += cols('TOTAL PAYABLE', `Rs.${r.grandTotal}`);
+  s += cols('TOTAL PAYABLE', fmt(r.grandTotal));
   s += BOLD_OFF;
 
   // ── Deposit / Balance (booking-specific) ──────────────────────────────────
   if (r.depositPaid !== undefined && r.depositPaid > 0) {
     s += dashes('-');
-    s += cols('Advance Paid', `Rs.${r.depositPaid.toFixed(2)}`);
+    s += cols('Advance Paid', fmt(r.depositPaid));
     const bal = r.balanceDue ?? (r.grandTotal - r.depositPaid);
-    s += BOLD_ON + cols('BALANCE DUE', `Rs.${Math.max(0, bal).toFixed(2)}`) + BOLD_OFF;
+    s += BOLD_ON + cols('BALANCE DUE', fmt(Math.max(0, bal))) + BOLD_OFF;
   }
   s += dashes();
 
-  // ── GST Breakup (only when GST data exists) ──────────────────────────────
-  if (r.gstBreakup.length > 0) {
+  // ── Tax Breakup ───────────────────────────────────────────────────────────
+  if (r.taxMode !== 'NONE' && Array.isArray(r.taxBreakup) && r.taxBreakup.length > 0 && r.totalGST > 0) {
+    s += ALIGN_C + BOLD_ON + line(`${taxLabel.toUpperCase()} SUMMARY`) + BOLD_OFF + ALIGN_L;
+    s += line('Rate  Taxable       Tax          Total');
+    s += dashes('-');
+    for (const tb of r.taxBreakup) {
+      s += line(`${String(tb.rate + '%').padEnd(6)}${tb.taxableAmount.toFixed(dec).padEnd(14)}${tb.taxAmount.toFixed(dec).padEnd(13)}${tb.total.toFixed(dec)}`);
+      for (const c of tb.components || []) {
+        s += line(`  ${c.name} (${c.rate}%): ${fmt(c.amount)}`);
+      }
+    }
+    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
+    s += dashes();
+  } else if (r.gstBreakup.length > 0 && r.totalGST > 0) {
     s += ALIGN_C + BOLD_ON + line('TAX SUMMARY') + BOLD_OFF + ALIGN_L;
     s += line('Slab  Taxable   CGST   SGST   Total');
     s += dashes('-');
     for (const g of r.gstBreakup) {
-      const row = `${String(g.slab + '%').padEnd(6)}${String(g.taxableAmount.toFixed(2)).padEnd(10)}${String(g.cgst.toFixed(2)).padEnd(7)}${String(g.sgst.toFixed(2)).padEnd(7)}${(g.cgst + g.sgst).toFixed(2)}`;
+      const row = `${String(g.slab + '%').padEnd(6)}${String(g.taxableAmount.toFixed(dec)).padEnd(10)}${String(g.cgst.toFixed(dec)).padEnd(7)}${String(g.sgst.toFixed(dec)).padEnd(7)}${(g.cgst + g.sgst).toFixed(dec)}`;
       s += line(row);
     }
-    s += cols('Total GST', `Rs.${r.totalGST.toFixed(2)}`);
+    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
     s += dashes();
   }
 
@@ -570,8 +616,8 @@ export function buildESCPOS(r: ReceiptData): string {
   s += ALIGN_C;
   s += line(r.amountInWords);
 
-  // ── UPI QR (ESC/POS model-2 QR command) ──────────────────────────────────
-  if (r.upiId) {
+  // ── UPI QR (ESC/POS model-2 QR command, INR only) ────────────────────────
+  if (r.upiId && cur === 'INR') {
     // If deposit was paid, QR should be for balance due only
     const qrAmount = (r.depositPaid && r.depositPaid > 0)
       ? Math.max(0, r.grandTotal - r.depositPaid)
@@ -596,14 +642,14 @@ export function buildESCPOS(r: ReceiptData): string {
     s += LF + ALIGN_C;
     s += BOLD_ON + line('Scan to Pay via UPI') + BOLD_OFF;
     s += line(r.upiId);
-    if (qrAmount > 0) s += BOLD_ON + line(`Pay: Rs.${qrAmount.toFixed(2)}`) + BOLD_OFF;
+    if (qrAmount > 0) s += BOLD_ON + line(`Pay: ${fmt(qrAmount)}`) + BOLD_OFF;
     s += dashes();
   }
 
   // ── Footer ────────────────────────────────────────────────────────────────
   s += ALIGN_C;
   s += BOLD_ON + line('THANK YOU!') + BOLD_OFF;
-  s += line('Dhanyavaad, Phir Padharen!');
+  s += line(cur === 'INR' ? 'Dhanyavaad, Phir Padharen!' : 'Please visit again!');
   s += line('~ Powered by RestoOS ~');
 
   s += FEED3;
@@ -692,6 +738,12 @@ export function buildFinalBillESCPOS(r: ReceiptData): string {
   function dbl(len = 32)   { return line(DB.repeat(len)); }
   function sgl(len = 32)   { return line(SB.repeat(len)); }
 
+  const cur = (r.currencyCode || 'INR').toUpperCase();
+  const dec = r.decimals ?? getCurrencyMeta(cur).decimals;
+  const taxLabel = r.taxLabel || 'GST';
+  const taxIdLabel = r.taxIdLabel || 'GSTIN';
+  const fmt = (v: number) => escMoney(v, cur, dec);
+
   let s = '';
   s += INIT;
 
@@ -700,8 +752,8 @@ export function buildFinalBillESCPOS(r: ReceiptData): string {
   s += BOLD_ON + DSIZE_ON + line(r.restaurantName.toUpperCase()) + DSIZE_OFF + BOLD_OFF;
   if (r.address) s += line(r.address);
   if (r.contactNumber) s += line(`Ph: ${r.contactNumber}`);
-  if (r.gstin)   s += line(`GSTIN: ${r.gstin}`);
-  if (r.fssai)   s += line(`FSSAI: ${r.fssai}`);
+  if (r.gstin)   s += line(`${taxIdLabel}: ${r.gstin}`);
+  if (r.fssai)   s += line(`${cur === 'INR' ? 'FSSAI' : 'Lic'}: ${r.fssai}`);
   s += LF;
   s += dbl();
 
@@ -742,49 +794,52 @@ export function buildFinalBillESCPOS(r: ReceiptData): string {
       : item.name;
     const nameTrunc = name.length > 24 ? name.substring(0, 22) + '..' : name.padEnd(24);
     const qty  = String(item.quantity).padStart(3);
-    const rate = String(item.unitPrice.toFixed(0)).padStart(6);
-    const amt  = String(item.lineTotal.toFixed(2)).padStart(8);
+    const rate = String(item.unitPrice.toFixed(dec > 0 ? dec : 0)).padStart(6);
+    const amt  = String(item.lineTotal.toFixed(dec)).padStart(8);
     s += line(`${nameTrunc}${qty}${rate}${amt}`);
   }
 
   s += dbl();
 
   // ── Financials ────────────────────────────────────────────────────────────
-  s += cols('Sub-Total', `Rs. ${r.subtotal.toFixed(2)}`);
+  s += cols('Sub-Total', fmt(r.subtotal));
   if (r.discountFlat > 0) {
-    s += cols('Discount', `-Rs. ${r.discountFlat.toFixed(2)}`);
+    s += cols('Discount', `-${fmt(r.discountFlat)}`);
+  }
+  if (r.serviceCharge && r.serviceCharge > 0) {
+    s += cols(r.serviceChargeLabel || 'Service Charge', fmt(r.serviceCharge));
   }
   if (r.roundOff !== 0) {
-    s += cols('Round-off', `${r.roundOff > 0 ? '+' : ''}Rs. ${Math.abs(r.roundOff).toFixed(2)}`);
+    s += cols('Round-off', `${r.roundOff > 0 ? '+' : '-'}${fmt(Math.abs(r.roundOff))}`);
   }
   s += sgl();
   s += BOLD_ON + DSIZE_ON;
-  s += cols('TOTAL', `Rs.${r.grandTotal.toFixed(2)}`);
+  s += cols('TOTAL', fmt(r.grandTotal));
   s += DSIZE_OFF + BOLD_OFF;
   s += dbl();
 
   // ── Advance / Balance ─────────────────────────────────────────────────────
   if (r.depositPaid && r.depositPaid > 0) {
     const bal = r.balanceDue ?? Math.max(0, r.grandTotal - r.depositPaid);
-    s += cols('Advance Paid', `Rs. ${r.depositPaid.toFixed(2)}`);
+    s += cols('Advance Paid', fmt(r.depositPaid));
     s += sgl();
     s += BOLD_ON;
-    s += cols('BALANCE DUE', `Rs. ${bal.toFixed(2)}`);
+    s += cols('BALANCE DUE', fmt(bal));
     s += BOLD_OFF;
     s += dbl();
   }
 
-  // ── GST summary ───────────────────────────────────────────────────────────
-  if (r.gstBreakup.length > 0) {
-    s += ALIGN_C + BOLD_ON + line('GST SUMMARY') + BOLD_OFF + ALIGN_L;
+  // ── Tax summary ───────────────────────────────────────────────────────────
+  if (r.gstBreakup.length > 0 && r.totalGST > 0) {
+    s += ALIGN_C + BOLD_ON + line(`${taxLabel.toUpperCase()} SUMMARY`) + BOLD_OFF + ALIGN_L;
     s += sgl();
     s += line('Slab  Taxable     CGST    SGST    Total');
     s += sgl();
     for (const g of r.gstBreakup) {
-      const row = `${String(g.slab + '%').padEnd(6)}${String(g.taxableAmount.toFixed(2)).padEnd(11)}${String(g.cgst.toFixed(2)).padEnd(8)}${String(g.sgst.toFixed(2)).padEnd(8)}${(g.cgst + g.sgst).toFixed(2)}`;
+      const row = `${String(g.slab + '%').padEnd(6)}${String(g.taxableAmount.toFixed(dec)).padEnd(11)}${String(g.cgst.toFixed(dec)).padEnd(8)}${String(g.sgst.toFixed(dec)).padEnd(8)}${(g.cgst + g.sgst).toFixed(dec)}`;
       s += line(row);
     }
-    s += cols('Total GST', `Rs. ${r.totalGST.toFixed(2)}`);
+    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
     s += dbl();
   }
 
@@ -801,7 +856,7 @@ export function buildFinalBillESCPOS(r: ReceiptData): string {
   s += LF;
 
   // ── UPI QR ────────────────────────────────────────────────────────────────
-  if (r.upiId) {
+  if (r.upiId && cur === 'INR') {
     const qrAmount = (r.depositPaid && r.depositPaid > 0)
       ? Math.max(0, r.grandTotal - r.depositPaid)
       : r.grandTotal;
@@ -820,14 +875,14 @@ export function buildFinalBillESCPOS(r: ReceiptData): string {
     s += LF;
     s += BOLD_ON + line('SCAN & PAY') + BOLD_OFF;
     s += line(r.upiId);
-    if (qrAmount > 0) s += BOLD_ON + line(`Amount: Rs. ${qrAmount.toFixed(2)}`) + BOLD_OFF;
+    if (qrAmount > 0) s += BOLD_ON + line(`Amount: ${fmt(qrAmount)}`) + BOLD_OFF;
     s += dbl();
   }
 
   // ── Footer ────────────────────────────────────────────────────────────────
   s += ALIGN_C;
   s += BOLD_ON + DSIZE_ON + line('THANK YOU!') + DSIZE_OFF + BOLD_OFF;
-  s += line('Dhanyavaad! Phir Padharen');
+  s += line(cur === 'INR' ? 'Dhanyavaad! Phir Padharen' : 'Thank you for dining with us!');
   s += LF;
   s += line('~ Powered by RestoOS ~');
 
@@ -859,6 +914,12 @@ function escapeHtml(val: unknown): string {
 }
 
 function buildSanitizedReceiptHtml(r: ReceiptData, isFinalBill = false): string {
+  const cur = (r.currencyCode || 'INR').toUpperCase();
+  const dec = r.decimals ?? getCurrencyMeta(cur).decimals;
+  const fmtHtml = (v: number) => formatCurrencyAmount(v, cur, { decimals: dec });
+  const taxLabel = r.taxLabel || 'GST';
+  const taxIdLabel = r.taxIdLabel || 'GSTIN';
+
   const itemRows = (r.items || [])
     .map((item) => {
       const label =
@@ -868,30 +929,41 @@ function buildSanitizedReceiptHtml(r: ReceiptData, isFinalBill = false): string 
       return `<tr>
         <td style="padding:2px 0;word-break:break-word;">${escapeHtml(label)}</td>
         <td style="text-align:center;padding:2px 4px;">${escapeHtml(item.quantity)}</td>
-        <td style="text-align:right;padding:2px 4px;">${Number(item.unitPrice || 0).toFixed(0)}</td>
-        <td style="text-align:right;padding:2px 0;">${Number(item.lineTotal || 0).toFixed(2)}</td>
+        <td style="text-align:right;padding:2px 4px;">${Number(item.unitPrice || 0).toFixed(dec)}</td>
+        <td style="text-align:right;padding:2px 0;">${Number(item.lineTotal || 0).toFixed(dec)}</td>
       </tr>`;
     })
     .join('');
 
-  const gstRows = (r.gstBreakup || [])
-    .map(
-      (g) => `<tr>
-        <td>${escapeHtml(g.slab)}%</td>
-        <td style="text-align:right;">${Number(g.taxableAmount || 0).toFixed(2)}</td>
-        <td style="text-align:right;">${Number(g.cgst || 0).toFixed(2)}</td>
-        <td style="text-align:right;">${Number(g.sgst || 0).toFixed(2)}</td>
-      </tr>`
-    )
-    .join('');
+  const gstRows = (r.taxBreakup && r.taxBreakup.length > 0)
+    ? r.taxBreakup
+        .map(
+          (tb) => `<tr>
+            <td>${escapeHtml(tb.rate)}%</td>
+            <td style="text-align:right;">${Number(tb.taxableAmount || 0).toFixed(dec)}</td>
+            <td style="text-align:right;">${escapeHtml((tb.components || []).map((c) => `${c.name}:${Number(c.amount || 0).toFixed(dec)}`).join(' '))}</td>
+            <td style="text-align:right;">${Number(tb.taxAmount || 0).toFixed(dec)}</td>
+          </tr>`
+        )
+        .join('')
+    : (r.gstBreakup || [])
+        .map(
+          (g) => `<tr>
+            <td>${escapeHtml(g.slab)}%</td>
+            <td style="text-align:right;">${Number(g.taxableAmount || 0).toFixed(dec)}</td>
+            <td style="text-align:right;">${Number(g.cgst || 0).toFixed(dec)}</td>
+            <td style="text-align:right;">${Number(g.sgst || 0).toFixed(dec)}</td>
+          </tr>`
+        )
+        .join('');
 
   return `<div style="width:76mm;padding:3mm;font-family:'Courier New',monospace;font-size:11px;color:#000;background:#fff;">
     <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
       <div style="font-size:15px;font-weight:bold;">${escapeHtml((r.restaurantName || 'Restaurant').toUpperCase())}</div>
       ${r.address ? `<div>${escapeHtml(r.address)}</div>` : ''}
       ${r.contactNumber ? `<div>Ph: ${escapeHtml(r.contactNumber)}</div>` : ''}
-      ${r.gstin ? `<div>GSTIN: ${escapeHtml(r.gstin)}</div>` : ''}
-      ${r.fssai ? `<div>FSSAI: ${escapeHtml(r.fssai)}</div>` : ''}
+      ${r.gstin ? `<div>${escapeHtml(taxIdLabel)}: ${escapeHtml(r.gstin)}</div>` : ''}
+      ${r.fssai ? `<div>${cur === 'INR' ? 'FSSAI' : 'Lic'}: ${escapeHtml(r.fssai)}</div>` : ''}
       <div style="font-weight:bold;margin-top:4px;">${isFinalBill ? '** FINAL BILL **' : '** RECEIPT **'}</div>
     </div>
     <div style="border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
@@ -905,17 +977,19 @@ function buildSanitizedReceiptHtml(r: ReceiptData, isFinalBill = false): string 
       <tbody>${itemRows}</tbody>
     </table>
     <div style="border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
-      <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>Rs. ${Number(r.subtotal || 0).toFixed(2)}</span></div>
-      ${r.discountFlat > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- Rs. ${Number(r.discountFlat).toFixed(2)}</span></div>` : ''}
-      ${r.roundOff !== 0 ? `<div style="display:flex;justify-content:space-between;"><span>Round Off</span><span>${Number(r.roundOff).toFixed(2)}</span></div>` : ''}
-      <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:14px;margin-top:4px;"><span>TOTAL</span><span>Rs. ${Number(r.grandTotal || 0).toFixed(2)}</span></div>
-      ${r.depositPaid ? `<div style="display:flex;justify-content:space-between;"><span>Advance Paid</span><span>Rs. ${Number(r.depositPaid).toFixed(2)}</span></div>` : ''}
-      ${r.balanceDue !== undefined ? `<div style="display:flex;justify-content:space-between;font-weight:bold;"><span>Balance Due</span><span>Rs. ${Number(r.balanceDue).toFixed(2)}</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${escapeHtml(fmtHtml(r.subtotal || 0))}</span></div>
+      ${r.discountFlat > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- ${escapeHtml(fmtHtml(r.discountFlat))}</span></div>` : ''}
+      ${r.serviceCharge && r.serviceCharge > 0 ? `<div style="display:flex;justify-content:space-between;"><span>${escapeHtml(r.serviceChargeLabel || 'Service Charge')}</span><span>${escapeHtml(fmtHtml(r.serviceCharge))}</span></div>` : ''}
+      ${r.totalGST > 0 ? `<div style="display:flex;justify-content:space-between;"><span>${escapeHtml(taxLabel)}</span><span>${escapeHtml(fmtHtml(r.totalGST))}</span></div>` : ''}
+      ${r.roundOff !== 0 ? `<div style="display:flex;justify-content:space-between;"><span>Round Off</span><span>${Number(r.roundOff).toFixed(dec)}</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:14px;margin-top:4px;"><span>TOTAL</span><span>${escapeHtml(fmtHtml(r.grandTotal || 0))}</span></div>
+      ${r.depositPaid ? `<div style="display:flex;justify-content:space-between;"><span>Advance Paid</span><span>${escapeHtml(fmtHtml(r.depositPaid))}</span></div>` : ''}
+      ${r.balanceDue !== undefined ? `<div style="display:flex;justify-content:space-between;font-weight:bold;"><span>Balance Due</span><span>${escapeHtml(fmtHtml(r.balanceDue))}</span></div>` : ''}
       <div style="font-size:10px;margin-top:4px;">${escapeHtml(r.amountInWords)}</div>
     </div>
-    ${gstRows ? `<table style="width:100%;font-size:10px;border-bottom:1px dashed #000;margin-bottom:6px;"><thead><tr><th style="text-align:left;">GST</th><th style="text-align:right;">Taxable</th><th style="text-align:right;">CGST</th><th style="text-align:right;">SGST</th></tr></thead><tbody>${gstRows}</tbody></table>` : ''}
+    ${gstRows && r.totalGST > 0 ? `<table style="width:100%;font-size:10px;border-bottom:1px dashed #000;margin-bottom:6px;"><thead><tr><th style="text-align:left;">${escapeHtml(taxLabel)}</th><th style="text-align:right;">Taxable</th><th style="text-align:right;">${r.taxBreakup?.length ? 'Split' : 'CGST'}</th><th style="text-align:right;">${r.taxBreakup?.length ? 'Tax' : 'SGST'}</th></tr></thead><tbody>${gstRows}</tbody></table>` : ''}
     ${r.bookingNote ? `<div style="font-size:10px;margin-bottom:6px;">Note: ${escapeHtml(r.bookingNote)}</div>` : ''}
-    ${r.upiId ? `<div style="text-align:center;font-size:10px;margin-bottom:6px;">UPI: ${escapeHtml(r.upiId)}</div>` : ''}
+    ${r.upiId && cur === 'INR' ? `<div style="text-align:center;font-size:10px;margin-bottom:6px;">UPI: ${escapeHtml(r.upiId)}</div>` : ''}
     <div style="text-align:center;font-weight:bold;">THANK YOU!</div>
   </div>`;
 }
@@ -1135,11 +1209,21 @@ const ones_en = ['','One','Two','Three','Four','Five','Six','Seven','Eight','Nin
 const tens_en = ['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
 function twoEn(n: number): string { if (!n) return ''; if (n < 20) return ones_en[n]; return tens_en[Math.floor(n/10)] + (n%10 ? ' '+ones_en[n%10] : ''); }
 function threeEn(n: number): string { const h = Math.floor(n/100), r = n%100; return (h ? ones_en[h]+' Hundred ' : '') + twoEn(r); }
-export function toWordsEN(n: number): string {
-  n = Math.round(n); if (!n) return 'Zero Rupees Only';
+export function toWordsEN(n: number, currencyCode = 'INR'): string {
+  const code = (currencyCode || 'INR').toUpperCase();
+  const meta = getCurrencyMeta(code);
+  const intVal = Math.round(n);
+  if (!intVal) return `Zero ${meta.wordPlural} Only`;
   let r = '';
-  if (n >= 1e7) { r += threeEn(Math.floor(n/1e7))+' Crore '; n %= 1e7; }
-  if (n >= 1e5) { r += threeEn(Math.floor(n/1e5))+' Lakh '; n %= 1e5; }
-  if (n >= 1e3) { r += threeEn(Math.floor(n/1e3))+' Thousand '; n %= 1e3; }
-  return (r + threeEn(n)).trim() + ' Rupees Only';
+  let rem = intVal;
+  if (meta.shortScale === 'INDIAN') {
+    if (rem >= 1e7) { r += threeEn(Math.floor(rem / 1e7)) + ' Crore '; rem %= 1e7; }
+    if (rem >= 1e5) { r += threeEn(Math.floor(rem / 1e5)) + ' Lakh '; rem %= 1e5; }
+  } else {
+    if (rem >= 1e9) { r += threeEn(Math.floor(rem / 1e9)) + ' Billion '; rem %= 1e9; }
+    if (rem >= 1e6) { r += threeEn(Math.floor(rem / 1e6)) + ' Million '; rem %= 1e6; }
+  }
+  if (rem >= 1e3) { r += threeEn(Math.floor(rem / 1e3)) + ' Thousand '; rem %= 1e3; }
+  const unitWord = intVal === 1 ? meta.wordSingular : meta.wordPlural;
+  return (r + threeEn(rem)).trim() + ` ${unitWord} Only`;
 }

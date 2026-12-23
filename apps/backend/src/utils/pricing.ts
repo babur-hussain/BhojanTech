@@ -6,7 +6,12 @@ import { Permission } from '@restaurant/types';
 import { AppError } from './AppError';
 
 const PLACEHOLDER_ID = '000000000000000000000000';
-const VALID_GST_SLABS = new Set([0, 5, 12, 18]);
+
+function normalizeTaxRate(val: unknown): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return 0;
+  return +n.toFixed(3);
+}
 
 export interface ResolvedLineItem {
   _id: mongoose.Types.ObjectId;
@@ -18,7 +23,7 @@ export interface ResolvedLineItem {
   variantName?: string;
   quantity: number;
   priceAtOrderTime: number;
-  gstSlab: 0 | 5 | 12 | 18;
+  gstSlab: number;
   notes?: string;
   sentToKitchen?: boolean;
 }
@@ -82,7 +87,7 @@ export async function resolveCatalogItems(
         name: rDoc.name,
         quantity: qty,
         priceAtOrderTime: Number(rDoc.priceINR),
-        gstSlab: (VALID_GST_SLABS.has(Number(rDoc.gstSlab)) ? Number(rDoc.gstSlab) : 0) as 0 | 5 | 12 | 18,
+        gstSlab: normalizeTaxRate(rDoc.gstSlab),
         notes: typeof raw.notes === 'string' ? raw.notes.slice(0, 500) : undefined,
         sentToKitchen: raw.sentToKitchen ?? defaultSentToKitchen,
       });
@@ -121,7 +126,7 @@ export async function resolveCatalogItems(
         variantName: variant.name,
         quantity: qty,
         priceAtOrderTime: Number(unitPrice),
-        gstSlab: (VALID_GST_SLABS.has(Number(mDoc.gstSlab)) ? Number(mDoc.gstSlab) : 0) as 0 | 5 | 12 | 18,
+        gstSlab: normalizeTaxRate(mDoc.gstSlab),
         notes: typeof raw.notes === 'string' ? raw.notes.slice(0, 500) : undefined,
         sentToKitchen: raw.sentToKitchen ?? defaultSentToKitchen,
       });
@@ -137,8 +142,8 @@ export async function resolveCatalogItems(
       throw new AppError(`Invalid custom item price for ${raw.name || 'item'}`, 400, 'INVALID_PRICE');
     }
     const customGst = Number(raw.gstSlab ?? 0);
-    if (!VALID_GST_SLABS.has(customGst)) {
-      throw new AppError(`Invalid GST slab (${customGst})`, 400, 'INVALID_GST');
+    if (!Number.isFinite(customGst) || customGst < 0 || customGst > 100) {
+      throw new AppError(`Invalid tax rate (${customGst})`, 400, 'INVALID_GST');
     }
     resolved.push({
       _id: new mongoose.Types.ObjectId(),
@@ -147,7 +152,7 @@ export async function resolveCatalogItems(
       variantName: raw.variantName,
       quantity: qty,
       priceAtOrderTime: +customPrice.toFixed(2),
-      gstSlab: customGst as 0 | 5 | 12 | 18,
+      gstSlab: +customGst.toFixed(3),
       notes: typeof raw.notes === 'string' ? raw.notes.slice(0, 500) : undefined,
       sentToKitchen: raw.sentToKitchen ?? defaultSentToKitchen,
     });

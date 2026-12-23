@@ -23,8 +23,8 @@ export const sendCustomerOTP = async (req: Request, res: Response) => {
             return res.status(400).json({ error: 'Invalid restaurantId' });
         }
 
-        // Validate phone format (10 digits, Indian mobile)
-        if (typeof phone !== 'string' || !/^[6-9]\d{9}$/.test(phone)) {
+        // Validate phone format (10-digit Indian mobile OR international E.164)
+        if (typeof phone !== 'string' || !/^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$/.test(phone)) {
             return res.status(400).json({ error: 'Invalid phone number format' });
         }
 

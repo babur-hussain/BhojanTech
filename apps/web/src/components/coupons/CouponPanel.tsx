@@ -1,5 +1,6 @@
 import { Ticket, Sparkles, X } from 'lucide-react';
 import type { AppliedCouponInfo, CouponPipelineSummary, CouponSuggestionItem } from './useCouponBilling';
+import { formatMoney } from '../../utils/format';
 
 interface CouponPanelProps {
   couponCodeInput: string;
@@ -42,8 +43,8 @@ export function CouponPanel({
             }`}
           >
             {appliedCoupon.autoApplied && <Sparkles size={11} />}
-            {appliedCoupon.autoApplied ? 'Auto-Applied' : 'Applied'}: {appliedCoupon.code} (−₹
-            {appliedCoupon.discountINR.toFixed(2)})
+            {appliedCoupon.autoApplied ? 'Auto-Applied' : 'Applied'}: {appliedCoupon.code} (−
+            {formatMoney(appliedCoupon.discountINR)})
             {!disabled && (
               <button
                 type="button"
@@ -94,7 +95,7 @@ export function CouponPanel({
               onClick={() => onApply(s.code || s.name)}
               className="text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-full px-2.5 py-1 transition"
             >
-              {s.code || s.name} · Save ₹{s.discountINR.toFixed(0)}
+              {s.code || s.name} · Save {formatMoney(s.discountINR)}
             </button>
           ))}
         </div>
@@ -102,15 +103,15 @@ export function CouponPanel({
 
       {pipeline && (pipeline.couponDiscountINR > 0 || pipeline.tierDiscountINR > 0) && (
         <div className="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-2.5 py-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
-          <span>Coupon: −₹{pipeline.couponDiscountINR.toFixed(2)}</span>
+          <span>Coupon: −{formatMoney(pipeline.couponDiscountINR)}</span>
           {pipeline.tierDiscountINR > 0 && (
-            <span>Tier: −₹{pipeline.tierDiscountINR.toFixed(2)}</span>
+            <span>Tier: −{formatMoney(pipeline.tierDiscountINR)}</span>
           )}
           {pipeline.pointsDiscountINR > 0 && (
-            <span>Points: −₹{pipeline.pointsDiscountINR.toFixed(2)}</span>
+            <span>Points: −{formatMoney(pipeline.pointsDiscountINR)}</span>
           )}
           {pipeline.manualDiscountINR > 0 && (
-            <span>Manual: −₹{pipeline.manualDiscountINR.toFixed(2)}</span>
+            <span>Manual: −{formatMoney(pipeline.manualDiscountINR)}</span>
           )}
         </div>
       )}

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Permission, UserRole } from '@restaurant/types';
 import { toast } from '../utils/feedback';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { resolveEffectivePermissions } from '../config/navigation';
@@ -456,7 +457,7 @@ export default function Messaging({
             </div>
             <div className="bg-white border rounded-xl p-4">
               <div className="text-xs text-gray-500">Est. Spend ({range})</div>
-              <div className="text-2xl font-black text-gray-900">₹{overview.totalCostINR}</div>
+              <div className="text-2xl font-black text-gray-900">{formatMoney(overview.totalCostINR)}</div>
             </div>
           </div>
 
@@ -490,7 +491,7 @@ export default function Messaging({
                         <td className="px-4 py-2.5 text-right">{row.sent}</td>
                         <td className="px-4 py-2.5 text-right">{row.holdout}</td>
                         <td className="px-4 py-2.5 text-right">{row.totalConversions}</td>
-                        <td className="px-4 py-2.5 text-right">₹{row.revenueINR}</td>
+                        <td className="px-4 py-2.5 text-right">{formatMoney(row.revenueINR)}</td>
                         <td className="px-4 py-2.5 text-right font-semibold">
                           {row.upliftPercent === null
                             ? 'Insufficient data (<30 conversions)'
@@ -897,7 +898,7 @@ export default function Messaging({
                   <input
                     type="number"
                     step="0.01"
-                    placeholder="Mktg ₹"
+                    placeholder={`Mktg ${getActiveCurrencySymbol()}`}
                     value={settings.costRatesINR?.MARKETING ?? 0}
                     onChange={(e) =>
                       setSettings({
@@ -910,7 +911,7 @@ export default function Messaging({
                   <input
                     type="number"
                     step="0.01"
-                    placeholder="Util ₹"
+                    placeholder={`Util ${getActiveCurrencySymbol()}`}
                     value={settings.costRatesINR?.UTILITY ?? 0}
                     onChange={(e) =>
                       setSettings({

@@ -1,3 +1,6 @@
+export * from './currencyTax';
+import type { TaxConfig, TaxRateBreakup, TaxPricingMode, TaxMode } from './currencyTax';
+
 export const UserRole = {
   SUPER_OWNER: 'SUPER_OWNER',
   OWNER: 'OWNER',
@@ -144,6 +147,11 @@ export interface Restaurant {
   gstin?: string;
   fssaiNumber?: string;
   logoUrl?: string;
+  countryCode?: string;
+  currencyCode?: string;
+  locale?: string;
+  timezone?: string;
+  taxConfig?: TaxConfig;
   createdAt: Date;
 }
 
@@ -157,6 +165,12 @@ export interface Branch {
   phone: string;
   gstin?: string;
   fssaiNumber?: string;
+  countryCode?: string;
+  currencyCode?: string;
+  locale?: string;
+  timezone?: string;
+  useRestaurantTaxConfig?: boolean;
+  taxConfig?: TaxConfig;
   managerId?: string;
   isFranchise: boolean;
   franchiseeOwnerId?: string;
@@ -172,7 +186,7 @@ export interface GSTDetails {
   sgst: number;
   totalGst: number;
   hsnCode?: string;
-  gstSlab: 0 | 5 | 12 | 18; // 0%, 5%, 12%, or 18% slab
+  gstSlab: number; // Tax percentage (supports India 0/5/12/18% & international rates)
 }
 
 export interface MenuCategory {
@@ -209,7 +223,8 @@ export interface MenuItem {
   description?: string;
   isVeg: boolean;
   variants: ItemVariant[];
-  gstSlab: 0 | 5 | 12 | 18;
+  gstSlab: number;
+  taxExempt?: boolean;
   isAvailable: boolean; // default central availability
   isAvailableOnline: boolean;
   isBestseller: boolean;
@@ -316,11 +331,11 @@ export interface KOT {
 export type PaymentMode = 'CASH' | 'CARD' | 'UPI' | 'RAZORPAY' | 'WALLET' | 'SPLIT' | 'ADVANCE';
 
 export interface GSTSlabBreakup {
-  slab: 0 | 5 | 12 | 18;
+  slab: number;
   taxableAmount: number;
-  cgst: number;    // taxableAmount × slab/2
-  sgst: number;    // taxableAmount × slab/2
-  total: number;   // taxableAmount + cgst + sgst
+  cgst: number;    // taxableAmount × slab/2 (India GST) or component 1
+  sgst: number;    // taxableAmount × slab/2 (India GST) or component 2
+  total: number;   // taxableAmount + totalTax
 }
 
 export interface DiscountDetails {
@@ -343,10 +358,10 @@ export interface InvoiceLineItem {
   variantName?: string;
   quantity: number;
   unitPrice: number;
-  gstSlab: 0 | 5 | 12 | 18;
+  gstSlab: number;
   lineTotal: number;
   discountINR?: number;
-  hsnCode: string;        // 9963 for restaurant services
+  hsnCode?: string;        // 9963 for India restaurant services, optional internationally
 }
 
 export interface Invoice {
@@ -359,14 +374,25 @@ export interface Invoice {
   restaurantGSTIN: string;
   restaurantFSSAI: string;
   restaurantLogoUrl?: string;
+  currencyCode?: string;
+  currencySymbol?: string;
+  taxMode?: TaxMode;
+  taxPricingMode?: TaxPricingMode;
+  taxLabel?: string;
+  taxIdLabel?: string;
+  taxRegistrationNumber?: string;
   orderId: string;
   tableNumber: string;
   waiterName: string;
   orderType: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   lineItems: InvoiceLineItem[];
-  subtotalINR: number;          // pre-tax sum
+  subtotalINR: number;          // pre-discount catalog sum
   gstBreakup: GSTSlabBreakup[];
+  taxBreakup?: TaxRateBreakup[];
   totalGSTINR: number;
+  serviceChargeRate?: number;
+  serviceChargeINR?: number;
+  serviceChargeLabel?: string;
   discount?: DiscountDetails;
   roundOff: number;             // ±0.49 to round to nearest rupee
   grandTotalINR: number;

@@ -9,6 +9,7 @@ import RecordPaymentModal from '../components/Ledger/RecordPaymentModal';
 import CreditNoteModal from '../components/Ledger/CreditNoteModal';
 import AdvanceDepositModal from '../components/Ledger/AdvanceDepositModal';
 import AdjustmentModal from '../components/Ledger/AdjustmentModal';
+import { formatMoney, getActiveCurrencyCode, getActiveCurrencySymbol } from '../utils/format';
 
 export default function CustomerLedger() {
   const { customerId } = useParams<{ customerId: string }>();
@@ -77,7 +78,8 @@ export default function CustomerLedger() {
 
   const downloadCSV = () => {
     if (!entries.length) return;
-    const headers = ['Date', 'Type', 'Direction', 'Amount (₹)', 'Balance After (₹)', 'Invoice #', 'Notes'];
+    const cur = getActiveCurrencyCode();
+    const headers = ['Date', 'Type', 'Direction', `Amount (${cur})`, `Balance After (${cur})`, 'Invoice #', 'Notes'];
     const rows = entries.map(e => [
       new Date(e.createdAt).toLocaleDateString('en-IN'),
       typeLabels[e.type] || e.type,
@@ -129,7 +131,7 @@ export default function CustomerLedger() {
               <span className="text-xs font-bold uppercase tracking-widest text-gray-500">Outstanding</span>
             </div>
             <p className={`text-3xl font-black ${summary.outstanding > 0 ? 'text-red-700' : 'text-green-700'}`}>
-              ₹{(summary.outstanding || 0).toLocaleString()}
+              {formatMoney(summary.outstanding || 0)}
             </p>
           </div>
 
@@ -138,7 +140,7 @@ export default function CustomerLedger() {
               <CreditCard size={18} className="text-blue-500" />
               <span className="text-xs font-bold uppercase tracking-widest text-gray-500">Credit Balance</span>
             </div>
-            <p className="text-3xl font-black text-blue-700">₹{(summary.creditBalance || 0).toLocaleString()}</p>
+            <p className="text-3xl font-black text-blue-700">{formatMoney(summary.creditBalance || 0)}</p>
           </div>
 
           <div className="bg-white rounded-2xl p-5 border border-gray-200 shadow-sm">
@@ -147,7 +149,7 @@ export default function CustomerLedger() {
               <span className="text-xs font-bold uppercase tracking-widest text-gray-500">Total Invoices</span>
             </div>
             <p className="text-3xl font-black text-gray-900">{summary.totalInvoices || 0}</p>
-            <p className="text-xs text-gray-500 mt-1">₹{(summary.totalInvoiceAmount || 0).toLocaleString()}</p>
+            <p className="text-xs text-gray-500 mt-1">{formatMoney(summary.totalInvoiceAmount || 0)}</p>
           </div>
 
           <div className="bg-white rounded-2xl p-5 border border-gray-200 shadow-sm">
@@ -156,7 +158,7 @@ export default function CustomerLedger() {
               <span className="text-xs font-bold uppercase tracking-widest text-gray-500">Total Payments</span>
             </div>
             <p className="text-3xl font-black text-gray-900">{summary.totalPayments || 0}</p>
-            <p className="text-xs text-gray-500 mt-1">₹{(summary.totalPaymentAmount || 0).toLocaleString()}</p>
+            <p className="text-xs text-gray-500 mt-1">{formatMoney(summary.totalPaymentAmount || 0)}</p>
           </div>
         </div>
       )}
@@ -168,19 +170,19 @@ export default function CustomerLedger() {
           <div className="grid grid-cols-4 gap-3">
             <div className="text-center p-3 bg-green-50 rounded-xl border border-green-200">
               <p className="text-xs font-semibold text-gray-500 mb-1">Current (0–7d)</p>
-              <p className="text-xl font-black text-green-700">₹{(summary.aging.current || 0).toLocaleString()}</p>
+              <p className="text-xl font-black text-green-700">{formatMoney(summary.aging.current || 0)}</p>
             </div>
             <div className="text-center p-3 bg-yellow-50 rounded-xl border border-yellow-200">
               <p className="text-xs font-semibold text-gray-500 mb-1">Overdue (7–30d)</p>
-              <p className="text-xl font-black text-yellow-700">₹{(summary.aging.overdue7to30 || 0).toLocaleString()}</p>
+              <p className="text-xl font-black text-yellow-700">{formatMoney(summary.aging.overdue7to30 || 0)}</p>
             </div>
             <div className="text-center p-3 bg-orange-50 rounded-xl border border-orange-200">
               <p className="text-xs font-semibold text-gray-500 mb-1">Overdue (30–60d)</p>
-              <p className="text-xl font-black text-orange-700">₹{(summary.aging.overdue30to60 || 0).toLocaleString()}</p>
+              <p className="text-xl font-black text-orange-700">{formatMoney(summary.aging.overdue30to60 || 0)}</p>
             </div>
             <div className="text-center p-3 bg-red-50 rounded-xl border border-red-200">
               <p className="text-xs font-semibold text-gray-500 mb-1">Bad Debt (60d+)</p>
-              <p className="text-xl font-black text-red-700">₹{(summary.aging.overdue60plus || 0).toLocaleString()}</p>
+              <p className="text-xl font-black text-red-700">{formatMoney(summary.aging.overdue60plus || 0)}</p>
             </div>
           </div>
         </div>
@@ -241,9 +243,9 @@ export default function CustomerLedger() {
                 <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500">Date</th>
                 <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500">Type</th>
                 <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-500">Description</th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Debit (₹)</th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Credit (₹)</th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Balance (₹)</th>
+                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Debit ({getActiveCurrencySymbol()})</th>
+                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Credit ({getActiveCurrencySymbol()})</th>
+                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-gray-500">Balance ({getActiveCurrencySymbol()})</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -287,7 +289,7 @@ export default function CustomerLedger() {
                   </td>
                   <td className="px-4 py-3 text-right font-bold">
                     <span className={e.balanceAfter > 0 ? 'text-red-700' : e.balanceAfter < 0 ? 'text-green-700' : 'text-gray-700'}>
-                      {e.balanceAfter > 0 ? '' : e.balanceAfter < 0 ? '-' : ''}₹{Math.abs(e.balanceAfter).toLocaleString()}
+                      {e.balanceAfter > 0 ? '' : e.balanceAfter < 0 ? '-' : ''}{formatMoney(Math.abs(e.balanceAfter))}
                     </span>
                   </td>
                 </tr>

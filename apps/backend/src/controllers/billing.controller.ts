@@ -12,7 +12,10 @@ import { Restaurant } from '../models/Restaurant';
 import { MenuItem } from '../models/MenuItem';
 import { MenuCategory } from '../models/MenuCategory';
 import { KOT } from '../models/KOT';
-import { buildLineItems, computeGSTBreakup, computeGSTBreakupWithLineAllocation, generateInvoiceNumber } from '../utils/gst';
+import { buildLineItems, generateInvoiceNumber } from '../utils/gst';
+import { computeOrderAndTax } from '../utils/taxEngine';
+import { resolveOutletContext } from '../utils/outletContext';
+import { getZonedDateISO, getZonedDayRange } from '../utils/timezoneDate';
 import { amountInWords } from '../utils/numberToWords';
 import { emitToRoom } from '../utils/socket';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
@@ -578,22 +581,23 @@ async function computeServerBillPreview(params: {
     }
   }
 
-  const restaurantDoc = (await Restaurant.findById(restaurantId)
-    .select('gstLineLevelDiscountAllocation')
-    .lean()) as any;
-  const { gstBreakup } = computeGSTBreakupWithLineAllocation(lineItems as any, {
+  const outletCtx = await resolveOutletContext(restaurantId, branchId);
+  const taxRes = computeOrderAndTax(lineItems as any, {
+    currencyCode: outletCtx.currencyCode,
+    countryCode: outletCtx.countryCode,
+    taxConfig: outletCtx.taxConfig,
     totalDiscountINR: previewPipeline.totalDiscountINR,
     offerDiscountINR: previewPipeline.offerDiscountINR,
     offerAllocations: [
       ...(resolvedCoupon?.evaluation?.allocations || []),
       ...(resolvedVoucher?.evaluation?.allocations || []),
     ],
-    gstLineLevelDiscountAllocation: Boolean(restaurantDoc?.gstLineLevelDiscountAllocation),
+    gstLineLevelDiscountAllocation: outletCtx.gstLineLevelDiscountAllocation,
   });
-  const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-  const grandTotalRaw = Math.max(0, +(subtotal - previewPipeline.totalDiscountINR).toFixed(2));
-  const rounded = Math.round(grandTotalRaw);
-  const roundOff = +(rounded - grandTotalRaw).toFixed(2);
+  const gstBreakup = taxRes.gstBreakup;
+  const totalGST = taxRes.totalTax;
+  const rounded = taxRes.grandTotal;
+  const roundOff = taxRes.roundOff;
 
   // Re-evaluate post-discount earn preview cleanly if discounts > 0
   const postDiscountEval =
@@ -696,22 +700,38 @@ async function computeServerBillPreview(params: {
       ? Math.min(evalRes.maxRedeemablePoints, previewPipeline.maxRedeemablePoints)
       : previewPipeline.maxRedeemablePoints;
 
-  const baseGstBreakup = computeGSTBreakup(lineItems);
-  const baseTotalGST = +baseGstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-  const baseRounded = Math.round(subtotal);
-  const baseRoundOff = +(baseRounded - subtotal).toFixed(2);
+  const baseTaxRes = computeOrderAndTax(lineItems, {
+    currencyCode: outletCtx.currencyCode,
+    countryCode: outletCtx.countryCode,
+    taxConfig: outletCtx.taxConfig,
+    totalDiscountINR: 0,
+  });
+  const baseGstBreakup = baseTaxRes.gstBreakup;
+  const baseTotalGST = baseTaxRes.totalTax;
+  const baseRounded = baseTaxRes.grandTotal;
+  const baseRoundOff = baseTaxRes.roundOff;
 
   return {
     statusCode: 200,
     body: {
+      currencyCode: outletCtx.currencyCode,
+      currencySymbol: outletCtx.currencySymbol,
+      locale: outletCtx.locale,
+      decimals: outletCtx.decimals,
+      taxConfig: outletCtx.taxConfig,
       lineItems,
       subtotalINR: subtotal,
       baseGstBreakup,
+      baseTaxBreakup: baseTaxRes.taxBreakup,
       baseTotalGSTINR: baseTotalGST,
       baseGrandTotalINR: baseRounded,
       baseRoundOff,
       gstBreakup,
+      taxBreakup: taxRes.taxBreakup,
       totalGSTINR: totalGST,
+      serviceChargeRate: taxRes.serviceChargeRate,
+      serviceChargeINR: taxRes.serviceChargeAmount,
+      serviceChargeLabel: outletCtx.taxConfig.serviceChargeLabel || 'Service Charge',
       grandTotalINR: rounded,
       roundOff,
       requestedCouponCode: fallbackRequestedCouponCode,
@@ -1006,13 +1026,16 @@ export const createRazorpayOrder = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Positive payment amount is required' });
     }
 
+    const branchIdForCtx = req.user!.branchId || (typeof req.headers['x-branch-id'] === 'string' && req.headers['x-branch-id'] !== 'all' ? req.headers['x-branch-id'] : undefined);
+    const outletCtx = await resolveOutletContext(req.user!.restaurantId as string, branchIdForCtx);
+    const factor = 10 ** outletCtx.decimals;
     const rpOrder = await razorpay.orders.create({
-      amount: Math.round(verifiedAmountINR * 100), // paise
-      currency: 'INR',
+      amount: Math.round(verifiedAmountINR * factor), // currency minor units
+      currency: outletCtx.currencyCode,
       receipt: `rcpt_${Date.now()}`,
       notes: orderId ? { order_id: String(orderId) } : undefined,
     });
-    return res.json({ razorpayOrderId: rpOrder.id, amount: rpOrder.amount });
+    return res.json({ razorpayOrderId: rpOrder.id, amount: rpOrder.amount, currency: outletCtx.currencyCode });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Failed to create Razorpay order' });
@@ -1496,10 +1519,14 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     const loyaltyRedemptionDiscount = pipeline.pointsDiscountINR;
     const flatDiscount = pipeline.totalDiscountINR;
 
+    const effectiveBranchId = order.branchId?.toString() || req.user!.branchId;
+    const outletCtx = await resolveOutletContext(restaurantId as string, effectiveBranchId);
+
     const allSubtotal = subtotal;
-    const restaurantDoc = await Restaurant.findById(restaurantId).select('gstLineLevelDiscountAllocation').lean() as any;
-    const useLineLevelGst = Boolean(restaurantDoc?.gstLineLevelDiscountAllocation);
-    const { gstBreakup, lineDiscounts } = computeGSTBreakupWithLineAllocation(allLineItems as any, {
+    const taxRes = computeOrderAndTax(allLineItems as any, {
+      currencyCode: outletCtx.currencyCode,
+      countryCode: outletCtx.countryCode,
+      taxConfig: outletCtx.taxConfig,
       totalDiscountINR: flatDiscount,
       offerDiscountINR: pipeline.offerDiscountINR,
       offerAllocations: pipeline.voucherApplied
@@ -1507,19 +1534,18 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
         : pipeline.couponApplied
           ? resolvedCoupon?.evaluation?.allocations
           : [],
-      gstLineLevelDiscountAllocation: useLineLevelGst,
+      gstLineLevelDiscountAllocation: outletCtx.gstLineLevelDiscountAllocation,
     });
+    const gstBreakup = taxRes.gstBreakup;
+    const lineDiscounts = taxRes.lineDiscounts;
     const persistedLineItems = allLineItems.map((li: any, idx: number) => ({
       ...li,
       discountINR: lineDiscounts[idx] ?? 0,
     }));
-    const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-    const raw = Math.max(0, allSubtotal - flatDiscount);
-    const rounded = Math.round(raw);
-    const roundOff = +(rounded - raw).toFixed(2);
-    const grandTotal = rounded;
+    const totalGST = taxRes.totalTax;
+    const roundOff = taxRes.roundOff;
+    const grandTotal = taxRes.grandTotal;
 
-    const effectiveBranchId = order.branchId?.toString() || req.user!.branchId;
     let branchPrefix: string | undefined;
     if (effectiveBranchId) {
       const branch = await Branch.findOne({ _id: effectiveBranchId, restaurantId }).select('invoicePrefix').lean() as any;
@@ -1654,8 +1680,8 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
               sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
             );
 
-            const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
-            const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
+            const invoiceNumber = generateInvoiceNumber(seq, branchPrefix, outletCtx.timezone);
+            const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal, outletCtx.currencyCode);
 
             const [doc] = await Invoice.create(
               [{
@@ -1669,7 +1695,18 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
                 lineItems: persistedLineItems,
                 subtotalINR: allSubtotal,
                 gstBreakup,
+                taxBreakup: taxRes.taxBreakup,
                 totalGSTINR: totalGST,
+                currencyCode: outletCtx.currencyCode,
+                currencySymbol: outletCtx.currencySymbol,
+                taxMode: outletCtx.taxConfig.mode,
+                taxPricingMode: outletCtx.taxConfig.pricingMode,
+                taxLabel: outletCtx.taxConfig.taxLabel,
+                taxIdLabel: outletCtx.taxConfig.taxIdLabel,
+                taxRegistrationNumber: outletCtx.taxConfig.registrationNumber,
+                serviceChargeRate: taxRes.serviceChargeRate,
+                serviceChargeINR: taxRes.serviceChargeAmount,
+                serviceChargeLabel: outletCtx.taxConfig.serviceChargeLabel || 'Service Charge',
                 discount: flatDiscount > 0
                   ? {
                       type: discount?.type || 'FLAT',
@@ -1992,8 +2029,14 @@ export const razorpayWebhook = async (req: any, res: Response) => {
 export const eodSummary = async (req: AuthRequest, res: Response) => {
   try {
     const restaurantId = req.user!.restaurantId;
-    const dateStr = (req.query.date as string) || getISTDateISO();
-    const { start, end } = getISTDayRange(dateStr);
+    const branchIdForCtx =
+      req.user!.branchId ||
+      (typeof req.headers['x-branch-id'] === 'string' && req.headers['x-branch-id'] !== 'all'
+        ? req.headers['x-branch-id']
+        : undefined);
+    const outletCtx = await resolveOutletContext(restaurantId as string, branchIdForCtx);
+    const dateStr = (req.query.date as string) || getZonedDateISO(new Date(), outletCtx.timezone);
+    const { start, end } = getZonedDayRange(dateStr, outletCtx.timezone);
 
     const query = getBaseQuery(req);
 
@@ -2254,9 +2297,11 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
       const loyaltyRedemptionDiscount = pipeline.pointsDiscountINR;
       const flatDiscount = pipeline.totalDiscountINR;
 
-      const restaurantDoc = await Restaurant.findById(restaurantId).select('gstLineLevelDiscountAllocation').lean() as any;
-      const useLineLevelGst = Boolean(restaurantDoc?.gstLineLevelDiscountAllocation);
-      const { gstBreakup, lineDiscounts } = computeGSTBreakupWithLineAllocation(lineItems, {
+      const outletCtx = await resolveOutletContext(restaurantId as string, branchId);
+      const taxRes = computeOrderAndTax(lineItems, {
+        currencyCode: outletCtx.currencyCode,
+        countryCode: outletCtx.countryCode,
+        taxConfig: outletCtx.taxConfig,
         totalDiscountINR: flatDiscount,
         offerDiscountINR: pipeline.offerDiscountINR,
         offerAllocations: pipeline.voucherApplied
@@ -2264,17 +2309,17 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
           : pipeline.couponApplied
             ? resolvedCoupon?.evaluation?.allocations
             : [],
-        gstLineLevelDiscountAllocation: useLineLevelGst,
+        gstLineLevelDiscountAllocation: outletCtx.gstLineLevelDiscountAllocation,
       });
+      const gstBreakup = taxRes.gstBreakup;
+      const lineDiscounts = taxRes.lineDiscounts;
       const persistedLineItems = lineItems.map((li: any, idx: number) => ({
         ...li,
         discountINR: lineDiscounts[idx] ?? 0,
       }));
-      const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-      const raw = Math.max(0, subtotal - flatDiscount);
-      const rounded = Math.round(raw);
-      const roundOff = +(rounded - raw).toFixed(2);
-      const grandTotal = rounded;
+      const totalGST = taxRes.totalTax;
+      const roundOff = taxRes.roundOff;
+      const grandTotal = taxRes.grandTotal;
 
       let branchPrefix: string | undefined;
       if (branchId) {
@@ -2430,8 +2475,8 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
                 new mongoose.Types.ObjectId(restaurantId as string),
                 sequenceBranchId ? new mongoose.Types.ObjectId(sequenceBranchId as string) : undefined
               );
-              const invoiceNumber = generateInvoiceNumber(seq, branchPrefix);
-              const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
+              const invoiceNumber = generateInvoiceNumber(seq, branchPrefix, outletCtx.timezone);
+              const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal, outletCtx.currencyCode);
 
               const [doc] = await Invoice.create(
                 [{
@@ -2445,7 +2490,18 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
                   lineItems: persistedLineItems,
                   subtotalINR: subtotal,
                   gstBreakup,
+                  taxBreakup: taxRes.taxBreakup,
                   totalGSTINR: totalGST,
+                  currencyCode: outletCtx.currencyCode,
+                  currencySymbol: outletCtx.currencySymbol,
+                  taxMode: outletCtx.taxConfig.mode,
+                  taxPricingMode: outletCtx.taxConfig.pricingMode,
+                  taxLabel: outletCtx.taxConfig.taxLabel,
+                  taxIdLabel: outletCtx.taxConfig.taxIdLabel,
+                  taxRegistrationNumber: outletCtx.taxConfig.registrationNumber,
+                  serviceChargeRate: taxRes.serviceChargeRate,
+                  serviceChargeINR: taxRes.serviceChargeAmount,
+                  serviceChargeLabel: outletCtx.taxConfig.serviceChargeLabel || 'Service Charge',
                   discount: flatDiscount > 0
                     ? {
                         type: discount?.type || 'FLAT',
@@ -2933,8 +2989,11 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     });
 
     const flatDiscount = editPipe.totalDiscountINR;
-    const restaurantDocEdit = await Restaurant.findById(restaurantId).select('gstLineLevelDiscountAllocation').lean() as any;
-    const { gstBreakup, lineDiscounts } = computeGSTBreakupWithLineAllocation(allLineItems as any, {
+    const outletCtxEdit = await resolveOutletContext(restaurantId as string, invoice.branchId?.toString());
+    const taxResEdit = computeOrderAndTax(allLineItems as any, {
+      currencyCode: outletCtxEdit.currencyCode,
+      countryCode: outletCtxEdit.countryCode,
+      taxConfig: outletCtxEdit.taxConfig,
       totalDiscountINR: flatDiscount,
       offerDiscountINR: editPipe.offerDiscountINR,
       offerAllocations: editPipe.voucherApplied
@@ -2942,21 +3001,21 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
         : editPipe.couponApplied
           ? editedCouponEval?.allocations
           : [],
-      gstLineLevelDiscountAllocation: Boolean(restaurantDocEdit?.gstLineLevelDiscountAllocation),
+      gstLineLevelDiscountAllocation: outletCtxEdit.gstLineLevelDiscountAllocation,
     });
+    const gstBreakup = taxResEdit.gstBreakup;
+    const lineDiscounts = taxResEdit.lineDiscounts;
     const persistedEditLines = allLineItems.map((li: any, idx: number) => ({
       ...li,
       discountINR: lineDiscounts[idx] ?? 0,
     }));
-    const totalGST = +gstBreakup.reduce((s, g) => s + g.cgst + g.sgst, 0).toFixed(2);
-    const raw = Math.max(0, subtotal - flatDiscount);
-    const rounded = Math.round(raw);
-    const roundOff = +(rounded - raw).toFixed(2);
-    const grandTotal = rounded;
+    const totalGST = taxResEdit.totalTax;
+    const roundOff = taxResEdit.roundOff;
+    const grandTotal = taxResEdit.grandTotal;
 
     if (priorRedeemDiscount > 0 && (subtotal - editPipe.offerDiscountINR) < priorRedeemDiscount) {
       return res.status(400).json({
-        error: `Edited invoice total (₹${grandTotal}) cannot be less than loyalty redemption discount already applied (₹${priorRedeemDiscount})`,
+        error: `Edited invoice total (${outletCtxEdit.currencySymbol}${grandTotal}) cannot be less than loyalty redemption discount already applied (${outletCtxEdit.currencySymbol}${priorRedeemDiscount})`,
       });
     }
 
@@ -3022,7 +3081,7 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal);
+    const { english: totalInWords, hindi: totalInWordHindi } = amountInWords(grandTotal, outletCtxEdit.currencyCode);
 
     order.totalAmountINR = subtotal;
     if (customerPhone) {
@@ -3034,7 +3093,18 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     invoice.lineItems = persistedEditLines;
     invoice.subtotalINR = subtotal;
     invoice.gstBreakup = gstBreakup;
+    invoice.taxBreakup = taxResEdit.taxBreakup;
     invoice.totalGSTINR = totalGST;
+    invoice.currencyCode = outletCtxEdit.currencyCode;
+    invoice.currencySymbol = outletCtxEdit.currencySymbol;
+    invoice.taxMode = outletCtxEdit.taxConfig.mode;
+    invoice.taxPricingMode = outletCtxEdit.taxConfig.pricingMode;
+    invoice.taxLabel = outletCtxEdit.taxConfig.taxLabel;
+    invoice.taxIdLabel = outletCtxEdit.taxConfig.taxIdLabel;
+    invoice.taxRegistrationNumber = outletCtxEdit.taxConfig.registrationNumber;
+    invoice.serviceChargeRate = taxResEdit.serviceChargeRate;
+    invoice.serviceChargeINR = taxResEdit.serviceChargeAmount;
+    invoice.serviceChargeLabel = outletCtxEdit.taxConfig.serviceChargeLabel || 'Service Charge';
     if (discount || flatDiscount > 0) {
       invoice.discount = { type: discount?.type || 'FLAT', value: discount?.value || flatDiscount, flatAmount: flatDiscount, approvedBy: discount?.approvedBy || 'SYSTEM' };
     } else {

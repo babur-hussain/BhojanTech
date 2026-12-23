@@ -6,6 +6,7 @@ import { api } from '../utils/api';
 import { useSocket } from '../hooks/useSocket';
 import PageLoader from '../components/PageLoader';
 import { toast } from '../utils/feedback';
+import { formatMoney } from '../utils/format';
 
 export default function OrderDetails() {
   const { tableId } = useParams();
@@ -210,7 +211,7 @@ export default function OrderDetails() {
             <h2 className="text-lg font-bold">Table {tableName || tableId}</h2>
           </div>
           <span className="text-sm bg-white text-maroon px-2 py-1 rounded font-bold">
-            Total: ₹{totalAmount}
+            Total: {formatMoney(totalAmount)}
           </span>
         </div>
 
@@ -227,7 +228,7 @@ export default function OrderDetails() {
                       <span className="text-xs text-gray-500">{item.variantName}</span>
                     )}
                   </div>
-                  <span className="font-semibold">₹{item.priceAtOrderTime * item.quantity}</span>
+                  <span className="font-semibold">{formatMoney(item.priceAtOrderTime * item.quantity)}</span>
                 </div>
                 
                 <div className="flex items-center justify-between">
@@ -320,7 +321,7 @@ export default function OrderDetails() {
                       <div className={`w-2 h-2 rounded-full ${item.isVeg ? 'bg-green-600' : 'bg-red-600'}`}></div>
                     </div>
                     <span className="font-bold text-maroon">
-                      ₹{item.variants[0].priceINR}
+                      {formatMoney(item.variants[0].priceINR)}
                     </span>
                   </div>
                   <h3 className="font-bold text-gray-800 leading-tight mb-1">{item.name}</h3>
@@ -347,7 +348,7 @@ export default function OrderDetails() {
                   className="w-full flex justify-between items-center p-4 border rounded hover:border-saffron hover:bg-orange-50"
                 >
                   <span className="font-medium">{variant.name}</span>
-                  <span className="font-bold text-maroon">₹{variant.priceINR}</span>
+                  <span className="font-bold text-maroon">{formatMoney(variant.priceINR)}</span>
                 </button>
               ))}
             </div>

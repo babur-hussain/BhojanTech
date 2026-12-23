@@ -19,6 +19,7 @@ import {
   Loader2,
   StickyNote,
 } from 'lucide-react';
+import { formatMoney } from '../../utils/format';
 
 export interface OrderDetailsData {
   order: any;
@@ -45,7 +46,7 @@ const API_ORIGIN = (
 ).replace(/\/api\/?$/, '');
 
 const formatINR = (val: number | undefined | null) =>
-  `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  formatMoney(Number(val || 0));
 
 const formatDateTime = (d?: string | Date | null) => {
   if (!d) return '—';

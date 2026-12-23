@@ -25,6 +25,7 @@ import { useBranchStore } from '../store/branchStore';
 import { useSocket } from '../hooks/useSocket';
 import { toast, confirmDialog } from '../utils/feedback';
 import TablePosDrawer, { TableWithOrder } from '../components/tables/TablePosDrawer';
+import { formatMoney } from '../utils/format';
 
 const SECTION_PRESETS = [
   'Hall',
@@ -545,7 +546,7 @@ export default function Tables() {
                 {floorMetrics.occupiedCount}/{tables.length} occupied · {floorMetrics.totalSeats} seats
                 {floorMetrics.activeTotal > 0 && (
                   <span className="text-[#1D1D1F] font-bold">
-                    · ₹{Math.round(floorMetrics.activeTotal).toLocaleString('en-IN')} live
+                    · {formatMoney(floorMetrics.activeTotal)} live
                   </span>
                 )}
               </span>
@@ -926,11 +927,11 @@ export default function Tables() {
                           </button>
                         </div>
 
-                        {/* Middle status / running ₹ total */}
+                        {/* Middle status / running total */}
                         {ord ? (
                           <div className="my-2.5">
                             <div className="text-xl font-bold text-[#1D1D1F] tabular-nums tracking-tight leading-none">
-                              ₹{Math.round(runningTotal).toLocaleString('en-IN')}
+                              {formatMoney(runningTotal)}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                               <span className="text-[11px] font-medium text-[#6E6E73]">

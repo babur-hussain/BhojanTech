@@ -367,7 +367,7 @@ export const listAdminWalletCustomers = async (req: AuthRequest, res: Response) 
     let customerIdsFilter: mongoose.Types.ObjectId[] | null = null;
     if (search) {
       const safe = escapeRegex(search);
-      const exactPhoneCust = /^[6-9]\d{9}$/.test(search)
+      const exactPhoneCust = /^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$/.test(search)
         ? await Customer.findByPhone(restaurantId, search)
         : null;
       const byQuery = await Customer.find({
@@ -895,7 +895,7 @@ export const getWalletLedger = async (req: AuthRequest, res: Response) => {
         return res.json({ items: [], nextCursor: null });
       }
       q.customerId = customer;
-    } else if (customer && /^[6-9]\d{9}$/.test(customer.trim())) {
+    } else if (customer && /^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$/.test(customer.trim())) {
       const c = await Customer.findByPhone(restaurantId, customer.trim());
       if (!c) return res.json({ items: [], nextCursor: null });
       if (refs && !refs.customerIds.some((id) => id.toString() === c._id.toString())) {

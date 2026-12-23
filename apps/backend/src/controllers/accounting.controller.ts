@@ -7,9 +7,30 @@ import { PurchaseLog } from '../models/PurchaseLog';
 import { WastageLog } from '../models/WastageLog';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { getISTMonthRange } from '../utils/istDate';
+import { getZonedDateParts, getZonedMonthRange } from '../utils/timezoneDate';
+import { resolveOutletContext } from '../utils/outletContext';
 
 // Helper: build a proper end-of-month date that includes the entire last day
 const endOfMonthDate = (y: number, m: number) => new Date(y, m + 1, 0, 23, 59, 59, 999);
+
+function getEffectiveBranchId(req: AuthRequest): string | null {
+    const qBranch = (req.query.branchId as string) || (req.query._b as string);
+    if (req.user?.branchId) return req.user.branchId;
+    if (qBranch && qBranch !== 'all' && mongoose.Types.ObjectId.isValid(qBranch)) return qBranch;
+    return null;
+}
+
+function buildOutletMeta(outletCtx: Awaited<ReturnType<typeof resolveOutletContext>>) {
+    return {
+        countryCode: outletCtx.countryCode,
+        currencyCode: outletCtx.currencyCode,
+        currencySymbol: outletCtx.currencySymbol,
+        locale: outletCtx.locale,
+        decimals: outletCtx.decimals,
+        timezone: outletCtx.timezone,
+        taxConfig: outletCtx.taxConfig,
+    };
+}
 
 function toAggMatch(query: any): Record<string, any> {
     const match: Record<string, any> = { ...query };
@@ -31,12 +52,22 @@ function toAggMatch(query: any): Record<string, any> {
 export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
     try {
         const query = toAggMatch(getBaseQuery(req));
+        if (!req.user?.restaurantId) {
+            return res.status(400).json({ error: 'Restaurant context missing.' });
+        }
+        const outletCtx = await resolveOutletContext(req.user.restaurantId, getEffectiveBranchId(req));
 
         const now = new Date();
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-        const endOfMonth = endOfMonthDate(now.getFullYear(), now.getMonth());
+        const nowParts = getZonedDateParts(now, outletCtx.timezone);
+        const curYm = `${nowParts.year}-${String(nowParts.month).padStart(2, '0')}`;
+        const prevM = nowParts.month === 1 ? 12 : nowParts.month - 1;
+        const prevY = nowParts.month === 1 ? nowParts.year - 1 : nowParts.year;
+        const prevYm = `${prevY}-${String(prevM).padStart(2, '0')}`;
 
-        // This month's revenue & GST
+        const { start: startOfMonth, end: endOfMonth } = getZonedMonthRange(curYm, outletCtx.timezone);
+        const { start: lastMonthStart, end: lastMonthEnd } = getZonedMonthRange(prevYm, outletCtx.timezone);
+
+        // This month's revenue & tax
         const thisMonthQuery = { ...query, createdAt: { $gte: startOfMonth, $lte: endOfMonth } };
         const invoicesAgg = await Invoice.aggregate([
             { $match: thisMonthQuery },
@@ -53,8 +84,6 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         const totalGstLiability = invoicesAgg[0]?.totalGst || 0;
 
         // Last month's revenue for comparison
-        const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        const lastMonthEnd = endOfMonthDate(now.getFullYear(), now.getMonth() - 1);
         const lastMonthQuery = { ...query, createdAt: { $gte: lastMonthStart, $lte: lastMonthEnd } };
         const lastMonthAgg = await Invoice.aggregate([
             { $match: lastMonthQuery },
@@ -69,7 +98,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         const pendingItems = 0;
 
         // Next Deadline Calculation
-        const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        const nextMonth = new Date(nowParts.year, nowParts.month, 1);
         const gstr1Deadline = new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 11);
         const gstr3bDeadline = new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 20);
 
@@ -77,6 +106,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         const daysToGstr3b = Math.floor((gstr3bDeadline.getTime() - now.getTime()) / (1000 * 3600 * 24));
 
         return res.json({
+            outletMeta: buildOutletMeta(outletCtx),
             metrics: {
                 totalRevenueThisMonth,
                 totalGstLiability,
@@ -98,59 +128,49 @@ export const getGSTR1 = async (req: AuthRequest, res: Response) => {
     try {
         const { month, year } = req.query; // e.g. month=4, year=2026
         const query: any = getBaseQuery(req);
+        if (!req.user?.restaurantId) {
+            return res.status(400).json({ error: 'Restaurant context missing.' });
+        }
+        const outletCtx = await resolveOutletContext(req.user.restaurantId, getEffectiveBranchId(req));
 
-        const now = new Date();
-        const m = month !== undefined ? parseInt(String(month), 10) : now.getMonth() + 1;
-        const y = year !== undefined ? parseInt(String(year), 10) : now.getFullYear();
+        const nowParts = getZonedDateParts(new Date(), outletCtx.timezone);
+        const m = month !== undefined ? parseInt(String(month), 10) : nowParts.month;
+        const y = year !== undefined ? parseInt(String(year), 10) : nowParts.year;
         if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
             return res.status(400).json({ error: 'Valid month (1-12) and year (2000-2100) are required.' });
         }
-        const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
+        const { start, end } = getZonedMonthRange(`${y}-${String(m).padStart(2, '0')}`, outletCtx.timezone);
         const matchStage = { ...toAggMatch(query), createdAt: { $gte: start, $lte: end } };
 
-        const [facet] = await Invoice.aggregate([
-            { $match: matchStage },
-            {
-                $facet: {
-                    slabs: [
-                        { $unwind: '$gstBreakup' },
-                        {
-                            $group: {
-                                _id: '$gstBreakup.slab',
-                                taxable: { $sum: '$gstBreakup.taxableAmount' },
-                                cgst: { $sum: '$gstBreakup.cgst' },
-                                sgst: { $sum: '$gstBreakup.sgst' },
+        const [invoices, facetArr] = await Promise.all([
+            Invoice.find(matchStage)
+                .select('invoiceNumber gstBreakup taxBreakup createdAt')
+                .sort({ createdAt: 1 })
+                .lean(),
+            Invoice.aggregate([
+                { $match: matchStage },
+                {
+                    $facet: {
+                        hsn: [
+                            { $unwind: '$lineItems' },
+                            {
+                                $group: {
+                                    _id: { $ifNull: ['$lineItems.hsnCode', '9963'] },
+                                    qty: { $sum: '$lineItems.quantity' },
+                                    taxable: { $sum: '$lineItems.lineTotal' },
+                                },
                             },
-                        },
-                    ],
-                    hsn: [
-                        { $unwind: '$lineItems' },
-                        {
-                            $group: {
-                                _id: { $ifNull: ['$lineItems.hsnCode', '9963'] },
-                                qty: { $sum: '$lineItems.quantity' },
-                                taxable: { $sum: '$lineItems.lineTotal' },
-                            },
-                        },
-                    ],
-                    docs: [
-                        { $sort: { createdAt: 1 } },
-                        {
-                            $group: {
-                                _id: null,
-                                firstInv: { $first: '$invoiceNumber' },
-                                lastInv: { $last: '$invoiceNumber' },
-                                totalCount: { $sum: 1 },
-                            },
-                        },
-                    ],
+                        ],
+                    },
                 },
-            },
+            ]),
         ]);
+        const facet = facetArr?.[0];
 
         let totalTaxable = 0;
         let totalCgst = 0;
         let totalSgst = 0;
+        let totalTax = 0;
 
         const slabSummary: Record<string, { taxable: number; cgst: number; sgst: number }> = {
             '5': { taxable: 0, cgst: 0, sgst: 0 },
@@ -158,41 +178,109 @@ export const getGSTR1 = async (req: AuthRequest, res: Response) => {
             '18': { taxable: 0, cgst: 0, sgst: 0 },
         };
 
-        for (const s of facet?.slabs || []) {
-            const key = String(s._id);
-            if (slabSummary[key]) {
-                slabSummary[key] = {
-                    taxable: +s.taxable.toFixed(2),
-                    cgst: +s.cgst.toFixed(2),
-                    sgst: +s.sgst.toFixed(2),
-                };
+        const rateMap = new Map<number, {
+            rate: number;
+            taxableAmount: number;
+            totalTax: number;
+            components: Record<string, { id: string; name: string; amount: number }>;
+        }>();
+        const componentTotals: Record<string, { id: string; name: string; amount: number }> = {};
+
+        for (const inv of invoices as any[]) {
+            if (Array.isArray(inv.taxBreakup) && inv.taxBreakup.length > 0) {
+                for (const tb of inv.taxBreakup) {
+                    const r = Number(tb.rate || 0);
+                    if (!rateMap.has(r)) {
+                        rateMap.set(r, { rate: r, taxableAmount: 0, totalTax: 0, components: {} });
+                    }
+                    const bucket = rateMap.get(r)!;
+                    bucket.taxableAmount += Number(tb.taxableAmount || 0);
+                    bucket.totalTax += Number(tb.totalTax || 0);
+                    totalTaxable += Number(tb.taxableAmount || 0);
+                    totalTax += Number(tb.totalTax || 0);
+
+                    const comps = Array.isArray(tb.components) ? tb.components : [];
+                    for (const c of comps) {
+                        const cid = String(c.id || c.name || 'tax').toLowerCase();
+                        const cname = String(c.name || cid);
+                        const camt = Number(c.amount || 0);
+                        if (!bucket.components[cid]) bucket.components[cid] = { id: cid, name: cname, amount: 0 };
+                        bucket.components[cid].amount += camt;
+                        if (!componentTotals[cid]) componentTotals[cid] = { id: cid, name: cname, amount: 0 };
+                        componentTotals[cid].amount += camt;
+                    }
+                }
             }
-            totalTaxable += s.taxable;
-            totalCgst += s.cgst;
-            totalSgst += s.sgst;
+            for (const g of inv.gstBreakup || []) {
+                const key = String(g.slab);
+                if (slabSummary[key]) {
+                    slabSummary[key].taxable = +(slabSummary[key].taxable + (g.taxableAmount || 0)).toFixed(2);
+                    slabSummary[key].cgst = +(slabSummary[key].cgst + (g.cgst || 0)).toFixed(2);
+                    slabSummary[key].sgst = +(slabSummary[key].sgst + (g.sgst || 0)).toFixed(2);
+                }
+                totalCgst += g.cgst || 0;
+                totalSgst += g.sgst || 0;
+
+                if (!Array.isArray(inv.taxBreakup) || inv.taxBreakup.length === 0) {
+                    const r = Number(g.slab || 0);
+                    if (!rateMap.has(r)) {
+                        rateMap.set(r, { rate: r, taxableAmount: 0, totalTax: 0, components: {} });
+                    }
+                    const bucket = rateMap.get(r)!;
+                    const gstTax = (g.cgst || 0) + (g.sgst || 0);
+                    bucket.taxableAmount += g.taxableAmount || 0;
+                    bucket.totalTax += gstTax;
+                    totalTaxable += g.taxableAmount || 0;
+                    totalTax += gstTax;
+                    for (const [cid, cname, camt] of [['cgst', 'CGST', g.cgst || 0], ['sgst', 'SGST', g.sgst || 0]] as const) {
+                        if (!bucket.components[cid]) bucket.components[cid] = { id: cid, name: cname, amount: 0 };
+                        bucket.components[cid].amount += camt;
+                        if (!componentTotals[cid]) componentTotals[cid] = { id: cid, name: cname, amount: 0 };
+                        componentTotals[cid].amount += camt;
+                    }
+                }
+            }
         }
+
+        const taxByRate = Array.from(rateMap.values())
+            .sort((a, b) => a.rate - b.rate)
+            .map((r) => ({
+                rate: r.rate,
+                taxableAmount: +r.taxableAmount.toFixed(outletCtx.decimals),
+                totalTax: +r.totalTax.toFixed(outletCtx.decimals),
+                components: Object.values(r.components).map((c) => ({
+                    ...c,
+                    amount: +c.amount.toFixed(outletCtx.decimals),
+                })),
+            }));
 
         const hsnSummary: Record<string, { qty: number; taxable: number }> = {};
         for (const h of facet?.hsn || []) {
-            hsnSummary[h._id || '9963'] = { qty: h.qty, taxable: +h.taxable.toFixed(2) };
+            hsnSummary[h._id || '9963'] = { qty: h.qty, taxable: +h.taxable.toFixed(outletCtx.decimals) };
         }
 
-        const docMeta = facet?.docs?.[0];
         const docSummary = {
-            fromCount: docMeta?.firstInv || '-',
-            toCount: docMeta?.lastInv || '-',
-            totalCount: docMeta?.totalCount || 0,
+            fromCount: invoices[0]?.invoiceNumber || '-',
+            toCount: invoices[invoices.length - 1]?.invoiceNumber || '-',
+            totalCount: invoices.length,
             cancelledCount: 0,
         };
 
         return res.json({
+            outletMeta: buildOutletMeta(outletCtx),
             b2c: slabSummary,
+            taxByRate,
+            componentTotals: Object.values(componentTotals).map((c) => ({
+                ...c,
+                amount: +c.amount.toFixed(outletCtx.decimals),
+            })),
             hsn: hsnSummary,
             docs: docSummary,
             totals: {
-                totalTaxable: +totalTaxable.toFixed(2),
-                totalCgst: +totalCgst.toFixed(2),
-                totalSgst: +totalSgst.toFixed(2),
+                totalTaxable: +totalTaxable.toFixed(outletCtx.decimals),
+                totalCgst: +totalCgst.toFixed(outletCtx.decimals),
+                totalSgst: +totalSgst.toFixed(outletCtx.decimals),
+                totalTax: +totalTax.toFixed(outletCtx.decimals),
             },
         });
     } catch (error) {
@@ -205,14 +293,18 @@ export const getGSTR3B = async (req: AuthRequest, res: Response) => {
     try {
         const { month, year } = req.query;
         const baseMatch = toAggMatch(getBaseQuery(req));
+        if (!req.user?.restaurantId) {
+            return res.status(400).json({ error: 'Restaurant context missing.' });
+        }
+        const outletCtx = await resolveOutletContext(req.user.restaurantId, getEffectiveBranchId(req));
 
-        const now = new Date();
-        const m = month !== undefined ? parseInt(String(month), 10) : now.getMonth() + 1;
-        const y = year !== undefined ? parseInt(String(year), 10) : now.getFullYear();
+        const nowParts = getZonedDateParts(new Date(), outletCtx.timezone);
+        const m = month !== undefined ? parseInt(String(month), 10) : nowParts.month;
+        const y = year !== undefined ? parseInt(String(year), 10) : nowParts.year;
         if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
             return res.status(400).json({ error: 'Valid month (1-12) and year (2000-2100) are required.' });
         }
-        const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
+        const { start, end } = getZonedMonthRange(`${y}-${String(m).padStart(2, '0')}`, outletCtx.timezone);
         const dateRange = { $gte: start, $lte: end };
 
         const query: any = { ...baseMatch, createdAt: dateRange };
@@ -230,8 +322,7 @@ export const getGSTR3B = async (req: AuthRequest, res: Response) => {
         ]);
         const outputTax = invoicesAgg[0]?.totalOutputTax || 0;
 
-        // 2. Input Tax Credit (ITC) from Expenses logged w/ GST eligible
-        // Use actual CGST/SGST fields if stored on the expense, otherwise derive from GST slab
+        // 2. Input Tax Credit (ITC) from Expenses logged w/ tax eligible
         const expensesAgg = await ExpenseModel.aggregate([
             { $match: expenseQuery },
             {
@@ -245,20 +336,21 @@ export const getGSTR3B = async (req: AuthRequest, res: Response) => {
         ]);
 
         const storedITC = (expensesAgg[0]?.totalCgst || 0) + (expensesAgg[0]?.totalSgst || 0);
-        // If no individual GST fields are stored, fall back to deriving ITC from total expense
+        const fallbackRate = outletCtx.taxConfig.defaultRate > 0 ? outletCtx.taxConfig.defaultRate : 18;
         const totalITC = storedITC > 0
             ? storedITC
-            : (expensesAgg[0]?.totalExpense || 0) * (18 / 118); // Fallback approximation
+            : (expensesAgg[0]?.totalExpense || 0) * (fallbackRate / (100 + fallbackRate));
 
         return res.json({
+            outletMeta: buildOutletMeta(outletCtx),
             table3_1: {
                 outwardTaxable: outputTax,
             },
             table4_ITC: {
-                eligibleITC: +totalITC.toFixed(2),
+                eligibleITC: +totalITC.toFixed(outletCtx.decimals),
                 isApproximated: storedITC === 0,
             },
-            netLiability: +(outputTax - totalITC).toFixed(2)
+            netLiability: +(outputTax - totalITC).toFixed(outletCtx.decimals)
         });
 
     } catch (error) {
@@ -272,14 +364,18 @@ export const getProfitAndLoss = async (req: AuthRequest, res: Response) => {
         const { month, year } = req.query;
 
         const query: any = getBaseQuery(req);
+        if (!req.user?.restaurantId) {
+            return res.status(400).json({ error: 'Restaurant context missing.' });
+        }
+        const outletCtx = await resolveOutletContext(req.user.restaurantId, getEffectiveBranchId(req));
 
-        const now = new Date();
-        const m = month !== undefined ? parseInt(String(month), 10) : now.getMonth() + 1;
-        const y = year !== undefined ? parseInt(String(year), 10) : now.getFullYear();
+        const nowParts = getZonedDateParts(new Date(), outletCtx.timezone);
+        const m = month !== undefined ? parseInt(String(month), 10) : nowParts.month;
+        const y = year !== undefined ? parseInt(String(year), 10) : nowParts.year;
         if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) {
             return res.status(400).json({ error: 'Valid month (1-12) and year (2000-2100) are required.' });
         }
-        const { start, end } = getISTMonthRange(`${y}-${String(m).padStart(2, '0')}`);
+        const { start, end } = getZonedMonthRange(`${y}-${String(m).padStart(2, '0')}`, outletCtx.timezone);
         const dateRange = { $gte: start, $lte: end };
         const baseMatch = toAggMatch(query);
 
@@ -357,6 +453,7 @@ export const getProfitAndLoss = async (req: AuthRequest, res: Response) => {
         const ebitda = grossProfit - totalOpex;
 
         return res.json({
+            outletMeta: buildOutletMeta(outletCtx),
             revenue: { dineIn: dineInRev, online: onlineRev, total: totalRevenue },
             cogs: { rawMaterials: cogs, grossProfit, grossMargin, isEstimated: cogsIsEstimated },
             opex: { ...opex, total: totalOpex },

@@ -3,9 +3,11 @@ import { api } from '../../utils/api';
 import { Plus, Receipt, FileSignature, Trash2 } from 'lucide-react';
 import { useBranchStore } from '../../store/branchStore';
 import { toast, confirmDialog } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export default function ExpenseTds() {
     const { selectedBranchId } = useBranchStore();
+    const { currencySymbol, formatMoney, taxConfig, locale, timezone } = useCurrency();
     const isAllBranches = selectedBranchId === 'all';
     const [activeTab, setActiveTab] = useState<'EXPENSE' | 'TDS'>('EXPENSE');
     const [expenses, setExpenses] = useState<any[]>([]);
@@ -157,7 +159,7 @@ export default function ExpenseTds() {
                                 </select>
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-600 mb-1">Amount (₹)</label>
+                                <label className="block text-sm font-medium text-gray-600 mb-1">Amount ({currencySymbol})</label>
                                 <input required value={expAmount} onChange={(e) => setExpAmount(e.target.value)} type="number" className="w-full border rounded px-3 py-2" />
                             </div>
                             <div>
@@ -166,7 +168,7 @@ export default function ExpenseTds() {
                             </div>
                             <div className="flex items-center gap-2">
                                 <input type="checkbox" id="gstEligible" checked={expGstEligible} onChange={(e) => setExpGstEligible(e.target.checked)} className="rounded" />
-                                <label htmlFor="gstEligible" className="text-sm text-gray-600">GST Eligible (claim ITC)</label>
+                                <label htmlFor="gstEligible" className="text-sm text-gray-600">{taxConfig.taxLabel || 'Tax'} Eligible (Input Credit)</label>
                             </div>
                             <button type="submit" disabled={isAllBranches} title={isAllBranches ? "Select a specific branch to add expenses" : ""} className={`w-full text-white font-semibold py-2 rounded shadow ${isAllBranches ? 'bg-gray-400 cursor-not-allowed' : 'bg-maroon hover:bg-opacity-90'}`}>
                                 Save Expense
@@ -194,7 +196,7 @@ export default function ExpenseTds() {
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-600 mb-1">TDS Amount (₹)</label>
+                                    <label className="block text-sm font-medium text-gray-600 mb-1">TDS / Withholding ({currencySymbol})</label>
                                     <input required value={tdsAmount} onChange={(e) => setTdsAmount(e.target.value)} type="number" className="w-full border rounded px-3 py-2" />
                                 </div>
                                 <div>
@@ -221,7 +223,7 @@ export default function ExpenseTds() {
                                     <th className="px-6 py-3">Date</th>
                                     <th className="px-6 py-3">Category</th>
                                     <th className="px-6 py-3">Amount</th>
-                                    <th className="px-6 py-3">GST</th>
+                                    <th className="px-6 py-3">{taxConfig.taxLabel || 'Tax'}</th>
                                     <th className="px-6 py-3">Actions</th>
                                 </tr>
                             ) : (
@@ -240,9 +242,9 @@ export default function ExpenseTds() {
                             ) : activeTab === 'EXPENSE' ? (
                                 expenses.length > 0 ? expenses.map((ex: any) => (
                                     <tr key={ex._id} className="border-b hover:bg-gray-50">
-                                        <td className="px-6 py-4">{new Date(ex.date).toLocaleDateString('en-IN')}</td>
+                                        <td className="px-6 py-4">{new Date(ex.date).toLocaleDateString(locale, { timeZone: timezone })}</td>
                                         <td className="px-6 py-4">{ex.category}</td>
-                                        <td className="px-6 py-4 font-semibold text-gray-800">₹{ex.amount.toFixed(2)}</td>
+                                        <td className="px-6 py-4 font-semibold text-gray-800">{formatMoney(ex.amount || 0)}</td>
                                         <td className="px-6 py-4">
                                             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${ex.isGstEligible ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
                                                 {ex.isGstEligible ? 'ITC' : 'N/A'}
@@ -256,10 +258,10 @@ export default function ExpenseTds() {
                             ) : (
                                 tdsLogs.length > 0 ? tdsLogs.map((log: any) => (
                                     <tr key={log._id} className="border-b hover:bg-gray-50">
-                                        <td className="px-6 py-4">{new Date(log.paymentDate).toLocaleDateString('en-IN')}</td>
+                                        <td className="px-6 py-4">{new Date(log.paymentDate).toLocaleDateString(locale, { timeZone: timezone })}</td>
                                         <td className="px-6 py-4">{log.vendorName} <span className="text-xs text-gray-400">({log.panNumber})</span></td>
                                         <td className="px-6 py-4 font-bold">{log.section}</td>
-                                        <td className="px-6 py-4 text-maroon font-bold">₹{log.tdsAmount.toFixed(2)} @ {log.tdsRate}%</td>
+                                        <td className="px-6 py-4 text-maroon font-bold">{formatMoney(log.tdsAmount || 0)} @ {log.tdsRate}%</td>
                                         <td className="px-6 py-4">
                                             <button onClick={() => deleteTds(log._id)} className="text-red-500 hover:bg-red-50 p-1 rounded transition"><Trash2 className="w-4 h-4" /></button>
                                         </td>

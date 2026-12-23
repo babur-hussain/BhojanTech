@@ -3,7 +3,7 @@ import { useBranchStore } from '../store/branchStore';
 import { api, getMediaUrl } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { Calendar, Clock, Users, Phone, Plus, Search, CheckCircle, XCircle, ChevronRight, User, Table as TableIcon, Eye, X, Printer } from 'lucide-react';
-import { inrFormat } from '../utils/format';
+import { formatMoney, getActiveCurrencySymbol, inrFormat } from '../utils/format';
 import { printKOT, printReceipt, printFinalBill, ReceiptData, KOTData, toWordsEN } from '../utils/thermalPrint';
 import { toast } from '../utils/feedback';
 
@@ -803,7 +803,7 @@ export default function Bookings() {
 
                 <div className="grid grid-cols-3 gap-4 border-t border-b border-gray-100 py-4 mb-4 bg-gray-50/50 -mx-6 px-6">
                   <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Actual Amount (₹)</label>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Actual Amount ({getActiveCurrencySymbol()})</label>
                     <input
                       type="number" min="0" required
                       className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-saffron outline-none text-sm font-bold text-gray-800"
@@ -820,7 +820,7 @@ export default function Bookings() {
                         value={formData.discountType}
                         onChange={e => setFormData({...formData, discountType: e.target.value as 'AMOUNT' | 'PERCENTAGE'})}
                       >
-                        <option value="AMOUNT">₹ Amount</option>
+                        <option value="AMOUNT">{getActiveCurrencySymbol()} Amount</option>
                         <option value="PERCENTAGE">% Percent</option>
                       </select>
                     </label>
@@ -833,7 +833,7 @@ export default function Bookings() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-green-700 mb-1">Advance Deposit (₹)</label>
+                    <label className="block text-xs font-semibold text-green-700 mb-1">Advance Deposit ({getActiveCurrencySymbol()})</label>
                     <input
                       type="number" min="0"
                       className="w-full px-3 py-2 border border-green-300 rounded-xl focus:ring-2 focus:ring-green-500 outline-none text-sm font-bold text-green-800 bg-green-50"
@@ -941,11 +941,11 @@ export default function Bookings() {
                   <div className="text-right">
                     {v.specialPriceINR && v.specialPriceINR < v.priceINR ? (
                       <>
-                        <span className="text-xs text-gray-400 line-through mr-1.5">₹{v.priceINR}</span>
-                        <span className="font-bold text-maroon">₹{v.specialPriceINR}</span>
+                        <span className="text-xs text-gray-400 line-through mr-1.5">{formatMoney(v.priceINR)}</span>
+                        <span className="font-bold text-maroon">{formatMoney(v.specialPriceINR)}</span>
                       </>
                     ) : (
-                      <span className="font-bold text-gray-800">₹{v.priceINR}</span>
+                      <span className="font-bold text-gray-800">{formatMoney(v.priceINR)}</span>
                     )}
                   </div>
                 </button>

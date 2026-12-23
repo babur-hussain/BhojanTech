@@ -9,9 +9,11 @@ import MenuIntelligenceModal from '../components/AI/MenuIntelligence';
 import MenuSharingModal from '../components/Menu/MenuSharingModal';
 import { useBranchStore } from '../store/branchStore';
 import { toast, confirmDialog } from '../utils/feedback';
+import { useCurrency } from '../context/CurrencyContext';
 
 export default function MenuManagement() {
   const { user, accessToken } = useAuth();
+  const { formatMoney } = useCurrency();
   const { selectedBranchId: branchStoreId } = useBranchStore();
   const isAllBranches = branchStoreId === 'all';
   const [categories, setCategories] = useState<MenuCategory[]>([]);
@@ -197,9 +199,9 @@ export default function MenuManagement() {
                     {item.variants.length === 1 ? (
                       <div className="flex items-center gap-1.5">
                         {item.variants[0].specialPriceINR && (
-                          <span className="text-xs text-gray-400 line-through">₹{item.variants[0].priceINR}</span>
+                          <span className="text-xs text-gray-400 line-through">{formatMoney(item.variants[0].priceINR)}</span>
                         )}
-                        <span className="text-base font-bold">₹{item.variants[0].specialPriceINR || item.variants[0].priceINR}</span>
+                        <span className="text-base font-bold">{formatMoney(item.variants[0].specialPriceINR || item.variants[0].priceINR)}</span>
                         {item.variants[0].name !== 'Regular' && (
                           <span className="text-xs text-gray-500 font-medium">({item.variants[0].name})</span>
                         )}
@@ -211,11 +213,11 @@ export default function MenuManagement() {
                             <span className="text-gray-500 font-medium">{v.name}:</span>{' '}
                             {v.specialPriceINR ? (
                               <>
-                                <span className="text-gray-400 line-through mr-0.5">₹{v.priceINR}</span>
-                                <span className="text-maroon font-bold">₹{v.specialPriceINR}</span>
+                                <span className="text-gray-400 line-through mr-0.5">{formatMoney(v.priceINR)}</span>
+                                <span className="text-maroon font-bold">{formatMoney(v.specialPriceINR)}</span>
                               </>
                             ) : (
-                              <span className="text-maroon font-bold">₹{v.priceINR}</span>
+                              <span className="text-maroon font-bold">{formatMoney(v.priceINR)}</span>
                             )}
                           </span>
                         ))}

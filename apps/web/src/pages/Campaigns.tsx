@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api';
 import { toast } from '../utils/feedback';
+import { formatMoney, getActiveCurrencySymbol } from '../utils/format';
 import { useLoyaltyClubOptional, type PrefillAudienceState } from '../components/loyaltyClub/LoyaltyClubContext';
 import {
   AlertCircle,
@@ -73,7 +74,7 @@ export default function Campaigns({
   const [offerType, setOfferType] = useState('FLAT_DISCOUNT');
   const [offerValue, setOfferValue] = useState(100);
   const [freeItemName, setFreeItemName] = useState('');
-  const [offerText, setOfferText] = useState('₹100 OFF on your next order above ₹499!');
+  const [offerText, setOfferText] = useState(`${getActiveCurrencySymbol()}100 OFF on your next order above ${getActiveCurrencySymbol()}499!`);
   const [couponCode, setCouponCode] = useState('COMEBACK100');
   const [holdoutPercent, setHoldoutPercent] = useState(10);
   const [smsBody, setSmsBody] = useState('');
@@ -285,7 +286,7 @@ export default function Campaigns({
                 </div>
                 <div>
                   <p className="text-xs text-gray-400">Revenue</p>
-                  <p className="font-bold text-sm">₹{(c.revenueGenerated || 0).toLocaleString()}</p>
+                  <p className="font-bold text-sm">{formatMoney(c.revenueGenerated || 0)}</p>
                 </div>
               </div>
 

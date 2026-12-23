@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../utils/api';
 import { useBranchStore } from '../../store/branchStore';
-import { AlertCircle, FileText, Calendar, IndianRupee, Clock, Download, TrendingUp, TrendingDown } from 'lucide-react';
+import { AlertCircle, FileText, Calendar, DollarSign, Clock, Download, TrendingUp, TrendingDown } from 'lucide-react';
 import { toast } from '../../utils/feedback';
+import { useCurrency } from '../../context/CurrencyContext';
 
 export default function AccountantDashboard() {
     const { selectedBranchId } = useBranchStore();
+    const { formatMoney, taxConfig, locale, timezone } = useCurrency();
     const [data, setData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [exporting, setExporting] = useState(false);
@@ -77,11 +79,13 @@ export default function AccountantDashboard() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group">
                     <div className="absolute top-0 right-0 p-6 opacity-10 group-hover:scale-110 transition-transform">
-                        <IndianRupee className="w-16 h-16 text-saffron" />
+                        <DollarSign className="w-16 h-16 text-saffron" />
                     </div>
-                    <h3 className="text-sm uppercase tracking-wider text-gray-500 font-semibold mb-2">Total Subject to GST</h3>
+                    <h3 className="text-sm uppercase tracking-wider text-gray-500 font-semibold mb-2">
+                        {taxConfig.mode === 'NONE' ? 'Total Monthly Revenue' : `Total Subject to ${taxConfig.taxLabel || 'Tax'}`}
+                    </h3>
                     <p className="text-4xl font-bold text-gray-800">
-                        ₹{revenue.toLocaleString('en-IN')}
+                        {formatMoney(revenue)}
                     </p>
                     {vsLastMonth !== 0 && (
                         <div className={`mt-4 text-xs font-medium flex items-center ${vsLastMonth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
@@ -97,11 +101,13 @@ export default function AccountantDashboard() {
                     <div className="absolute top-0 right-0 p-6 opacity-10 group-hover:scale-110 transition-transform">
                         <FileText className="w-16 h-16 text-maroon" />
                     </div>
-                    <h3 className="text-sm uppercase tracking-wider text-gray-500 font-semibold mb-2">Estimated Output Tax</h3>
+                    <h3 className="text-sm uppercase tracking-wider text-gray-500 font-semibold mb-2">
+                        Estimated Output {taxConfig.taxLabel || 'Tax'}
+                    </h3>
                     <p className="text-4xl font-bold text-maroon">
-                        ₹{gst.toLocaleString('en-IN')}
+                        {formatMoney(gst)}
                     </p>
-                    <p className="mt-4 text-sm text-gray-400">Excludes Input Tax Credit (ITC)</p>
+                    <p className="mt-4 text-sm text-gray-400">Excludes Input Tax Credit</p>
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group">
@@ -121,17 +127,18 @@ export default function AccountantDashboard() {
                 Upcoming Compliance Deadlines
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* GSTR-1 Deadline */}
                 <div className="bg-white p-5 rounded-xl border border-red-100 shadow-sm flex items-start space-x-4 hover:border-red-300 transition-colors">
                     <div className="bg-red-50 p-3 rounded-lg text-red-600">
                         <Clock className="w-6 h-6" />
                     </div>
                     <div className="flex-1">
-                        <h4 className="font-bold text-gray-800">GSTR-1 Filing</h4>
+                        <h4 className="font-bold text-gray-800">
+                            {taxConfig.mode === 'INDIA_GST' ? 'GSTR-1 Filing' : `${taxConfig.taxLabel || 'Tax'} Outward Return`}
+                        </h4>
                         <p className="text-sm text-gray-500">Outward Supplies (Sales)</p>
                         <div className="mt-3 flex items-center justify-between">
                             <span className="text-sm font-semibold text-gray-700">
-                                Due: {new Date(data?.deadlines?.gstr1?.date || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                Due: {new Date(data?.deadlines?.gstr1?.date || Date.now()).toLocaleDateString(locale, { timeZone: timezone, day: 'numeric', month: 'short', year: 'numeric' })}
                             </span>
                             <span className="px-3 py-1 bg-red-100 text-red-700 text-xs font-bold rounded-full">
                                 {data?.deadlines?.gstr1?.daysLeft || 'N/A'} Days Left
@@ -140,17 +147,18 @@ export default function AccountantDashboard() {
                     </div>
                 </div>
 
-                {/* GSTR-3B Deadline */}
                 <div className="bg-white p-5 rounded-xl border border-orange-100 shadow-sm flex items-start space-x-4 hover:border-orange-300 transition-colors">
                     <div className="bg-orange-50 p-3 rounded-lg text-orange-600">
                         <FileText className="w-6 h-6" />
                     </div>
                     <div className="flex-1">
-                        <h4 className="font-bold text-gray-800">GSTR-3B Filing</h4>
-                        <p className="text-sm text-gray-500">Summary & Tax Payment</p>
+                        <h4 className="font-bold text-gray-800">
+                            {taxConfig.mode === 'INDIA_GST' ? 'GSTR-3B Filing' : `${taxConfig.taxLabel || 'Tax'} Settlement`}
+                        </h4>
+                        <p className="text-sm text-gray-500">Summary &amp; Tax Payment</p>
                         <div className="mt-3 flex items-center justify-between">
                             <span className="text-sm font-semibold text-gray-700">
-                                Due: {new Date(data?.deadlines?.gstr3b?.date || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                Due: {new Date(data?.deadlines?.gstr3b?.date || Date.now()).toLocaleDateString(locale, { timeZone: timezone, day: 'numeric', month: 'short', year: 'numeric' })}
                             </span>
                             <span className="px-3 py-1 bg-orange-100 text-orange-700 text-xs font-bold rounded-full">
                                 {data?.deadlines?.gstr3b?.daysLeft || 'N/A'} Days Left

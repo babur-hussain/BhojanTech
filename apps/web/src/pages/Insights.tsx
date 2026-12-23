@@ -498,7 +498,7 @@ export default function Insights({
               </div>
 
               <div className="bg-white rounded-2xl border p-4 lg:col-span-2">
-                <h3 className="text-sm font-bold text-gray-800 mb-3">Wallet Liability by Bucket (₹)</h3>
+                <h3 className="text-sm font-bold text-gray-800 mb-3">Wallet Liability by Bucket</h3>
                 <div className="h-56">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={overview.series}>

@@ -6,6 +6,18 @@ import { IRestaurant } from '../models/Restaurant';
 
 import { IBranch } from '../models/Branch';
 import { extractS3Key, getS3Object } from '../utils/s3';
+import { getCurrencyMeta } from '@restaurant/types';
+import { sanitizeTimezone } from '../utils/timezoneDate';
+
+function formatPdfMoney(amount: number, currencyCode: string, decimals: number): string {
+    const val = Number.isFinite(amount) ? amount : 0;
+    const formatted = val.toFixed(decimals);
+    if (currencyCode === 'INR') return `Rs. ${formatted}`;
+    const meta = getCurrencyMeta(currencyCode);
+    const asciiSafeSymbols = new Set(['$', '£', '€', '¥', 'CHF ', 'kr ']);
+    if (asciiSafeSymbols.has(meta.symbol)) return `${meta.symbol}${formatted}`;
+    return `${currencyCode} ${formatted}`;
+}
 
 function isSafeExternalLogoUrl(rawUrl: string): boolean {
     try {
@@ -103,13 +115,29 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
             doc.moveDown(0.2);
             doc.text(`Contact: ${displayPhone}`, 50, doc.y, { align: 'center' });
 
-            if (branch?.gstin) {
+            const invAny = invoice as any;
+            const currencyCode = (invAny.currencyCode || branch?.currencyCode || (restaurant as any).currencyCode || 'INR').toUpperCase();
+            const currencyMeta = getCurrencyMeta(currencyCode);
+            const decimals = currencyMeta.decimals;
+            const locale = branch?.locale || (restaurant as any).locale || currencyMeta.locale || 'en-IN';
+            const timezone = sanitizeTimezone(branch?.timezone || (restaurant as any).timezone || 'Asia/Kolkata');
+            const taxMode = invAny.taxMode || branch?.taxConfig?.mode || (restaurant as any).taxConfig?.mode || 'INDIA_GST';
+            const taxPricingMode = invAny.taxPricingMode || branch?.taxConfig?.pricingMode || (restaurant as any).taxConfig?.pricingMode || 'INCLUSIVE';
+            const taxLabel = invAny.taxLabel || branch?.taxConfig?.taxLabel || (restaurant as any).taxConfig?.taxLabel || 'GST';
+            const taxIdLabel = invAny.taxIdLabel || branch?.taxConfig?.taxIdLabel || (restaurant as any).taxConfig?.taxIdLabel || 'GSTIN';
+            const taxRegNo = invAny.taxRegistrationNumber || branch?.gstin || branch?.taxConfig?.registrationNumber || (restaurant as any).taxConfig?.registrationNumber || restaurant.gstin;
+            const secondaryRegLabel = branch?.taxConfig?.secondaryRegLabel || (restaurant as any).taxConfig?.secondaryRegLabel || 'FSSAI';
+            const secondaryRegNo = branch?.fssaiNumber || branch?.taxConfig?.secondaryRegNumber || (restaurant as any).taxConfig?.secondaryRegNumber || restaurant.fssaiNumber;
+            const isIndiaGst = taxMode === 'INDIA_GST';
+            const fmtPdf = (v: number) => formatPdfMoney(v, currencyCode, decimals);
+
+            if (taxRegNo) {
                  doc.moveDown(0.1);
-                 doc.text(`GSTIN: ${branch.gstin}`, 50, doc.y, { align: 'center' });
+                 doc.text(`${taxIdLabel}: ${taxRegNo}`, 50, doc.y, { align: 'center' });
             }
-            if (branch?.fssaiNumber) {
+            if (secondaryRegNo) {
                  doc.moveDown(0.1);
-                 doc.text(`FSSAI: ${branch.fssaiNumber}`, 50, doc.y, { align: 'center' });
+                 doc.text(`${secondaryRegLabel}: ${secondaryRegNo}`, 50, doc.y, { align: 'center' });
             }
 
             // --- Black Banner ---
@@ -126,16 +154,15 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
             // --- Title ---
             doc.y = bannerY + 80;
             doc.fillColor('#000000').font('Helvetica-Bold').fontSize(11);
-            doc.text('TAX INVOICE', 50, doc.y, { align: 'center', width: width });
+            doc.text(taxMode === 'NONE' ? 'INVOICE' : 'TAX INVOICE', 50, doc.y, { align: 'center', width: width });
 
             // --- Metadata Columns ---
             doc.moveDown(2);
             const metaY = doc.y;
             
             // Left Column
-            // Left Column
             doc.font('Helvetica-Bold').fontSize(9);
-            const dateStr = invoice.createdAt ? new Date(invoice.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'medium' }) : 'NA';
+            const dateStr = invoice.createdAt ? new Date(invoice.createdAt).toLocaleString(locale, { timeZone: timezone, dateStyle: 'short', timeStyle: 'medium' }) : 'NA';
             
             doc.text('Date & Time : ', 50, metaY);
             doc.font('Helvetica').text(dateStr, 120, metaY);
@@ -170,16 +197,17 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
             doc.text('QTY', 250, headerY);
             doc.text('Unit Amt', 350, headerY, { width: 145, align: 'right' });
             
-            doc.text('Item Code | HSN', 50, headerY + 15);
+            doc.text(isIndiaGst ? 'Item Code | HSN' : 'Variant / Item Code', 50, headerY + 15);
             doc.text('Total Amt', 350, headerY + 15, { width: 145, align: 'right' });
             
-            doc.text('Tax (CGST & SGST)', 50, headerY + 30);
+            doc.text(isIndiaGst ? 'Tax (CGST & SGST)' : `Tax (${taxLabel})`, 50, headerY + 30);
             doc.text('Taxable Amt', 350, headerY + 30, { width: 145, align: 'right' });
             
             doc.y = headerY + 55;
 
             // --- Line Items ---
             let totalQty = 0;
+            const compConfig = branch?.taxConfig?.components || (restaurant as any).taxConfig?.components || [];
             invoice.lineItems.forEach((item) => {
                 checkPageBreak(50);
                 const currentY = doc.y;
@@ -188,47 +216,86 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
                 doc.font('Helvetica').fontSize(9);
                 doc.text(item.name.toUpperCase(), 50, currentY, { width: 180 });
                 doc.text(`${item.quantity} PC`, 250, currentY);
-                doc.text(`Rs. ${item.unitPrice.toFixed(2)}`, 350, currentY, { width: 145, align: 'right' });
+                doc.text(fmtPdf(item.unitPrice), 350, currentY, { width: 145, align: 'right' });
                 
                 // item code & hsn
                 const itemCode = item.variantName || 'NA';
                 const hsnCode = item.hsnCode || 'NA';
-                doc.text(`${itemCode} | HSN: ${hsnCode}`, 50, currentY + 15);
-                doc.text(`Rs. ${item.lineTotal.toFixed(2)}`, 350, currentY + 15, { width: 145, align: 'right' });
+                doc.text(isIndiaGst ? `${itemCode} | HSN: ${hsnCode}` : itemCode, 50, currentY + 15);
+                doc.text(fmtPdf(item.lineTotal), 350, currentY + 15, { width: 145, align: 'right' });
                 
                 // taxes & taxable amount
-                const taxableAmt = item.lineTotal / (1 + (item.gstSlab / 100));
-                const totalTax = item.lineTotal - taxableAmt;
-                const halfSlab = (item.gstSlab / 2).toFixed(1);
-                const halfTax = (totalTax / 2).toFixed(2);
-                
+                const rate = Number(item.gstSlab || 0);
+                const isExclusive = taxPricingMode === 'EXCLUSIVE';
+                const taxableAmt = taxMode === 'NONE' || rate === 0
+                    ? item.lineTotal
+                    : isExclusive
+                        ? item.lineTotal
+                        : item.lineTotal / (1 + (rate / 100));
+                const totalTax = taxMode === 'NONE' || rate === 0
+                    ? 0
+                    : isExclusive
+                        ? item.lineTotal * (rate / 100)
+                        : item.lineTotal - taxableAmt;
+
                 doc.font('Helvetica').fontSize(8.5).fillColor('#4B5563');
-                doc.text(`CGST: ${halfSlab}% (Rs. ${halfTax}) | SGST: ${halfSlab}% (Rs. ${halfTax})`, 50, currentY + 30);
+                if (taxMode === 'NONE' || rate === 0) {
+                    doc.text('Tax Exempt (0%)', 50, currentY + 30);
+                } else if (isIndiaGst && (!compConfig.length || compConfig.length === 2)) {
+                    const halfSlab = (rate / 2).toFixed(1);
+                    const halfTax = totalTax / 2;
+                    doc.text(`CGST: ${halfSlab}% (${fmtPdf(halfTax)}) | SGST: ${halfSlab}% (${fmtPdf(halfTax)})`, 50, currentY + 30);
+                } else if (compConfig.length > 0) {
+                    const compText = compConfig
+                        .map((c: any) => {
+                            const cRate = +((rate * Number(c.sharePercent || 0)) / 100).toFixed(2);
+                            const cTax = (totalTax * Number(c.sharePercent || 0)) / 100;
+                            return `${c.name}: ${cRate}% (${fmtPdf(cTax)})`;
+                        })
+                        .join(' | ');
+                    doc.text(compText, 50, currentY + 30, { width: 280 });
+                } else {
+                    doc.text(`${taxLabel}: ${rate}% (${fmtPdf(totalTax)})`, 50, currentY + 30);
+                }
                 doc.font('Helvetica').fontSize(9).fillColor('#000000');
-                doc.text(`Rs. ${taxableAmt.toFixed(2)}`, 350, currentY + 30, { width: 145, align: 'right' });
+                doc.text(fmtPdf(taxableAmt), 350, currentY + 30, { width: 145, align: 'right' });
                 
                 doc.y = currentY + 55;
             });
 
             // --- Totals Section ---
-            checkPageBreak(80);
+            checkPageBreak(100);
             doc.moveDown(1);
             let summaryY = doc.y;
             doc.font('Helvetica-Bold').fontSize(9);
             
             doc.text(`Total QTY : ${totalQty}`, 50, summaryY);
             doc.text(`Total Items : ${invoice.lineItems.length}`, 200, summaryY);
-            doc.text(`Grand Total : Rs. ${invoice.grandTotalINR.toFixed(2)}`, 350, summaryY, { width: 145, align: 'right' });
+            doc.text(`Grand Total : ${fmtPdf(invoice.grandTotalINR)}`, 350, summaryY, { width: 145, align: 'right' });
+
+            if ((invAny.serviceChargeINR || 0) > 0) {
+                summaryY += 16;
+                doc.font('Helvetica');
+                doc.text(`${invAny.serviceChargeLabel || 'Service Charge'} (${invAny.serviceChargeRate || 0}%)`, 50, summaryY);
+                doc.text(fmtPdf(invAny.serviceChargeINR), 350, summaryY, { width: 145, align: 'right' });
+            }
+
+            if ((invoice.totalGSTINR || 0) > 0) {
+                summaryY += 16;
+                doc.font('Helvetica');
+                doc.text(`Total ${taxLabel}`, 50, summaryY);
+                doc.text(fmtPdf(invoice.totalGSTINR), 350, summaryY, { width: 145, align: 'right' });
+            }
 
             summaryY += 20;
             doc.font('Helvetica-Bold');
             doc.text('Total Discount', 50, summaryY);
-            doc.font('Helvetica').text(`Rs. ${(invoice.discount?.flatAmount || 0).toFixed(2)}`, 350, summaryY, { width: 145, align: 'right' });
+            doc.font('Helvetica').text(fmtPdf(invoice.discount?.flatAmount || 0), 350, summaryY, { width: 145, align: 'right' });
             
             summaryY += 15;
             doc.font('Helvetica-Bold');
             doc.text('Net Payable', 50, summaryY);
-            doc.text(`Rs. ${invoice.grandTotalINR.toFixed(2)}`, 350, summaryY, { width: 145, align: 'right' });
+            doc.text(fmtPdf(invoice.grandTotalINR), 350, summaryY, { width: 145, align: 'right' });
 
             // --- Payment Methods ---
             checkPageBreak(50);
@@ -243,7 +310,7 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
                     if (p.mode === 'CARD') {
                         doc.text('************9999', 200, paymentY);
                     }
-                    doc.text(`Rs. ${p.amountINR.toFixed(2)}`, 350, paymentY, { width: 145, align: 'right' });
+                    doc.text(fmtPdf(p.amountINR), 350, paymentY, { width: 145, align: 'right' });
                     paymentY += 15;
                 });
             } else {
@@ -251,7 +318,7 @@ export const generateInvoicePDF = (invoice: IInvoice, restaurant: IRestaurant, b
                 if (invoice.paymentMode === 'CARD') {
                     doc.text('************9999', 200, paymentY);
                 }
-                doc.text(`Rs. ${invoice.amountPaidINR.toFixed(2)}`, 350, paymentY, { width: 145, align: 'right' });
+                doc.text(fmtPdf(invoice.amountPaidINR), 350, paymentY, { width: 145, align: 'right' });
                 paymentY += 15;
             }
 

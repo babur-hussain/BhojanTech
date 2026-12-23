@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useCurrency } from '../context/CurrencyContext';
+import { DEFAULT_INDIA_TAX_CONFIG, normalizeTaxConfig } from '@restaurant/types';
 import { useBranchStore } from '../store/branchStore';
 import { api } from '../utils/api';
 import { toast } from '../utils/feedback';
@@ -35,6 +37,11 @@ interface PersistedDraft {
 const INITIAL_BASICS: BasicsFormState = {
   name: '',
   businessType: 'Restaurant',
+  countryCode: 'IN',
+  currencyCode: 'INR',
+  locale: 'en-IN',
+  timezone: 'Asia/Kolkata',
+  taxConfig: DEFAULT_INDIA_TAX_CONFIG,
   address: '',
   city: '',
   pincode: '',
@@ -93,6 +100,7 @@ function writeDraft(userId: string | undefined, draft: PersistedDraft): void {
 
 export default function SetupRestaurant() {
   const { user, loading: authLoading, refreshSession, logout } = useAuth();
+  const { refreshOutletConfig } = useCurrency();
   const navigate = useNavigate();
 
   const initialDraft = readDraft(user?.id);
@@ -205,6 +213,11 @@ export default function SetupRestaurant() {
             ...prev,
             name: r.name || prev.name,
             businessType: r.businessType || prev.businessType,
+            countryCode: r.countryCode || prev.countryCode || 'IN',
+            currencyCode: r.currencyCode || prev.currencyCode || 'INR',
+            locale: r.locale || prev.locale || 'en-IN',
+            timezone: r.timezone || prev.timezone || 'Asia/Kolkata',
+            taxConfig: normalizeTaxConfig(r.taxConfig || prev.taxConfig, r.countryCode || prev.countryCode || 'IN'),
             address: r.address ?? prev.address,
             city:
               firstBranch?.city && firstBranch.city !== 'City'
@@ -288,10 +301,16 @@ export default function SetupRestaurant() {
             phone: basics.phone.trim() || undefined,
             gstin: basics.gstin.trim() || undefined,
             fssaiNumber: basics.fssaiNumber.trim() || undefined,
+            countryCode: basics.countryCode || 'IN',
+            currencyCode: basics.currencyCode || 'INR',
+            locale: basics.locale || 'en-IN',
+            timezone: basics.timezone || 'Asia/Kolkata',
+            taxConfig: basics.taxConfig,
           });
           if (res.data?.branch?._id) setPrimaryBranchId(res.data.branch._id);
           await refreshSession();
-          await useBranchStore.getState().fetchBranches();
+          await useBranchStore.getState().fetchBranches(true);
+          await refreshOutletConfig();
           setRestaurantReady(true);
           hydratedFromServerRef.current = true;
 
@@ -307,12 +326,18 @@ export default function SetupRestaurant() {
           await api.patch('/restaurant/info', {
             name: trimmedName,
             businessType: basics.businessType,
+            countryCode: basics.countryCode,
+            currencyCode: basics.currencyCode,
+            locale: basics.locale,
+            timezone: basics.timezone,
+            taxConfig: basics.taxConfig,
             address: basics.address.trim(),
             contactNumber: basics.phone.trim(),
             gstin: basics.gstin.trim(),
             fssaiNumber: basics.fssaiNumber.trim(),
             logoUrl: basics.logoUrl,
           });
+          await refreshOutletConfig();
           const branchIdToSync =
             primaryBranchId || useBranchStore.getState().branches[0]?._id;
           if (branchIdToSync) {

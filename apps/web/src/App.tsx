@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, type ComponentType } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { CurrencyProvider } from './context/CurrencyContext';
 import { PermissionGuard } from './components/Auth/PermissionGuard';
 import FeedbackProvider from './components/UI/FeedbackProvider';
 import { Permission } from '@restaurant/types';
@@ -78,7 +79,8 @@ function RedirectToLoyaltyClub({ section }: { section: string }) {
 function App() {
   return (
     <AuthProvider>
-      <FeedbackProvider>
+      <CurrencyProvider>
+        <FeedbackProvider>
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
           <Routes>
             <Route path="/login" element={<Login />} />
@@ -177,6 +179,7 @@ function App() {
           </Routes>
         </BrowserRouter>
       </FeedbackProvider>
+      </CurrencyProvider>
     </AuthProvider>
   );
 }

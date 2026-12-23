@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Loader2, Wallet } from 'lucide-react';
 import { api } from '../../utils/api';
+import { formatMoney, getActiveCurrencySymbol } from '../../utils/format';
 
 interface WalletTopupDialogProps {
   open: boolean;
@@ -107,9 +108,9 @@ export const WalletTopupDialog: React.FC<WalletTopupDialogProps> = ({
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
-                      <div className="font-bold">₹{p.amountINR}</div>
+                      <div className="font-bold">{formatMoney(p.amountINR)}</div>
                       <div className="text-[11px] text-emerald-700 font-semibold">
-                        {p.computedBonusINR > 0 ? `+₹${p.computedBonusINR} bonus` : p.name}
+                        {p.computedBonusINR > 0 ? `+${formatMoney(p.computedBonusINR)} bonus` : p.name}
                       </div>
                     </button>
                   );
@@ -120,7 +121,7 @@ export const WalletTopupDialog: React.FC<WalletTopupDialogProps> = ({
 
           <div>
             <label className="text-xs font-bold text-gray-600 uppercase block mb-1">
-              {plans.length > 0 ? 'Or Custom Amount (₹)' : 'Top-Up Amount (₹)'}
+              {plans.length > 0 ? `Or Custom Amount (${getActiveCurrencySymbol()})` : `Top-Up Amount (${getActiveCurrencySymbol()})`}
             </label>
             <input
               type="number"

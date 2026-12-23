@@ -1,3 +1,5 @@
+import type { TaxConfig } from '@restaurant/types';
+
 export type OnboardingStepId =
   | 'basics'
   | 'tables'
@@ -29,7 +31,7 @@ export const ONBOARDING_STEPS: StepMeta[] = [
   {
     id: 'menu',
     title: 'Menu & Categories',
-    subtitle: 'Add dishes, pricing & GST slabs',
+    subtitle: 'Add dishes, pricing & tax rates',
     optional: true,
   },
   {
@@ -47,7 +49,7 @@ export const ONBOARDING_STEPS: StepMeta[] = [
   {
     id: 'operations',
     title: 'Billing & Operations',
-    subtitle: 'UPI QR, printer, EOD & launch',
+    subtitle: 'QR Pay, printer, EOD & launch',
     optional: true,
   },
 ];
@@ -55,6 +57,11 @@ export const ONBOARDING_STEPS: StepMeta[] = [
 export interface BasicsFormState {
   name: string;
   businessType: string;
+  countryCode: string;
+  currencyCode: string;
+  locale: string;
+  timezone: string;
+  taxConfig: TaxConfig;
   address: string;
   city: string;
   pincode: string;

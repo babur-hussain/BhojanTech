@@ -5,6 +5,7 @@ import { Users, Crown, Calendar, Search, Filter, MessageSquare, Plus, ChevronUp,
 import { useAuth } from '../context/AuthContext';
 import { useBranchStore } from '../store/branchStore';
 import CustomerDetailPanel from '../components/CustomerDetailPanel';
+import { formatMoney } from '../utils/format';
 
 interface Customer {
     _id: string;
@@ -215,7 +216,7 @@ export default function Customers() {
                                     </td>
                                     <td className="py-3 px-4 text-right font-medium text-maroon">{(c.loyaltyPoints ?? 0).toLocaleString()}</td>
                                     <td className="py-3 px-4 text-right">{c.totalVisits ?? 0}</td>
-                                    <td className="py-3 px-4 text-right">₹{(c.totalSpend ?? 0).toLocaleString()}</td>
+                                    <td className="py-3 px-4 text-right">{formatMoney(c.totalSpend ?? 0)}</td>
                                     <td className="py-3 px-4 text-gray-500">{c.lastVisitDate ? new Date(c.lastVisitDate).toLocaleDateString() : '—'}</td>
                                 </tr>
                             ))}

@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, MapPin, Phone, Building, Save, X, Loader2 } from 'lucide-react';
+import { Plus, Edit2, MapPin, Phone, Building, Save, X, Loader2, Globe } from 'lucide-react';
 import { api } from '../utils/api';
 import PageLoader from '../components/PageLoader';
 import { toast } from '../utils/feedback';
+import { useCurrency } from '../context/CurrencyContext';
+import { useBranchStore } from '../store/branchStore';
+import GlobalTaxCurrencyPanel from '../components/Settings/GlobalTaxCurrencyPanel';
+import { TaxConfig, normalizeTaxConfig } from '@restaurant/types';
 
 interface Branch {
     _id?: string;
@@ -17,6 +21,12 @@ interface Branch {
     managerId?: any; // object when populated
     invoicePrefix: string;
     isActive: boolean;
+    countryCode?: string;
+    currencyCode?: string;
+    locale?: string;
+    timezone?: string;
+    useRestaurantTaxConfig?: boolean;
+    taxConfig?: TaxConfig;
 }
 
 interface Staff {
@@ -26,6 +36,15 @@ interface Staff {
 }
 
 export default function BranchManagement() {
+    const {
+        countryCode: restCountryCode,
+        currencyCode: restCurrencyCode,
+        locale: restLocale,
+        timezone: restTimezone,
+        taxConfig: restTaxConfig,
+        refreshOutletConfig,
+    } = useCurrency();
+    const fetchBranchesStore = useBranchStore((s) => s.fetchBranches);
     const [branches, setBranches] = useState<Branch[]>([]);
     const [staffList, setStaffList] = useState<Staff[]>([]);
     const [isModalOpen, setModalOpen] = useState(false);
@@ -83,7 +102,8 @@ export default function BranchManagement() {
             setModalOpen(false);
             setEditingBranch({});
             toast.success(branchId ? 'Branch updated!' : 'Branch created!');
-            await fetchData();
+            await Promise.all([fetchData(), fetchBranchesStore(true)]);
+            await refreshOutletConfig();
         } catch (e: any) {
             console.error('Failed to save branch', e);
             toast.error(e.response?.data?.error || 'Failed to save branch');
@@ -151,14 +171,18 @@ export default function BranchManagement() {
                                         </p>
                                     )}
 
-                                    <div className="pt-3 mt-3 border-t border-gray-50 flex gap-4">
+                                    <div className="pt-3 mt-3 border-t border-gray-50 flex gap-3">
                                         <div className="flex-1 bg-gray-50 p-2 rounded text-center">
                                             <p className="text-[10px] uppercase font-bold text-gray-400 mb-0.5 tracking-wider">Prefix</p>
                                             <p className="font-semibold text-brand-700">{branch.invoicePrefix}</p>
                                         </div>
                                         <div className="flex-1 bg-gray-50 p-2 rounded text-center">
-                                            <p className="text-[10px] uppercase font-bold text-gray-400 mb-0.5 tracking-wider">GSTIN</p>
-                                            <p className="font-semibold text-gray-700 text-xs mt-0.5">{branch.gstin || 'N/A'}</p>
+                                            <p className="text-[10px] uppercase font-bold text-gray-400 mb-0.5 tracking-wider">Currency</p>
+                                            <p className="font-semibold text-gray-700 text-xs mt-0.5">{branch.currencyCode || restCurrencyCode}</p>
+                                        </div>
+                                        <div className="flex-1 bg-gray-50 p-2 rounded text-center">
+                                            <p className="text-[10px] uppercase font-bold text-gray-400 mb-0.5 tracking-wider">{branch.taxConfig?.taxIdLabel || 'Tax ID'}</p>
+                                            <p className="font-semibold text-gray-700 text-xs mt-0.5 truncate">{branch.gstin || 'Inherited'}</p>
                                         </div>
                                     </div>
                                 </div>
@@ -219,12 +243,75 @@ export default function BranchManagement() {
 
                                 <div className="col-span-2 my-2 border-t border-dashed border-gray-200" />
 
+                                <div className="col-span-2 rounded-xl border border-gray-200 p-4 bg-gray-50/70 space-y-3">
+                                    <label className="flex items-center justify-between cursor-pointer">
+                                        <div className="flex items-center gap-2">
+                                            <Globe size={16} className="text-maroon" />
+                                            <div>
+                                                <p className="text-xs font-bold uppercase text-gray-800">Currency &amp; Tax Profile</p>
+                                                <p className="text-[11px] text-gray-500">
+                                                    Inherit Restaurant default ({restCurrencyCode} · {restTaxConfig.taxLabel}) or override for this location.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <span className="inline-flex items-center gap-2 text-xs font-bold text-gray-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={editingBranch.useRestaurantTaxConfig === false}
+                                                onChange={(e) => {
+                                                    const override = e.target.checked;
+                                                    setEditingBranch((prev) => ({
+                                                        ...prev,
+                                                        useRestaurantTaxConfig: !override,
+                                                        countryCode: prev.countryCode || restCountryCode,
+                                                        currencyCode: prev.currencyCode || restCurrencyCode,
+                                                        locale: prev.locale || restLocale,
+                                                        timezone: prev.timezone || restTimezone,
+                                                        taxConfig: prev.taxConfig || normalizeTaxConfig(restTaxConfig, prev.countryCode || restCountryCode),
+                                                    }));
+                                                }}
+                                                className="h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon"
+                                            />
+                                            Custom branch currency / tax
+                                        </span>
+                                    </label>
+
+                                    {editingBranch.useRestaurantTaxConfig === false && (
+                                        <div className="pt-2">
+                                            <GlobalTaxCurrencyPanel
+                                                value={{
+                                                    countryCode: editingBranch.countryCode || restCountryCode,
+                                                    currencyCode: editingBranch.currencyCode || restCurrencyCode,
+                                                    locale: editingBranch.locale || restLocale,
+                                                    timezone: editingBranch.timezone || restTimezone,
+                                                    taxConfig: normalizeTaxConfig(
+                                                        editingBranch.taxConfig || restTaxConfig,
+                                                        editingBranch.countryCode || restCountryCode
+                                                    ),
+                                                }}
+                                                onChange={(next) =>
+                                                    setEditingBranch((prev) => ({
+                                                        ...prev,
+                                                        countryCode: next.countryCode,
+                                                        currencyCode: next.currencyCode,
+                                                        locale: next.locale,
+                                                        timezone: next.timezone,
+                                                        taxConfig: next.taxConfig,
+                                                        gstin: next.taxConfig.registrationNumber ?? prev.gstin,
+                                                        fssaiNumber: next.taxConfig.secondaryRegNumber ?? prev.fssaiNumber,
+                                                    }))
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
                                 <div>
-                                    <label className="block text-xs uppercase font-bold text-gray-500 mb-1.5 tracking-wide">GSTIN <span className="text-gray-400 font-normal lowercase">(Optional)</span></label>
+                                    <label className="block text-xs uppercase font-bold text-gray-500 mb-1.5 tracking-wide">{editingBranch.taxConfig?.taxIdLabel || restTaxConfig.taxIdLabel || 'Tax ID'} <span className="text-gray-400 font-normal lowercase">(Optional)</span></label>
                                     <input type="text" value={editingBranch.gstin || ''} onChange={e => setEditingBranch({ ...editingBranch, gstin: e.target.value })} className="w-full border-gray-200 border rounded-xl p-3 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all font-mono" />
                                 </div>
                                 <div>
-                                    <label className="block text-xs uppercase font-bold text-gray-500 mb-1.5 tracking-wide">FSSAI <span className="text-gray-400 font-normal lowercase">(Optional)</span></label>
+                                    <label className="block text-xs uppercase font-bold text-gray-500 mb-1.5 tracking-wide">{editingBranch.taxConfig?.secondaryRegLabel || restTaxConfig.secondaryRegLabel || 'License No.'} <span className="text-gray-400 font-normal lowercase">(Optional)</span></label>
                                     <input type="text" value={editingBranch.fssaiNumber || ''} onChange={e => setEditingBranch({ ...editingBranch, fssaiNumber: e.target.value })} className="w-full border-gray-200 border rounded-xl p-3 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all font-mono" />
                                 </div>
 

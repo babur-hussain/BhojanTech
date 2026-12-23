@@ -1,5 +1,6 @@
 import React from 'react';
 import { LoyaltyFormState } from './types';
+import { useCurrency } from '../../context/CurrencyContext';
 
 interface StepLoyaltyProps {
   value: LoyaltyFormState;
@@ -40,6 +41,7 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
 }
 
 export default function StepLoyalty({ value, onChange }: StepLoyaltyProps) {
+  const { currencySymbol } = useCurrency();
   const update = <K extends keyof LoyaltyFormState>(key: K, val: LoyaltyFormState[K]) => {
     onChange({ ...value, [key]: val });
   };
@@ -81,7 +83,7 @@ export default function StepLoyalty({ value, onChange }: StepLoyaltyProps) {
 
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">
-                Points Earned per ₹100 Spent
+                Points Earned per {currencySymbol}100 Spent
               </label>
               <input
                 type="number"
@@ -98,7 +100,7 @@ export default function StepLoyalty({ value, onChange }: StepLoyaltyProps) {
 
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">
-                Points Needed for ₹1 Discount
+                Points Needed for {currencySymbol}1 Discount
               </label>
               <input
                 type="number"

@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import { Branch } from '../models/Branch';
 import { User } from '../models/User';
 import { revokeBranchScopedSessions } from '../services/sessionService';
+import { normalizeTaxConfig } from '@restaurant/types';
+import { sanitizeTimezone } from '../utils/timezoneDate';
 
 export const listBranches = async (req: AuthRequest, res: Response) => {
     try {
@@ -37,7 +39,15 @@ export const createBranch = async (req: AuthRequest, res: Response) => {
         // Auto-uppercase prefix
         const invoicePrefix = req.body.invoicePrefix?.toUpperCase() || 'BR';
 
-        const { name, address, city, pincode, phone, gstin, fssaiNumber, managerId } = req.body;
+        const {
+            name, address, city, pincode, phone, gstin, fssaiNumber, managerId,
+            countryCode, currencyCode, locale, timezone, useRestaurantTaxConfig, taxConfig,
+        } = req.body;
+        const normalizedTax =
+            useRestaurantTaxConfig === false && taxConfig && typeof taxConfig === 'object'
+                ? normalizeTaxConfig(taxConfig, countryCode || 'IN')
+                : undefined;
+
         const branch = new Branch({
             name,
             address,
@@ -46,6 +56,12 @@ export const createBranch = async (req: AuthRequest, res: Response) => {
             phone,
             gstin,
             fssaiNumber,
+            ...(countryCode ? { countryCode: String(countryCode).trim().toUpperCase().slice(0, 8) } : {}),
+            ...(currencyCode ? { currencyCode: String(currencyCode).trim().toUpperCase().slice(0, 8) } : {}),
+            ...(locale ? { locale: String(locale).trim().slice(0, 24) } : {}),
+            ...(timezone ? { timezone: sanitizeTimezone(String(timezone)) } : {}),
+            ...(useRestaurantTaxConfig !== undefined ? { useRestaurantTaxConfig: Boolean(useRestaurantTaxConfig) } : {}),
+            ...(normalizedTax ? { taxConfig: normalizedTax } : {}),
             managerId: managerId || undefined,
             restaurantId,
             invoicePrefix,
@@ -70,7 +86,10 @@ export const updateBranch = async (req: AuthRequest, res: Response) => {
         const branchId = new mongoose.Types.ObjectId(req.params.id);
 
         // Whitelist updatable fields — prevent overwriting restaurantId/_id
-        const { name, address, city, pincode, phone, gstin, fssaiNumber, invoicePrefix, managerId, isActive } = req.body;
+        const {
+            name, address, city, pincode, phone, gstin, fssaiNumber, invoicePrefix, managerId, isActive,
+            countryCode, currencyCode, locale, timezone, useRestaurantTaxConfig, taxConfig,
+        } = req.body;
         const updateData: any = {};
         if (name !== undefined) updateData.name = name;
         if (address !== undefined) updateData.address = address;
@@ -79,6 +98,14 @@ export const updateBranch = async (req: AuthRequest, res: Response) => {
         if (phone !== undefined) updateData.phone = phone;
         if (gstin !== undefined) updateData.gstin = gstin;
         if (fssaiNumber !== undefined) updateData.fssaiNumber = fssaiNumber;
+        if (countryCode !== undefined) updateData.countryCode = countryCode ? String(countryCode).trim().toUpperCase().slice(0, 8) : undefined;
+        if (currencyCode !== undefined) updateData.currencyCode = currencyCode ? String(currencyCode).trim().toUpperCase().slice(0, 8) : undefined;
+        if (locale !== undefined) updateData.locale = locale ? String(locale).trim().slice(0, 24) : undefined;
+        if (timezone !== undefined) updateData.timezone = timezone ? sanitizeTimezone(String(timezone)) : undefined;
+        if (useRestaurantTaxConfig !== undefined) updateData.useRestaurantTaxConfig = Boolean(useRestaurantTaxConfig);
+        if (taxConfig && typeof taxConfig === 'object') {
+            updateData.taxConfig = normalizeTaxConfig(taxConfig, updateData.countryCode || countryCode || 'IN');
+        }
         if (invoicePrefix !== undefined) updateData.invoicePrefix = String(invoicePrefix).trim().toUpperCase().slice(0, 10);
         if (managerId !== undefined) {
             if (managerId) {

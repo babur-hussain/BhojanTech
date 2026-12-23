@@ -6,11 +6,13 @@ import PageLoader from '../components/PageLoader';
 import InvoicePrint from '../components/Billing/InvoicePrint';
 import { printReceipt, toWordsEN, type ReceiptData } from '../utils/thermalPrint';
 import { toast } from '../utils/feedback';
+import { useCurrency } from '../context/CurrencyContext';
 
 export default function InvoiceScreen() {
   const { invoiceId } = useParams();
   const navigate = useNavigate();
   const receiptRef = useRef<HTMLDivElement>(null);
+  const { currencyCode, decimals, locale, timezone, taxConfig } = useCurrency();
 
   const [invoice, setInvoice] = useState<any>(null);
   const [restaurant, setRestaurant] = useState<any>(null);
@@ -40,19 +42,22 @@ export default function InvoiceScreen() {
   const handlePrint = async () => {
     const now = new Date(invoice.createdAt || Date.now());
     const printerName = restaurant?.printerName || localStorage.getItem('qz_receipt_printer') || '';
+    const invCur = invoice.currencyCode || currencyCode;
+    const invTaxLabel = invoice.taxLabel || taxConfig.taxLabel || 'GST';
+    const invTaxIdLabel = invoice.taxIdLabel || taxConfig.taxIdLabel || 'GSTIN';
     const receiptData: ReceiptData = {
       restaurantName: restaurant?.name || '',
       address: restaurant?.address || '',
       contactNumber: restaurant?.contactNumber || '',
-      gstin: restaurant?.gstin || '',
+      gstin: invoice.taxRegistrationNumber || restaurant?.gstin || '',
       fssai: restaurant?.fssaiNumber || '',
       upiId: restaurant?.upiId || '',
       invoiceNumber: invoice.invoiceNumber,
       tableNumber: invoice.tableNumber || 'Takeaway',
       waiterName: invoice.waiterName || 'Staff',
       paymentMode: invoice.paymentMode || 'CASH',
-      date: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-      time: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      date: now.toLocaleDateString(locale, { timeZone: timezone, day: '2-digit', month: 'short', year: 'numeric' }),
+      time: now.toLocaleTimeString(locale, { timeZone: timezone, hour: '2-digit', minute: '2-digit' }),
       items: (invoice.lineItems || []).map((li: any) => ({
         name: li.name,
         variantName: li.variantName,
@@ -66,8 +71,16 @@ export default function InvoiceScreen() {
       roundOff: invoice.roundOff || 0,
       grandTotal: invoice.grandTotalINR,
       gstBreakup: invoice.gstBreakup || [],
+      taxBreakup: invoice.taxBreakup,
       totalGST: invoice.totalGSTINR || 0,
-      amountInWords: invoice.totalInWords || toWordsEN(invoice.grandTotalINR),
+      serviceCharge: invoice.serviceChargeINR || 0,
+      serviceChargeLabel: invoice.serviceChargeLabel,
+      currencyCode: invCur,
+      decimals,
+      taxLabel: invTaxLabel,
+      taxIdLabel: invTaxIdLabel,
+      taxMode: invoice.taxMode || taxConfig.mode,
+      amountInWords: invoice.totalInWords || toWordsEN(invoice.grandTotalINR, invCur),
       customerName: invoice.customerName,
       customerPhone: invoice.customerPhone,
     };
@@ -117,7 +130,16 @@ export default function InvoiceScreen() {
               lineItems: invoice.lineItems,
               subtotalINR: invoice.subtotalINR,
               gstBreakup: invoice.gstBreakup,
+              taxBreakup: invoice.taxBreakup,
               totalGSTINR: invoice.totalGSTINR,
+              serviceChargeINR: invoice.serviceChargeINR,
+              serviceChargeLabel: invoice.serviceChargeLabel,
+              currencyCode: invoice.currencyCode || currencyCode,
+              taxLabel: invoice.taxLabel || taxConfig.taxLabel,
+              taxIdLabel: invoice.taxIdLabel || taxConfig.taxIdLabel,
+              taxMode: invoice.taxMode || taxConfig.mode,
+              taxPricingMode: invoice.taxPricingMode || taxConfig.pricingMode,
+              totalInWords: invoice.totalInWords,
             }}
             finalTotal={invoice.grandTotalINR}
             discountFlat={invoice.discount?.flatAmount || 0}

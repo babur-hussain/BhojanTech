@@ -1,5 +1,6 @@
 import { GSTSlabBreakup, InvoiceLineItem, OrderItem } from '@restaurant/types';
 import { getISTDateCompact } from './istDate';
+import { getZonedDateCompact } from './timezoneDate';
 
 const HSN_RESTAURANT = '9963';
 
@@ -137,7 +138,7 @@ export function computeGSTBreakupWithLineAllocation(
  * The GST slab per item is fetched from the MenuItem model (passed in).
  */
 export function buildLineItems(
-  orderItems: Array<OrderItem & { gstSlab: 0 | 5 | 12 | 18; hindiName?: string }>
+  orderItems: Array<OrderItem & { gstSlab: number; hindiName?: string }>
 ): InvoiceLineItem[] {
   return orderItems.map(i => ({
     ...(i.menuItemId ? { menuItemId: i.menuItemId.toString() } : {}),
@@ -146,7 +147,7 @@ export function buildLineItems(
     variantName: i.variantName,
     quantity: i.quantity,
     unitPrice: i.priceAtOrderTime,
-    gstSlab: i.gstSlab,
+    gstSlab: Number.isFinite(Number(i.gstSlab)) ? Number(i.gstSlab) : 0,
     lineTotal: +(i.priceAtOrderTime * i.quantity).toFixed(2),
     hsnCode: HSN_RESTAURANT,
   }));
@@ -199,8 +200,12 @@ export function computeGSTBreakup(
  * PREFIX defaults to 'INV' if no branch prefix is provided.
  * XXXX is the daily sequence, padded to 4 digits.
  */
-export function generateInvoiceNumber(sequence: number, branchPrefix?: string): string {
+export function generateInvoiceNumber(
+  sequence: number,
+  branchPrefix?: string,
+  timeZone?: string
+): string {
   const prefix = branchPrefix || 'INV';
-  const datePart = getISTDateCompact();
+  const datePart = timeZone ? getZonedDateCompact(new Date(), timeZone) : getISTDateCompact();
   return `${prefix}-${datePart}-${String(sequence).padStart(4, '0')}`;
 }

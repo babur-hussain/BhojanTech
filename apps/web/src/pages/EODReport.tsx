@@ -4,9 +4,11 @@ import { TrendingUp, Banknote, CreditCard, Smartphone, Receipt, Tag, Download, A
 import { api } from '../utils/api';
 import { useBranchStore } from '../store/branchStore';
 import PageLoader from '../components/PageLoader';
+import { useCurrency } from '../context/CurrencyContext';
 
 export default function EODReport() {
   const { selectedBranchId } = useBranchStore();
+  const { formatMoney, taxConfig } = useCurrency();
   const [date, setDate]     = useState(new Date().toISOString().slice(0, 10));
   const [eod, setEOD]       = useState<EODSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -121,28 +123,28 @@ export default function EODReport() {
         <KPICard
           icon={<TrendingUp size={22} className="text-saffron" />}
           label="Total Revenue"
-          value={`₹${eod.totalRevenue.toLocaleString('en-IN')}`}
+          value={formatMoney(eod.totalRevenue)}
           sub={`${eod.totalOrders} orders`}
           bg="bg-orange-50 border-saffron"
         />
         <KPICard
           icon={<Banknote size={22} className="text-green-600" />}
           label="Cash"
-          value={`₹${eod.cashCollected.toLocaleString('en-IN')}`}
+          value={formatMoney(eod.cashCollected)}
           sub={`${pct(eod.cashCollected)}%`}
           bg="bg-green-50 border-green-400"
         />
         <KPICard
           icon={<CreditCard size={22} className="text-blue-600" />}
           label="Card"
-          value={`₹${eod.cardCollected.toLocaleString('en-IN')}`}
+          value={formatMoney(eod.cardCollected)}
           sub={`${pct(eod.cardCollected)}%`}
           bg="bg-blue-50 border-blue-400"
         />
         <KPICard
           icon={<Smartphone size={22} className="text-purple-600" />}
           label="UPI"
-          value={`₹${eod.upiCollected.toLocaleString('en-IN')}`}
+          value={formatMoney(eod.upiCollected)}
           sub={`${pct(eod.upiCollected)}%`}
           bg="bg-purple-50 border-purple-400"
         />
@@ -164,41 +166,45 @@ export default function EODReport() {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        {/* GST Summary */}
+        {/* Tax Summary */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="bg-gray-50 px-4 py-3 border-b font-bold text-gray-700">
-            GST Collected (for Accounting)
+            {taxConfig.taxLabel || 'Tax'} Collected (for Accounting)
           </div>
           <div className="p-4 space-y-3">
             <div className="flex justify-between items-center py-2 border-b">
-              <span className="text-gray-600">Total GST</span>
-              <span className="font-bold text-xl text-maroon">₹{eod.totalGSTCollected.toFixed(2)}</span>
+              <span className="text-gray-600">Total {taxConfig.taxLabel || 'Tax'}</span>
+              <span className="font-bold text-xl text-maroon">{formatMoney(eod.totalGSTCollected)}</span>
             </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-blue-600 font-medium">CGST (2.5% / 6% / 9%)</span>
-              <span className="font-semibold">₹{eod.cgstCollected.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-purple-600 font-medium">SGST (2.5% / 6% / 9%)</span>
-              <span className="font-semibold">₹{eod.sgstCollected.toFixed(2)}</span>
-            </div>
+            {taxConfig.mode === 'INDIA_GST' && (
+              <>
+                <div className="flex justify-between text-sm">
+                  <span className="text-blue-600 font-medium">CGST</span>
+                  <span className="font-semibold">{formatMoney(eod.cgstCollected)}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-purple-600 font-medium">SGST</span>
+                  <span className="font-semibold">{formatMoney(eod.sgstCollected)}</span>
+                </div>
+              </>
+            )}
             <div className="flex justify-between text-sm pt-2 border-t">
               <span className="flex items-center gap-1 text-gray-500"><Tag size={14} /> Discounts given</span>
-              <span className="font-semibold text-orange-600">₹{eod.totalDiscounts.toFixed(2)}</span>
+              <span className="font-semibold text-orange-600">{formatMoney(eod.totalDiscounts)}</span>
             </div>
             {(Boolean(eod.walletTopupsCashINR) || Boolean(eod.walletTopupsTotalINR) || Boolean(eod.walletCollected)) && (
               <div className="pt-2 border-t space-y-1.5 text-sm">
                 <div className="flex justify-between">
                   <span className="text-emerald-700 font-semibold">Wallet top-ups (cash)</span>
-                  <span className="font-bold text-emerald-700">₹{(eod.walletTopupsCashINR ?? 0).toFixed(2)}</span>
+                  <span className="font-bold text-emerald-700">{formatMoney(eod.walletTopupsCashINR ?? 0)}</span>
                 </div>
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Wallet top-ups (UPI / Card)</span>
-                  <span>₹{((eod.walletTopupsUpiINR ?? 0) + (eod.walletTopupsCardINR ?? 0)).toFixed(2)}</span>
+                  <span>{formatMoney((eod.walletTopupsUpiINR ?? 0) + (eod.walletTopupsCardINR ?? 0))}</span>
                 </div>
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Wallet balance spent on orders</span>
-                  <span>₹{(eod.walletCollected ?? 0).toFixed(2)}</span>
+                  <span>{formatMoney(eod.walletCollected ?? 0)}</span>
                 </div>
               </div>
             )}
@@ -225,7 +231,7 @@ export default function EODReport() {
                     ${inv.mode === 'UPI'  ? 'bg-purple-100 text-purple-700' : ''}
                     ${inv.mode === 'SPLIT'? 'bg-orange-100 text-orange-700' : ''}
                   `}>{inv.mode}</span>
-                  <span className="font-semibold">₹{inv.grandTotal}</span>
+                  <span className="font-semibold">{formatMoney(inv.grandTotal)}</span>
                 </div>
               </div>
             ))}

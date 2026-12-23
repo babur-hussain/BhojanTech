@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import type { TaxConfig } from '@restaurant/types';
+import { TaxConfigSchemaDefinition } from './Restaurant';
 
 export interface IBranch extends Document {
     restaurantId: mongoose.Types.ObjectId;
@@ -9,6 +11,12 @@ export interface IBranch extends Document {
     phone: string;
     gstin?: string;
     fssaiNumber?: string;
+    countryCode?: string;
+    currencyCode?: string;
+    locale?: string;
+    timezone?: string;
+    useRestaurantTaxConfig?: boolean;
+    taxConfig?: TaxConfig;
     managerId?: mongoose.Types.ObjectId;
     isFranchise: boolean;
     franchiseeOwnerId?: mongoose.Types.ObjectId;
@@ -28,6 +36,12 @@ const BranchSchema: Schema = new Schema(
         phone: { type: String, required: true },
         gstin: { type: String },
         fssaiNumber: { type: String },
+        countryCode: { type: String, uppercase: true, trim: true },
+        currencyCode: { type: String, uppercase: true, trim: true },
+        locale: { type: String, trim: true },
+        timezone: { type: String, trim: true },
+        useRestaurantTaxConfig: { type: Boolean, default: true },
+        taxConfig: { type: new Schema(TaxConfigSchemaDefinition, { _id: false }), default: undefined },
         managerId: { type: Schema.Types.ObjectId, ref: 'User' },
         isFranchise: { type: Boolean, default: false },
         franchiseeOwnerId: { type: Schema.Types.ObjectId, ref: 'User' },

@@ -1,12 +1,21 @@
 import { create } from 'zustand';
 import axios from 'axios';
 import { getAccessToken } from '../utils/authToken';
+import type { TaxConfig } from '@restaurant/types';
 
 export interface BranchItem {
   _id: string;
   name: string;
   isActive: boolean;
   invoicePrefix: string;
+  countryCode?: string;
+  currencyCode?: string;
+  locale?: string;
+  timezone?: string;
+  useRestaurantTaxConfig?: boolean;
+  taxConfig?: TaxConfig;
+  gstin?: string;
+  fssaiNumber?: string;
 }
 
 interface BranchState {
