@@ -59,7 +59,7 @@ export default function QrCodeSvg({
       aria-label={ariaLabel}
     >
       <rect width={width} height={height} fill="#ffffff" />
-      <path d={paths.join('')} fill="#1D1D1F" />
+      <path d={paths.join('')} fill="#1D1D1F" shapeRendering="crispEdges" />
     </svg>
   );
 }

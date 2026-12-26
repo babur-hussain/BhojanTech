@@ -78,7 +78,7 @@ function PrinterBridgeHeaderControl() {
       </button>
 
       {open && (
-        <div className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-1rem)] sm:w-[390px] max-h-[82dvh] overflow-y-auto bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] p-4 z-50 animate-fadeIn">
+        <div className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-1rem)] sm:w-[410px] max-h-[85dvh] overflow-y-auto bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] p-4 z-50 animate-fadeIn">
           <PrintBridgePanel compact onClose={() => setOpen(false)} />
           <div className="mt-3 pt-2.5 border-t border-black/[0.06] flex justify-end">
             <button

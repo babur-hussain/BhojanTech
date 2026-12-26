@@ -305,39 +305,39 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
             </button>
           </div>
 
-          <div className="bg-white border border-black/[0.07] rounded-xl p-3 flex items-center gap-3.5">
+          <div className="bg-white border border-black/[0.07] rounded-2xl p-4 flex flex-col items-center text-center gap-3">
             {terminal.qrPayload ? (
-              <div className="shrink-0 p-1.5 rounded-xl bg-white border border-black/[0.08] shadow-apple-sm">
+              <div className="p-2.5 rounded-2xl bg-white border border-black/[0.08] shadow-apple-sm">
                 <Suspense
                   fallback={
-                    <div className="w-[108px] h-[108px] rounded-lg bg-gray-100 animate-pulse" />
+                    <div className="w-[192px] h-[192px] rounded-xl bg-gray-100 animate-pulse" />
                   }
                 >
                   <QrCodeSvg
                     value={terminal.qrPayload}
-                    size={108}
-                    className="rounded-md block"
+                    size={192}
+                    className="rounded-lg block"
                     ariaLabel={`Pair QR for ${terminal.terminalLabel}`}
                   />
                 </Suspense>
               </div>
             ) : (
-              <div className="shrink-0 w-[120px] h-[120px] rounded-xl border border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 text-[10px] text-center p-2">
-                <QrCode size={20} className="mb-1 opacity-50" />
-                Select printer to generate QR
+              <div className="w-[192px] h-[192px] rounded-2xl border border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 text-xs text-center p-4">
+                <QrCode size={28} className="mb-2 opacity-50" />
+                Select a printer above to generate QR
               </div>
             )}
 
-            <div className="flex-1 min-w-0 space-y-2">
-              <div>
+            <div className="w-full pt-2 border-t border-black/[0.06] flex items-center justify-between gap-2">
+              <div className="text-left">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-                  Scan QR or Enter Code
+                  Or Enter 6-Digit Code
                 </p>
-                <span className="font-mono text-xl sm:text-2xl font-extrabold tracking-[0.14em] text-[#1D1D1F] tabular-nums block mt-0.5">
+                <span className="font-mono text-xl sm:text-2xl font-extrabold tracking-[0.16em] text-[#1D1D1F] tabular-nums block">
                   {formattedCode}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleCopyCode}
@@ -390,8 +390,8 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
 
             {pairedDevices.length === 0 ? (
               <p className="text-[11px] text-gray-400 py-1">
-                No mobile apps paired yet. Tap the printer icon at the top of the app and enter
-                the 6-digit code above.
+                No mobile apps paired yet. Tap the printer icon at the top of the app to scan this
+                QR or enter the 6-digit code.
               </p>
             ) : (
               <div className="space-y-1.5 max-h-32 overflow-y-auto">
