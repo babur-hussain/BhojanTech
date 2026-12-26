@@ -43,6 +43,7 @@ function PrinterBridgeHeaderControl() {
   }, [open]);
 
   const pairedCount = pairedDevices.length;
+  const bridgeReady = Boolean(qzConnected && terminal?.printerName);
 
   return (
     <div className="relative" ref={popRef}>
@@ -50,24 +51,27 @@ function PrinterBridgeHeaderControl() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         title={
-          qzConnected
-            ? 'QZ Tray connected — click to pair mobile apps or manage counter printer'
-            : 'QZ Tray offline — click to pair mobile apps or configure counter printer'
+          bridgeReady
+            ? `App Pairing ready (${terminal?.printerName}) — click to view pair code or manage paired apps`
+            : qzConnected
+              ? 'App Pairing — select your counter printer to generate a pair code'
+              : 'App Pairing — QZ Tray offline on this computer; click to configure counter printer & pair apps'
         }
         className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full text-[12px] sm:text-[13px] font-semibold border transition-colors ${
-          qzConnected
+          bridgeReady
             ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
             : 'bg-black/[0.04] text-gray-700 border-black/[0.06] hover:bg-black/[0.07]'
         }`}
+        aria-label="App Pairing and Printer Settings"
       >
         <span
-          className={`w-2 h-2 rounded-full ${qzConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}
+          className={`w-2 h-2 rounded-full ${bridgeReady ? 'bg-emerald-500' : qzConnected ? 'bg-sky-500' : 'bg-amber-500'}`}
         />
-        <Printer size={14} />
-        <span className="hidden md:inline">{qzConnected ? 'QZ Ready' : 'Browser Print'}</span>
+        <Smartphone size={14} />
+        <span className="hidden sm:inline">App Pairing</span>
         {pairedCount > 0 && terminal?.printerName && (
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/85 border border-black/[0.08] text-[10px] font-bold text-[#1D1D1F]">
-            <Smartphone size={10} className="text-emerald-600" />
+          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/85 border border-black/[0.08] text-[10px] font-bold text-[#1D1D1F] tabular-nums">
+            <Printer size={10} className="text-emerald-600" />
             {pairedCount}
           </span>
         )}
