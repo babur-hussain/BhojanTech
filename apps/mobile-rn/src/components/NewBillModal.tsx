@@ -27,6 +27,12 @@ import { onSocketEvent } from '../services/socket';
 import { useAuthStore } from '../store/authStore';
 import { useBranchStore } from '../store/branchStore';
 import { useMenuStore } from '../store/menuStore';
+import { usePrintBridgeStore, type RemotePrintResult } from '../store/printBridgeStore';
+import {
+    PrinterBridgeSheetContent,
+    PrinterStatusIconButton,
+    PrintViaWebToggle,
+} from './PrinterBridgeControl';
 import {
     ConsentCapture,
     LoyaltyPanel,
@@ -418,6 +424,48 @@ export default function NewBillModal({
     // Post-creation Invoice Receipt modal
     const [receiptInvoice, setReceiptInvoice] = useState<CreatedInvoice | null>(null);
     const [restaurantPrintInfo, setRestaurantPrintInfo] = useState<RestaurantPrintInfo | null>(null);
+    const [localPrintSheetOpen, setLocalPrintSheetOpen] = useState(false);
+    const [printNotice, setPrintNotice] = useState<RemotePrintResult | null>(null);
+    const [printingViaWeb, setPrintingViaWeb] = useState(false);
+
+    const triggerWebPrintIfNeeded = useCallback(async (invoiceId?: string | null) => {
+        if (!invoiceId) return;
+        const pb = usePrintBridgeStore.getState();
+        if (!pb.printViaWebEnabled || !pb.paired) {
+            setPrintNotice(null);
+            return;
+        }
+        setPrintingViaWeb(true);
+        try {
+            const res = await pb.printInvoiceViaWeb(invoiceId);
+            setPrintNotice(res);
+        } finally {
+            setPrintingViaWeb(false);
+        }
+    }, []);
+
+    const handleManualWebPrint = useCallback(async () => {
+        const invId = receiptInvoice?._id || receiptInvoice?.id;
+        if (!invId) return;
+        const pb = usePrintBridgeStore.getState();
+        if (!pb.paired) {
+            setLocalPrintSheetOpen(true);
+            return;
+        }
+        haptic('selection');
+        setPrintingViaWeb(true);
+        try {
+            const res = await pb.printInvoiceViaWeb(invId);
+            setPrintNotice(res);
+            if (!res.success && res.errorMessage) {
+                Alert.alert('Print Failed', res.errorMessage);
+            } else if (res.success) {
+                haptic('notificationSuccess');
+            }
+        } finally {
+            setPrintingViaWeb(false);
+        }
+    }, [receiptInvoice]);
     const [resendingWA, setResendingWA] = useState(false);
 
     const fetchRetail = useCallback(async () => {
@@ -995,13 +1043,14 @@ export default function NewBillModal({
                     },
                 );
 
+                const updatedInvId =
+                    editRes?.invoice?._id ||
+                    editRes?.invoice?.id ||
+                    activeTab.editingInvoiceId;
                 haptic('notificationSuccess');
                 setShowCheckoutSheet(false);
-                await loadInvoiceReceipt(
-                    editRes?.invoice?._id ||
-                        editRes?.invoice?.id ||
-                        activeTab.editingInvoiceId,
-                );
+                await loadInvoiceReceipt(updatedInvId);
+                triggerWebPrintIfNeeded(updatedInvId);
                 resetOrCloseTab();
                 fetchRetail();
                 refreshInventory();
@@ -1120,8 +1169,10 @@ export default function NewBillModal({
             setShowCheckoutSheet(false);
             if (invoiceId) {
                 await loadInvoiceReceipt(invoiceId, payRes.invoice);
+                triggerWebPrintIfNeeded(invoiceId);
             } else if (payRes?.invoice) {
                 setReceiptInvoice(payRes.invoice);
+                setPrintNotice(null);
             }
             resetOrCloseTab();
             fetchRetail();
@@ -1312,12 +1363,15 @@ export default function NewBillModal({
                         <Text style={styles.headerSub}>POS · Synced with Web</Text>
                     </View>
 
-                    <TouchableOpacity
-                        style={styles.customBtn}
-                        onPress={() => setShowCustomModal(true)}
-                    >
-                        <Text style={styles.customBtnText}>+ Custom</Text>
-                    </TouchableOpacity>
+                    <View style={styles.headerRight}>
+                        <PrinterStatusIconButton onPress={() => setLocalPrintSheetOpen(true)} />
+                        <TouchableOpacity
+                            style={styles.customBtn}
+                            onPress={() => setShowCustomModal(true)}
+                        >
+                            <Text style={styles.customBtnText}>+ Custom</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
 
                 {/* ── Multi-Tab Draft Bar ─────────────────────────────────── */}
@@ -2683,6 +2737,12 @@ export default function NewBillModal({
                                     />
                                 </View>
 
+                                {/* Print Invoice via Paired Web Counter Printer */}
+                                <PrintViaWebToggle
+                                    disabled={submitting}
+                                    onPairPress={() => setLocalPrintSheetOpen(true)}
+                                />
+
                                 {/* 5 Payment Modes */}
                                 <Text style={[styles.fieldLabel, { marginTop: Spacing.sm }]}>
                                     Payment Mode
@@ -2902,6 +2962,36 @@ export default function NewBillModal({
                                 <Text style={styles.receiptSubHeading}>
                                     {receiptInvoice.invoiceNumber} · Synced across Web & KDS
                                 </Text>
+                                {(printingViaWeb || printNotice) && (
+                                    <View
+                                        style={[
+                                            styles.printNoticePill,
+                                            printingViaWeb
+                                                ? styles.printNoticeInfo
+                                                : printNotice?.success
+                                                  ? styles.printNoticeOk
+                                                  : styles.printNoticeErr,
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.printNoticeText,
+                                                printingViaWeb
+                                                    ? { color: Colors.textSecondary }
+                                                    : printNotice?.success
+                                                      ? { color: '#166534' }
+                                                      : { color: Colors.error },
+                                            ]}
+                                            numberOfLines={2}
+                                        >
+                                            {printingViaWeb
+                                                ? 'Sending invoice to paired counter printer…'
+                                                : printNotice?.success
+                                                  ? `Printed on ${printNotice.printerName || 'Counter Printer'}`
+                                                  : printNotice?.errorMessage || 'Remote print failed'}
+                                        </Text>
+                                    </View>
+                                )}
                             </View>
 
                             <ScrollView contentContainerStyle={styles.receiptBody}>
@@ -3008,6 +3098,18 @@ export default function NewBillModal({
                             >
                                 <View style={styles.receiptActionRow}>
                                     <TouchableOpacity
+                                        style={[
+                                            styles.receiptSecBtn,
+                                            styles.receiptPrintBtn,
+                                        ]}
+                                        onPress={handleManualWebPrint}
+                                        disabled={printingViaWeb}
+                                    >
+                                        <Text style={styles.receiptPrintText}>
+                                            {printingViaWeb ? 'Printing…' : 'Print'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
                                         style={styles.receiptSecBtn}
                                         onPress={handleShareReceipt}
                                     >
@@ -3031,13 +3133,42 @@ export default function NewBillModal({
                                 </View>
                                 <TouchableOpacity
                                     style={styles.receiptDoneBtn}
-                                    onPress={() => setReceiptInvoice(null)}
+                                    onPress={() => {
+                                        setPrintNotice(null);
+                                        setReceiptInvoice(null);
+                                    }}
                                 >
                                     <Text style={styles.receiptDoneText}>Done · New Bill</Text>
                                 </TouchableOpacity>
                             </View>
+
+                            <Modal
+                                visible={localPrintSheetOpen}
+                                transparent
+                                statusBarTranslucent
+                                animationType="slide"
+                                onRequestClose={() => setLocalPrintSheetOpen(false)}
+                            >
+                                <PrinterBridgeSheetContent
+                                    visible={localPrintSheetOpen}
+                                    onClose={() => setLocalPrintSheetOpen(false)}
+                                />
+                            </Modal>
                         </View>
                     )}
+                </Modal>
+
+                <Modal
+                    visible={localPrintSheetOpen && !receiptInvoice}
+                    transparent
+                    statusBarTranslucent
+                    animationType="slide"
+                    onRequestClose={() => setLocalPrintSheetOpen(false)}
+                >
+                    <PrinterBridgeSheetContent
+                        visible={localPrintSheetOpen && !receiptInvoice}
+                        onClose={() => setLocalPrintSheetOpen(false)}
+                    />
                 </Modal>
             </View>
         </Modal>
@@ -3063,6 +3194,7 @@ const styles = StyleSheet.create({
     closeBtn: { paddingVertical: 4, paddingRight: 8 },
     closeBtnText: { fontSize: 15, fontWeight: '600', color: Colors.textSecondary },
     headerCenter: { alignItems: 'center' },
+    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     headerTitle: { fontSize: 17, fontWeight: '800', color: Colors.textPrimary, letterSpacing: -0.3 },
     headerSub: { fontSize: 10, fontWeight: '600', color: Colors.textMuted },
     customBtn: {
@@ -3787,6 +3919,31 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     receiptSecText: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
+    receiptPrintBtn: {
+        backgroundColor: Colors.maroon,
+    },
+    receiptPrintText: { fontSize: 13, fontWeight: '700', color: Colors.white },
+    printNoticePill: {
+        marginTop: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+        borderRadius: Radius.full,
+        borderWidth: 1,
+        maxWidth: '90%',
+    },
+    printNoticeInfo: {
+        backgroundColor: Colors.gray100,
+        borderColor: Colors.borderLight,
+    },
+    printNoticeOk: {
+        backgroundColor: '#F0FDF4',
+        borderColor: '#BBF7D0',
+    },
+    printNoticeErr: {
+        backgroundColor: '#FEF2F2',
+        borderColor: '#FECACA',
+    },
+    printNoticeText: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
     receiptDoneBtn: {
         backgroundColor: '#161618',
         borderRadius: 14,

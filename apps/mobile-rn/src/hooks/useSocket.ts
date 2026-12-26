@@ -5,6 +5,7 @@ import { useOrdersStore } from '../store/ordersStore';
 import { useTablesStore } from '../store/tablesStore';
 import { useNotificationsStore } from '../store/notificationsStore';
 import { useMenuStore } from '../store/menuStore';
+import { usePrintBridgeStore } from '../store/printBridgeStore';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
 export function useSocket() {
@@ -54,6 +55,21 @@ export function useSocket() {
                 menuDebounceTimer = setTimeout(() => {
                     useMenuStore.getState().fetchMenu();
                 }, 300);
+            }),
+            onSocketEvent('connect', () => {
+                usePrintBridgeStore.getState().subscribeSocketRoom();
+            }),
+            onSocketEvent(SocketEvents.PRINT_BRIDGE_STATUS, (payload: any) => {
+                if (payload) {
+                    usePrintBridgeStore.getState().applyStatus(payload);
+                }
+            }),
+            onSocketEvent(SocketEvents.PRINT_BRIDGE_UNPAIRED, (payload: any) => {
+                usePrintBridgeStore.getState().handleUnpaired(payload?.reason);
+                ReactNativeHapticFeedback.trigger('notificationWarning');
+            }),
+            onSocketEvent(SocketEvents.PRINT_BRIDGE_JOB_RESULT, (payload: any) => {
+                usePrintBridgeStore.getState().handleJobResult(payload);
             }),
         ];
 

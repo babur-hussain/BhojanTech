@@ -1079,6 +1079,32 @@ export async function printKOT(kotData: KOTData, printerName: string): Promise<b
 }
 
 /**
+ * Print a receipt strictly via QZ Tray to an EXACT paired printer name.
+ * Never falls back to OS default printer, kitchen printer, or browser popup print.
+ */
+export async function printExactReceiptViaQZ(
+  receiptData: ReceiptData,
+  exactPrinterName: string
+): Promise<void> {
+  const target = (exactPrinterName || '').trim();
+  if (!target) {
+    throw new Error('No receipt printer configured on this counter computer.');
+  }
+
+  const connected = await ensureConnected();
+  if (!connected) {
+    throw new Error('QZ Tray is not running on this counter computer.');
+  }
+
+  const installedPrinters = await listPrinters();
+  if (!installedPrinters.includes(target)) {
+    throw new Error(`Paired printer "${target}" is not connected to this computer.`);
+  }
+
+  await _printESCPOS(buildESCPOS(receiptData), target);
+}
+
+/**
  * Print a test receipt to verify live connectivity with the printer.
  */
 export async function printTestReceipt(printerName: string | null): Promise<void> {

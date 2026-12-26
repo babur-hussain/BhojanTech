@@ -19,4 +19,10 @@ export const SocketEvents = {
     // Delivery
     DELIVERY_ORDER_PLACED: 'delivery_order_placed',
     DELIVERY_ORDER_CANCELLED: 'delivery_order_cancelled',
+
+    // Paired Web Print Bridge
+    PRINT_BRIDGE_SUBSCRIBE_MOBILE: 'print_bridge:subscribe_mobile',
+    PRINT_BRIDGE_STATUS: 'print_bridge:status',
+    PRINT_BRIDGE_UNPAIRED: 'print_bridge:unpaired',
+    PRINT_BRIDGE_JOB_RESULT: 'print_bridge:job_result',
 } as const;

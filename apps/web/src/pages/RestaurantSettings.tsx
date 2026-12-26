@@ -7,6 +7,7 @@ import { useQZTray } from '../hooks/useQZTray';
 import { printTestReceipt } from '../utils/thermalPrint';
 import { useCurrency } from '../context/CurrencyContext';
 import GlobalTaxCurrencyPanel from '../components/Settings/GlobalTaxCurrencyPanel';
+import PrintBridgePanel from '../components/PrintBridgePanel';
 import {
   DEFAULT_INDIA_TAX_CONFIG,
   PaymentGatewayProvider,
@@ -634,6 +635,16 @@ export default function RestaurantSettings() {
                     <p className="text-xs text-gray-400 mt-1.5">
                       When set, new KOTs arriving on the Kitchen Display automatically print on this printer via QZ Tray.
                     </p>
+                  </div>
+
+                  <div className="pt-5 border-t border-gray-100">
+                    <div className="mb-3">
+                      <h3 className="text-sm font-bold text-gray-800">Mobile App Print Pairing</h3>
+                      <p className="text-xs text-gray-500">
+                        Pair staff mobile devices using a 6-digit code so invoices created in the app print directly to this computer&apos;s selected receipt printer.
+                      </p>
+                    </div>
+                    <PrintBridgePanel />
                   </div>
                 </div>
               </div>

@@ -17,6 +17,7 @@ import SidebarDrawer, { SidebarCategory } from './SidebarDrawer';
 import ErrorBoundary from './ErrorBoundary';
 import { useBranchStore } from '../store/branchStore';
 import { useNotificationsStore } from '../store/notificationsStore';
+import { PrinterStatusIconButton } from './PrinterBridgeControl';
 
 interface SidebarLayoutProps {
     categories: SidebarCategory[];
@@ -123,24 +124,27 @@ export default function SidebarLayout({
                             </View>
                         </TouchableOpacity>
 
-                        {showBranchPicker && (
-                            <TouchableOpacity
-                                style={[styles.branchPill, isDark && styles.branchPillDark]}
-                                onPress={handleOpenBranchSheet}
-                                activeOpacity={0.72}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                            >
-                                <Text
-                                    style={[
-                                        styles.branchPillText,
-                                        isDark && styles.branchPillTextDark,
-                                    ]}
-                                    numberOfLines={1}
+                        <View style={styles.rightGroup}>
+                            <PrinterStatusIconButton dark={isDark} />
+                            {showBranchPicker && (
+                                <TouchableOpacity
+                                    style={[styles.branchPill, isDark && styles.branchPillDark]}
+                                    onPress={handleOpenBranchSheet}
+                                    activeOpacity={0.72}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                                 >
-                                    🏢 {activeBranchLabel} ▾
-                                </Text>
-                            </TouchableOpacity>
-                        )}
+                                    <Text
+                                        style={[
+                                            styles.branchPillText,
+                                            isDark && styles.branchPillTextDark,
+                                        ]}
+                                        numberOfLines={1}
+                                    >
+                                        🏢 {activeBranchLabel} ▾
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
                     </View>
                 </View>
 
@@ -365,8 +369,14 @@ const styles = StyleSheet.create({
         paddingHorizontal: Spacing.md,
         paddingVertical: 8,
         borderRadius: Radius.full,
-        maxWidth: 160,
+        maxWidth: 150,
         ...Shadows.sm,
+    },
+    rightGroup: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        flexShrink: 0,
     },
     branchPillDark: {
         backgroundColor: 'rgba(255,255,255,0.08)',

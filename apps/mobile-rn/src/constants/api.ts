@@ -181,4 +181,12 @@ export const Endpoints = {
     AI_CHAT: '/api/ai/chat',
     AI_INSIGHTS: '/api/ai/insights',
     AI_MENU_SUGGESTIONS: '/api/ai/menu-intelligence',
+
+    // Paired Web Print Bridge
+    PRINT_BRIDGE_PAIR: '/api/print-bridge/pair',
+    PRINT_BRIDGE_MOBILE_STATUS: '/api/print-bridge/mobile/status',
+    PRINT_BRIDGE_UNPAIR: '/api/print-bridge/mobile/unpair',
+    PRINT_BRIDGE_PRINT_INVOICE: '/api/print-bridge/print-invoice',
+    PRINT_BRIDGE_JOB_STATUS: (jobId: string) =>
+        `/api/print-bridge/jobs/${encodeURIComponent(jobId)}`,
 } as const;

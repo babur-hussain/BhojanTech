@@ -5,6 +5,7 @@ import { UserRole } from '../types';
 import { registerAuthHandlers, setAuthToken, setRefreshToken } from '../services/api';
 import { connectSocket, disconnectSocket, registerSocketAuthExpiredHandler } from '../services/socket';
 import { useBranchStore } from './branchStore';
+import { usePrintBridgeStore } from './printBridgeStore';
 import {
     clearAllLoyaltySessionState,
     registerCapabilitiesUnauthorizedHandler,
@@ -153,6 +154,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
                 connectSocket(token, user.restaurantId, initialBranch);
                 branchStore.fetchBranches();
                 useCapabilitiesStore.getState().loadCapabilities(initialBranch);
+                usePrintBridgeStore.getState().initialize();
             }
             persistSession({ user, token, refreshToken: refreshToken || null });
             set({
@@ -210,6 +212,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
                 useCapabilitiesStore
                     .getState()
                     .loadCapabilities(session.user.selectedBranchId || session.user.branchId || null);
+                usePrintBridgeStore.getState().initialize();
                 return session;
             } catch {
                 return null;
@@ -221,6 +224,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
             setRefreshToken(null);
             disconnectSocket();
             useBranchStore.getState().clearBranches();
+            usePrintBridgeStore.getState().clearSession();
             clearAllLoyaltySessionState();
             persistSession(null);
             set({

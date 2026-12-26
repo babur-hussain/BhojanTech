@@ -6,6 +6,7 @@ import { useAuthStore } from '../store/authStore';
 import { useSocket } from '../hooks/useSocket';
 import { Colors } from '../constants/theme';
 import { linking } from './linking';
+import { PrinterBridgeModal } from '../components/PrinterBridgeControl';
 
 import AuthStack from './AuthStack';
 import SetupRestaurantScreen from '../screens/shared/SetupRestaurantScreen';
@@ -45,20 +46,31 @@ function AppContent() {
         );
     }
 
+    let content: React.ReactNode;
     switch (user.role) {
         case 'SUPER_OWNER':
         case 'OWNER':
         case 'BRANCH_MANAGER':
         case 'MANAGER':
         case 'ACCOUNTANT':
-            return <OwnerStack />;
+            content = <OwnerStack />;
+            break;
         case 'WAITER':
-            return <WaiterStack />;
+            content = <WaiterStack />;
+            break;
         case 'KITCHEN_STAFF':
-            return <KitchenNavigator />;
+            content = <KitchenNavigator />;
+            break;
         default:
-            return <OwnerStack />;
+            content = <OwnerStack />;
     }
+
+    return (
+        <>
+            {content}
+            <PrinterBridgeModal />
+        </>
+    );
 }
 
 function OwnerStack() {

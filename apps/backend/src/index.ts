@@ -285,8 +285,173 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('disconnect', () => {
+  // ── Paired Web Printer Bridge Socket Handlers ──────────────────────────────
+  socket.on('print_bridge:register_terminal', async (data: any) => {
+    try {
+      const user = (socket as any).user;
+      const terminalId = typeof data?.terminalId === 'string' ? data.terminalId.trim() : '';
+      if (!user?.restaurantId || !terminalId) return;
+
+      const [{ PrintTerminal }, bridgeSvc] = await Promise.all([
+        import('./models/PrintBridge'),
+        import('./services/printBridgeService'),
+      ]);
+
+      const terminal = await PrintTerminal.findOne({
+        restaurantId: user.restaurantId,
+        terminalId,
+        isActive: true,
+      });
+      if (!terminal) return;
+
+      const termBranchId = terminal.branchId.toString();
+      if (user.role === 'BRANCH_MANAGER') {
+        if (!Array.isArray(user.accessibleBranches) || !user.accessibleBranches.includes(termBranchId)) {
+          return;
+        }
+      } else if (user.role !== 'SUPER_OWNER' && user.role !== 'OWNER' && user.branchId !== termBranchId) {
+        return;
+      }
+
+      const terminalDocId = terminal._id.toString();
+      socket.join(`print_terminal_${terminalDocId}`);
+      (socket as any).data = {
+        ...((socket as any).data || {}),
+        printTerminalDocId: terminalDocId,
+      };
+
+      if (typeof data?.qzConnected === 'boolean') {
+        terminal.qzConnected = data.qzConnected;
+      }
+      if (Array.isArray(data?.availablePrinters)) {
+        terminal.availablePrinters = data.availablePrinters
+          .filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0)
+          .slice(0, 50);
+      }
+      terminal.isOnline = true;
+      terminal.lastSeenAt = new Date();
+      await terminal.save();
+
+      await bridgeSvc.markTerminalSocketOnline(terminalDocId, socket.id);
+      await bridgeSvc.broadcastTerminalStatusToPairings(terminal);
+    } catch (err) {
+      console.warn('[PrintBridge] register_terminal error:', (err as Error).message);
+    }
+  });
+
+  socket.on('print_bridge:qz_state', async (data: any) => {
+    try {
+      const user = (socket as any).user;
+      const registeredDocId = (socket as any).data?.printTerminalDocId;
+      const terminalId = typeof data?.terminalId === 'string' ? data.terminalId.trim() : '';
+      if (!user?.restaurantId || !terminalId) return;
+
+      const [{ PrintTerminal }, bridgeSvc] = await Promise.all([
+        import('./models/PrintBridge'),
+        import('./services/printBridgeService'),
+      ]);
+
+      const terminal = await PrintTerminal.findOne({
+        restaurantId: user.restaurantId,
+        terminalId,
+        isActive: true,
+      });
+      if (!terminal) return;
+
+      const terminalDocId = terminal._id.toString();
+      if (registeredDocId !== terminalDocId) {
+        const termBranchId = terminal.branchId.toString();
+        if (user.role === 'BRANCH_MANAGER') {
+          if (!Array.isArray(user.accessibleBranches) || !user.accessibleBranches.includes(termBranchId)) {
+            return;
+          }
+        } else if (user.role !== 'SUPER_OWNER' && user.role !== 'OWNER' && user.branchId !== termBranchId) {
+          return;
+        }
+        socket.join(`print_terminal_${terminalDocId}`);
+        (socket as any).data = {
+          ...((socket as any).data || {}),
+          printTerminalDocId: terminalDocId,
+        };
+      }
+
+      if (typeof data?.qzConnected === 'boolean') {
+        terminal.qzConnected = data.qzConnected;
+      }
+      if (Array.isArray(data?.availablePrinters)) {
+        terminal.availablePrinters = data.availablePrinters
+          .filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0)
+          .slice(0, 50);
+      }
+      terminal.isOnline = true;
+      terminal.lastSeenAt = new Date();
+      await terminal.save();
+
+      await bridgeSvc.markTerminalSocketOnline(terminalDocId, socket.id);
+      await bridgeSvc.broadcastTerminalStatusToPairings(terminal);
+    } catch (err) {
+      console.warn('[PrintBridge] qz_state error:', (err as Error).message);
+    }
+  });
+
+  socket.on('print_bridge:subscribe_mobile', async (data: any) => {
+    try {
+      const user = (socket as any).user;
+      const pairingId = typeof data?.pairingId === 'string' ? data.pairingId.trim() : '';
+      const mobileDeviceId =
+        typeof data?.mobileDeviceId === 'string' ? data.mobileDeviceId.trim() : '';
+      if (!user?.restaurantId || !pairingId || !mobileDeviceId) return;
+      if (!mongoose.Types.ObjectId.isValid(pairingId)) return;
+
+      const [{ PrintPairing, PrintTerminal }, bridgeSvc] = await Promise.all([
+        import('./models/PrintBridge'),
+        import('./services/printBridgeService'),
+      ]);
+
+      const pairing = await PrintPairing.findOne({
+        _id: pairingId,
+        restaurantId: user.restaurantId,
+        userId: user.userId,
+        mobileDeviceId,
+        isActive: true,
+      });
+      if (!pairing) {
+        socket.emit('print_bridge:unpaired', {
+          pairingId,
+          reason: 'Pairing is no longer active.',
+        });
+        return;
+      }
+
+      socket.join(`print_pairing_${pairing._id}`);
+      const terminal = await PrintTerminal.findById(pairing.terminalDocId);
+      const statusPayload = await bridgeSvc.computeMobileBridgeStatus(pairing, terminal);
+      socket.emit('print_bridge:status', statusPayload);
+    } catch (err) {
+      console.warn('[PrintBridge] subscribe_mobile error:', (err as Error).message);
+    }
+  });
+
+  socket.on('disconnect', async () => {
     console.log('User disconnected:', socket.id);
+    const terminalDocId = (socket as any).data?.printTerminalDocId;
+    if (terminalDocId) {
+      try {
+        const [{ PrintTerminal }, bridgeSvc] = await Promise.all([
+          import('./models/PrintBridge'),
+          import('./services/printBridgeService'),
+        ]);
+        const remaining = await bridgeSvc.removeTerminalSocket(terminalDocId, socket.id);
+        if (remaining === 0) {
+          const terminal = await PrintTerminal.findById(terminalDocId);
+          if (terminal) {
+            await bridgeSvc.broadcastTerminalStatusToPairings(terminal);
+          }
+        }
+      } catch {
+        // ignore disconnect cleanup errors
+      }
+    }
   });
 });
 import restaurantRoutes from './routes/restaurant.routes';
@@ -316,6 +481,7 @@ import mediaRoutes from './routes/media.routes';
 import loyaltyRoutes from './routes/loyalty.routes';
 import publicRoutes from './routes/public/public.routes';
 import qzRoutes from './routes/qz.routes';
+import printBridgeRoutes from './routes/printBridge.routes';
 
 app.use('/api/restaurant', restaurantRoutes);
 // Public routes
@@ -374,6 +540,7 @@ app.use('/api/giftcards', giftcardRoutes);
 import customerWalletRoutes from './routes/customerWallet.routes';
 app.use('/api/customer', customerWalletRoutes);
 app.use('/api/qz', qzRoutes);
+app.use('/api/print-bridge', printBridgeRoutes);
 import customerLedgerRoutes from './routes/customerLedger.routes';
 app.use('/api/customer-ledger', customerLedgerRoutes);
 import whatsappWebhookRoutes from './routes/whatsapp.routes';

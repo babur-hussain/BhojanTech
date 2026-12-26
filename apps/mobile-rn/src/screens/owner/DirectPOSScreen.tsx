@@ -23,6 +23,8 @@ import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { useBranchStore } from '../../store/branchStore';
 import { useMenuStore } from '../../store/menuStore';
+import { usePrintBridgeStore } from '../../store/printBridgeStore';
+import { PrintViaWebToggle } from '../../components/PrinterBridgeControl';
 import {
     ConsentCapture,
     LoyaltyPanel,
@@ -332,6 +334,9 @@ export default function DirectPOSScreen() {
             const branchParam =
                 selectedBranchId && selectedBranchId !== 'all' ? selectedBranchId : undefined;
 
+            let createdInvoiceId: string | null = null;
+            let createdInvoiceNum: string | null = null;
+
             if (settleNow) {
                 if (billOffers.isPreviewEnabled) {
                     await billOffers.ensureFreshPreview();
@@ -347,7 +352,7 @@ export default function DirectPOSScreen() {
                     })),
                 ];
                 const offersIntent = capabilities.legacyMode ? {} : billOffers.buildSettlementIntent();
-                await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
+                const settleRes = await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
                     settleDirectBill(
                         {
                             ...offersIntent,
@@ -363,6 +368,8 @@ export default function DirectPOSScreen() {
                         idempotencyKey,
                     ),
                 );
+                createdInvoiceId = settleRes?.invoice?._id || settleRes?.invoice?.id || null;
+                createdInvoiceNum = settleRes?.invoice?.invoiceNumber || null;
                 clearBillOffersTab('direct_pos');
             } else {
                 await api(Endpoints.ORDER_TAKEAWAY, {
@@ -390,12 +397,58 @@ export default function DirectPOSScreen() {
             setCustomerPhone('');
             setCheckoutVisible(false);
             fetchRetail();
-            Alert.alert(
-                settleNow ? 'Bill Settled' : 'Takeaway Sent',
-                settleNow
-                    ? `Counter order created & paid via ${paymentMode}.`
-                    : 'Takeaway order created and sent to kitchen.',
-            );
+
+            if (settleNow && createdInvoiceId) {
+                const pb = usePrintBridgeStore.getState();
+                if (pb.printViaWebEnabled && pb.paired) {
+                    const printRes = await pb.printInvoiceViaWeb(createdInvoiceId);
+                    if (printRes.success) {
+                        Alert.alert(
+                            'Bill Settled & Printed',
+                            `Invoice ${createdInvoiceNum || ''} paid via ${paymentMode} and sent to ${printRes.printerName || 'Counter Printer'}.`.trim(),
+                        );
+                    } else {
+                        Alert.alert(
+                            'Bill Settled (Print Failed)',
+                            `${printRes.errorMessage || 'Could not print on paired web printer.'}`,
+                            [
+                                {
+                                    text: 'Retry Print',
+                                    onPress: () => pb.printInvoiceViaWeb(createdInvoiceId!),
+                                },
+                                { text: 'OK' },
+                            ],
+                        );
+                    }
+                } else {
+                    Alert.alert(
+                        'Bill Settled',
+                        `Invoice ${createdInvoiceNum || ''} created & paid via ${paymentMode}.`.trim(),
+                        pb.paired
+                            ? [
+                                  {
+                                      text: 'Print via Web',
+                                      onPress: () => pb.printInvoiceViaWeb(createdInvoiceId!),
+                                  },
+                                  { text: 'Done' },
+                              ]
+                            : [
+                                  {
+                                      text: 'Pair Printer',
+                                      onPress: () => pb.openPairModal(),
+                                  },
+                                  { text: 'Done' },
+                              ],
+                    );
+                }
+            } else {
+                Alert.alert(
+                    settleNow ? 'Bill Settled' : 'Takeaway Sent',
+                    settleNow
+                        ? `Counter order created & paid via ${paymentMode}.`
+                        : 'Takeaway order created and sent to kitchen.',
+                );
+            }
         } catch (err: any) {
             Alert.alert('Order Failed', friendlyErrorMessage(err, 'Could not process counter order'));
         } finally {
@@ -864,6 +917,8 @@ export default function DirectPOSScreen() {
                                 trackColor={{ false: Colors.gray300, true: Colors.saffron }}
                             />
                         </View>
+
+                        <PrintViaWebToggle disabled={submitting} />
 
                         <View style={styles.totalBar}>
                             <View>

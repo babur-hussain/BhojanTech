@@ -15,6 +15,7 @@ import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { usePrintBridgeStore } from '../../store/printBridgeStore';
 import { getMobileTaxConfig } from '../../utils/formatters';
 
 interface RestaurantInfo {
@@ -41,6 +42,11 @@ type SettingsTab = 'RESTAURANT' | 'INTEGRATIONS';
 export default function SettingsScreen() {
     const logout = useAuthStore((s) => s.logout);
     const user = useAuthStore((s) => s.user);
+    const pairedPrinter = usePrintBridgeStore((s) => s.printerName);
+    const printerConnected = usePrintBridgeStore((s) => s.connected);
+    const isPaired = usePrintBridgeStore((s) => s.paired);
+    const terminalLabel = usePrintBridgeStore((s) => s.terminalLabel);
+    const openPairModal = usePrintBridgeStore((s) => s.openPairModal);
     const [tab, setTab] = useState<SettingsTab>('RESTAURANT');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -239,6 +245,23 @@ export default function SettingsScreen() {
                                 ) : (
                                     <Text style={styles.saveBtnText}>Save Restaurant Settings</Text>
                                 )}
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.card}>
+                            <Text style={styles.sectionTitle}>Counter Web Printer</Text>
+                            <Text style={styles.accountMeta}>
+                                {isPaired
+                                    ? `${terminalLabel || 'Counter PC'} · ${pairedPrinter || 'Printer'} (${printerConnected ? 'Connected' : 'Offline'})`
+                                    : 'Pair with a counter computer via 6-digit code to print invoices directly from this app.'}
+                            </Text>
+                            <TouchableOpacity
+                                style={[styles.saveBtn, { marginTop: Spacing.sm, backgroundColor: Colors.textPrimary }]}
+                                onPress={openPairModal}
+                            >
+                                <Text style={styles.saveBtnText}>
+                                    {isPaired ? 'Manage Paired Printer' : 'Pair Counter Printer'}
+                                </Text>
                             </TouchableOpacity>
                         </View>
 

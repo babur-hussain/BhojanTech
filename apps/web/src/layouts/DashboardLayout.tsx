@@ -13,16 +13,91 @@ const FloatingChatWidget = lazy(() => import('../components/AI/FloatingChatWidge
 import { useGlobalSettingsStore } from '../store/globalSettingsStore';
 import { api } from '../utils/api';
 import { getFilteredNavCategories, resolveEffectivePermissions } from '../config/navigation';
-import { useQZTray } from '../hooks/useQZTray';
-import { LayoutGrid, Menu as MenuIcon, Printer, Search, Volume2, VolumeX } from 'lucide-react';
+import { PrintBridgeProvider, usePrintBridge } from '../context/PrintBridgeContext';
+import PrintBridgePanel from '../components/PrintBridgePanel';
+import { LayoutGrid, Menu as MenuIcon, Printer, Search, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { playNewOrderAlert } from '../utils/audio';
+
+function PrinterBridgeHeaderControl() {
+  const navigate = useNavigate();
+  const { qzConnected, terminal, pairedDevices } = usePrintBridge();
+  const [open, setOpen] = useState(false);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (popRef.current && !popRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const pairedCount = pairedDevices.length;
+
+  return (
+    <div className="relative" ref={popRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title={
+          qzConnected
+            ? 'QZ Tray connected — click to pair mobile apps or manage counter printer'
+            : 'QZ Tray offline — click to pair mobile apps or configure counter printer'
+        }
+        className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full text-[12px] sm:text-[13px] font-semibold border transition-colors ${
+          qzConnected
+            ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
+            : 'bg-black/[0.04] text-gray-700 border-black/[0.06] hover:bg-black/[0.07]'
+        }`}
+      >
+        <span
+          className={`w-2 h-2 rounded-full ${qzConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}
+        />
+        <Printer size={14} />
+        <span className="hidden md:inline">{qzConnected ? 'QZ Ready' : 'Browser Print'}</span>
+        {pairedCount > 0 && terminal?.printerName && (
+          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/85 border border-black/[0.08] text-[10px] font-bold text-[#1D1D1F]">
+            <Smartphone size={10} className="text-emerald-600" />
+            {pairedCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-1rem)] sm:w-[390px] max-h-[82dvh] overflow-y-auto bg-white/95 backdrop-blur-2xl rounded-2xl shadow-apple-float ring-1 ring-black/[0.08] p-4 z-50 animate-fadeIn">
+          <PrintBridgePanel compact onClose={() => setOpen(false)} />
+          <div className="mt-3 pt-2.5 border-t border-black/[0.06] flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate('/settings');
+              }}
+              className="text-[11px] font-semibold text-gray-500 hover:text-maroon transition-colors"
+            >
+              Open Full Printer Settings →
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function DashboardLayout() {
   const { user, loading } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const { globalMuted, globalVolume, setGlobalMuted, setGlobalVolume } = useGlobalSettingsStore();
-  const { qzConnected } = useQZTray();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -130,6 +205,7 @@ export default function DashboardLayout() {
   }
 
   return (
+    <PrintBridgeProvider>
     <div className="flex h-[100dvh] bg-[#F5F5F7] overflow-hidden">
       <Sidebar
         mobileOpen={mobileMenuOpen}
@@ -178,27 +254,8 @@ export default function DashboardLayout() {
               <Search size={16} />
             </button>
 
-            {/* Printer / QZ Tray Status Capsule */}
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              title={
-                qzConnected
-                  ? 'QZ Tray connected (Silent ESC/POS printing active)'
-                  : 'QZ Tray offline — browser print fallback active. Click to configure in Settings.'
-              }
-              className={`hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${qzConnected
-                  ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100/80'
-                  : 'bg-black/[0.04] text-gray-700 border-black/[0.06] hover:bg-black/[0.07]'
-                }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${qzConnected ? 'bg-emerald-500' : 'bg-amber-500'
-                  }`}
-              />
-              <Printer size={14} />
-              <span>{qzConnected ? 'QZ Ready' : 'Browser Print'}</span>
-            </button>
+            {/* Printer / QZ Tray & Mobile Pairing Status Capsule */}
+            <PrinterBridgeHeaderControl />
 
             {/* Control Center Sound Popover Pill */}
             <div className="relative" ref={soundRef}>
@@ -330,5 +387,6 @@ export default function DashboardLayout() {
         </Suspense>
       )}
     </div>
+    </PrintBridgeProvider>
   );
 }

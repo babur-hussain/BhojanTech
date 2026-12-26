@@ -62,6 +62,7 @@ export function connectSocket(token: string, restaurantId: string, branchId?: st
                 ...(currentBranchId ? { branchId: currentBranchId } : {}),
             });
         }
+        listenerRegistry.get('connect')?.forEach((h) => h());
     });
 
     socket.on('session_revoked', () => {

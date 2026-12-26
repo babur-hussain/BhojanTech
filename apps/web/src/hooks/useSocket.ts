@@ -17,7 +17,10 @@ type SocketEvent =
   | 'waiter_notification'
   | 'delivery_order_placed'
   | 'delivery_order_cancelled'
-  | 'bill_requested';
+  | 'bill_requested'
+  | 'print_bridge:job'
+  | 'print_bridge:terminal_updated'
+  | 'connect';
 
 type EventHandler = (data: any) => void;
 
@@ -35,7 +38,7 @@ const ALL_EVENTS: SocketEvent[] = [
   'kot_created', 'kot_update', 'order_update',
   'table_update', 'menu_update', 'waiter_notification',
   'delivery_order_placed', 'delivery_order_cancelled',
-  'bill_requested',
+  'bill_requested', 'print_bridge:job', 'print_bridge:terminal_updated',
 ];
 
 // ─── ROOM JOINING ────────────────────────────────────────────────────────────
@@ -201,6 +204,7 @@ export function useSocket() {
       globalSocket.on('connect', () => {
         console.log('[Socket] ✅ Connected:', globalSocket?.id);
         joinAllRooms(globalSocket!, restaurantId, userBranchId);
+        globalHandlers.get('connect')?.forEach(h => h({ socketId: globalSocket?.id }));
       });
 
       globalSocket.io.on('reconnect', (attempt: number) => {
@@ -283,5 +287,8 @@ export function useSocket() {
     }
   }, []);
 
-  return { subscribe, emit };
+  const getSocketId = useCallback(() => globalSocket?.id || '', []);
+  const isConnected = useCallback(() => Boolean(globalSocket?.connected), []);
+
+  return { subscribe, emit, getSocketId, isConnected };
 }

@@ -19,6 +19,11 @@ import { inrFormat } from '../../utils/formatters';
 import { isValidIndianPhone } from '../../utils/validators';
 import { useTablesStore } from '../../store/tablesStore';
 import { useOrdersStore } from '../../store/ordersStore';
+import { usePrintBridgeStore } from '../../store/printBridgeStore';
+import {
+    PrinterStatusIconButton,
+    PrintViaWebToggle,
+} from '../../components/PrinterBridgeControl';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {
     ConsentCapture,
@@ -156,7 +161,7 @@ export default function BillingScreen() {
                     ? billOffers.buildSettlementIntent()
                     : { customerPhone: cleanPhone, customerName: customerName.trim() };
 
-            await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
+            const settleRes = await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
                 settleOrderBill(
                     {
                         ...offersIntent,
@@ -175,9 +180,56 @@ export default function BillingScreen() {
                 useTablesStore.getState().fetchTables(),
                 useOrdersStore.getState().fetchActiveOrders(),
             ]);
-            Alert.alert('Payment Settled', 'Invoice generated and table cleared.', [
-                { text: 'Done', onPress: () => navigation.popToTop() },
-            ]);
+
+            const createdInvoiceId = settleRes?.invoice?._id || settleRes?.invoice?.id;
+            const createdInvoiceNum = settleRes?.invoice?.invoiceNumber;
+            const pb = usePrintBridgeStore.getState();
+
+            if (createdInvoiceId && pb.printViaWebEnabled && pb.paired) {
+                const printRes = await pb.printInvoiceViaWeb(createdInvoiceId);
+                if (printRes.success) {
+                    Alert.alert(
+                        'Settled & Printed',
+                        `Invoice ${createdInvoiceNum || ''} generated and printed on ${printRes.printerName || 'Counter Printer'}.`.trim(),
+                        [{ text: 'Done', onPress: () => navigation.popToTop() }],
+                    );
+                } else {
+                    Alert.alert(
+                        'Payment Settled (Print Failed)',
+                        printRes.errorMessage || 'Could not print on paired web printer.',
+                        [
+                            {
+                                text: 'Retry Print',
+                                onPress: async () => {
+                                    await pb.printInvoiceViaWeb(createdInvoiceId);
+                                    navigation.popToTop();
+                                },
+                            },
+                            { text: 'Done', onPress: () => navigation.popToTop() },
+                        ],
+                    );
+                }
+            } else if (createdInvoiceId) {
+                Alert.alert('Payment Settled', 'Invoice generated and table cleared.', [
+                    pb.paired
+                        ? {
+                              text: 'Print via Web',
+                              onPress: async () => {
+                                  await pb.printInvoiceViaWeb(createdInvoiceId);
+                                  navigation.popToTop();
+                              },
+                          }
+                        : {
+                              text: 'Pair Printer',
+                              onPress: () => pb.openPairModal(),
+                          },
+                    { text: 'Done', onPress: () => navigation.popToTop() },
+                ]);
+            } else {
+                Alert.alert('Payment Settled', 'Invoice generated and table cleared.', [
+                    { text: 'Done', onPress: () => navigation.popToTop() },
+                ]);
+            }
         } catch (err: any) {
             Alert.alert('Payment Failed', friendlyErrorMessage(err, 'Could not settle payment'));
         } finally {
@@ -222,9 +274,10 @@ export default function BillingScreen() {
                 <TouchableOpacity onPress={() => navigation.goBack()}>
                     <Text style={styles.back}>‹ Back</Text>
                 </TouchableOpacity>
-                <Text style={styles.title}>
+                <Text style={[styles.title, { flex: 1 }]}>
                     Bill{preview?.order?.tableNumber ? ` · Table ${preview.order.tableNumber}` : ''}
                 </Text>
+                <PrinterStatusIconButton />
             </View>
 
             {loadingPreview ? (
@@ -387,6 +440,8 @@ export default function BillingScreen() {
                             </TouchableOpacity>
                         ))}
                     </View>
+
+                    <PrintViaWebToggle disabled={loading} />
                 </ScrollView>
             )}
 
