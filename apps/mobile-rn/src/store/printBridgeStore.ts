@@ -94,6 +94,7 @@ interface PrintBridgeState {
     refreshStatus: () => Promise<void>;
     subscribeSocketRoom: () => void;
     pairWithCode: (pairCode: string, deviceLabel?: string) => Promise<MobileBridgeStatusPayload>;
+    pairWithQr: (qrPayload: string, deviceLabel?: string) => Promise<MobileBridgeStatusPayload>;
     unpair: () => Promise<void>;
     applyStatus: (payload: MobileBridgeStatusPayload) => void;
     handleUnpaired: (reason?: string) => void;
@@ -248,6 +249,28 @@ export const usePrintBridgeStore = create<PrintBridgeState>((set, get) => ({
             });
             get().applyStatus(payload);
             // Default auto-print ON right after explicit pairing
+            if (!get().printViaWebEnabled) {
+                get().setPrintViaWebEnabled(true);
+            }
+            return payload;
+        } finally {
+            set({ pairing: false });
+        }
+    },
+
+    pairWithQr: async (qrPayload, deviceLabel) => {
+        const deviceId = get().mobileDeviceId || (await resolveMobileDeviceId());
+        set({ pairing: true, mobileDeviceId: deviceId });
+        try {
+            const payload = await api<MobileBridgeStatusPayload>(Endpoints.PRINT_BRIDGE_PAIR, {
+                method: 'POST',
+                body: {
+                    qrPayload: String(qrPayload || '').trim(),
+                    mobileDeviceId: deviceId,
+                    deviceLabel,
+                },
+            });
+            get().applyStatus(payload);
             if (!get().printViaWebEnabled) {
                 get().setPrintViaWebEnabled(true);
             }

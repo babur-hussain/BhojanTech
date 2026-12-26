@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../constants/theme';
 import { useBranchStore } from '../store/branchStore';
 import { usePrintBridgeStore } from '../store/printBridgeStore';
+import QRScanner from './QRScanner';
 
 /**
  * Compact header icon indicating live Web Counter Printer connection status.
@@ -214,6 +215,7 @@ export function PrinterBridgeSheetContent({
     const loading = usePrintBridgeStore((s) => s.loading);
     const pairing = usePrintBridgeStore((s) => s.pairing);
     const pairWithCode = usePrintBridgeStore((s) => s.pairWithCode);
+    const pairWithQr = usePrintBridgeStore((s) => s.pairWithQr);
     const unpair = usePrintBridgeStore((s) => s.unpair);
     const refreshStatus = usePrintBridgeStore((s) => s.refreshStatus);
 
@@ -228,13 +230,34 @@ export function PrinterBridgeSheetContent({
         Platform.OS === 'ios' ? 'iPhone Counter' : 'Android Handheld',
     );
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [scannerOpen, setScannerOpen] = useState(false);
 
     useEffect(() => {
         if (visible) {
             setErrorMsg(null);
+            setScannerOpen(false);
             refreshStatus();
         }
     }, [visible, refreshStatus]);
+
+    const handleQrScanned = async (rawValue: string) => {
+        const clean = String(rawValue || '').trim();
+        setScannerOpen(false);
+        if (!clean.startsWith('bhojantech://pair-printer?')) {
+            ReactNativeHapticFeedback.trigger('notificationError');
+            setErrorMsg('That QR code is not a BhojanTech counter printer pairing code.');
+            return;
+        }
+        setErrorMsg(null);
+        try {
+            await pairWithQr(clean, deviceName.trim() || undefined);
+            ReactNativeHapticFeedback.trigger('notificationSuccess');
+            setCodeInput('');
+        } catch (err: any) {
+            ReactNativeHapticFeedback.trigger('notificationError');
+            setErrorMsg(err?.message || 'Could not pair using scanned QR code.');
+        }
+    };
 
     const handlePair = async () => {
         const clean = codeInput.replace(/\D/g, '');
@@ -273,6 +296,21 @@ export function PrinterBridgeSheetContent({
               : status === 'PRINTER_MISMATCH'
                 ? 'Printer Changed — Re-pair'
                 : 'Unpaired';
+
+    if (scannerOpen) {
+        return (
+            <View style={styles.scannerFullWrap}>
+                <QRScanner
+                    qrOnly
+                    allowSimulate={false}
+                    title="Scan Counter QR"
+                    subtitle="Point camera at the QR code under App Pairing on your counter PC"
+                    onScan={handleQrScanned}
+                    onClose={() => setScannerOpen(false)}
+                />
+            </View>
+        );
+    }
 
     return (
         <KeyboardAvoidingView
@@ -404,7 +442,40 @@ export function PrinterBridgeSheetContent({
                             </Text>
                         </View>
 
-                        <Text style={styles.fieldLabel}>6-Digit Web Pair Code</Text>
+                        {/* Direct Camera QR Scan CTA */}
+                        <TouchableOpacity
+                            style={[styles.scanQrBtn, pairing && { opacity: 0.6 }]}
+                            onPress={() => {
+                                ReactNativeHapticFeedback.trigger('selection');
+                                setErrorMsg(null);
+                                setScannerOpen(true);
+                            }}
+                            disabled={pairing}
+                            activeOpacity={0.82}
+                        >
+                            <View style={styles.qrFinderIcon}>
+                                <View style={[styles.qrCorner, styles.qrTL]} />
+                                <View style={[styles.qrCorner, styles.qrTR]} />
+                                <View style={[styles.qrCorner, styles.qrBL]} />
+                                <View style={[styles.qrCorner, styles.qrBR]} />
+                                <View style={styles.qrCenterDot} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.scanQrTitle}>
+                                    {pairing ? 'Connecting…' : 'Scan Counter QR Code'}
+                                </Text>
+                                <Text style={styles.scanQrSub}>
+                                    Instant verified pairing · Locked to this counter & printer
+                                </Text>
+                            </View>
+                        </TouchableOpacity>
+
+                        <View style={styles.orDividerRow}>
+                            <View style={styles.orDividerLine} />
+                            <Text style={styles.orDividerText}>OR ENTER 6-DIGIT CODE</Text>
+                            <View style={styles.orDividerLine} />
+                        </View>
+
                         <TextInput
                             style={styles.codeInput}
                             value={codeInput}
@@ -415,10 +486,6 @@ export function PrinterBridgeSheetContent({
                             maxLength={6}
                             returnKeyType="done"
                         />
-                        <Text style={styles.helperText}>
-                            On your counter computer&apos;s BhojanTech Web header, click QZ Ready /
-                            Browser Print to view this computer&apos;s 6-digit code.
-                        </Text>
 
                         <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>
                             This Phone Label
@@ -752,6 +819,73 @@ const styles = StyleSheet.create({
     },
 
     pairForm: {},
+    scannerFullWrap: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: '#000',
+        zIndex: 100,
+    },
+    scanQrBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.md,
+        backgroundColor: Colors.maroon,
+        borderRadius: Radius.lg,
+        paddingHorizontal: Spacing.md,
+        paddingVertical: 13,
+        ...Shadows.sm,
+    },
+    qrFinderIcon: {
+        width: 30,
+        height: 30,
+        borderRadius: 8,
+        backgroundColor: 'rgba(255,255,255,0.14)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        position: 'relative',
+    },
+    qrCorner: {
+        position: 'absolute',
+        width: 7,
+        height: 7,
+        borderColor: Colors.white,
+    },
+    qrTL: { top: 5, left: 5, borderTopWidth: 2, borderLeftWidth: 2, borderTopLeftRadius: 2 },
+    qrTR: { top: 5, right: 5, borderTopWidth: 2, borderRightWidth: 2, borderTopRightRadius: 2 },
+    qrBL: { bottom: 5, left: 5, borderBottomWidth: 2, borderLeftWidth: 2, borderBottomLeftRadius: 2 },
+    qrBR: { bottom: 5, right: 5, borderBottomWidth: 2, borderRightWidth: 2, borderBottomRightRadius: 2 },
+    qrCenterDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 1.5,
+        backgroundColor: Colors.white,
+    },
+    scanQrTitle: {
+        fontSize: FontSize.base,
+        fontWeight: '800',
+        color: Colors.white,
+    },
+    scanQrSub: {
+        fontSize: FontSize.xs,
+        color: 'rgba(255,255,255,0.8)',
+        marginTop: 1,
+    },
+    orDividerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.sm,
+        marginVertical: Spacing.md,
+    },
+    orDividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: Colors.borderLight,
+    },
+    orDividerText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: Colors.textMuted,
+        letterSpacing: 0.6,
+    },
     branchInfoPill: {
         alignSelf: 'flex-start',
         backgroundColor: Colors.saffronSoft,

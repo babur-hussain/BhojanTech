@@ -7,6 +7,7 @@ export interface IPrintTerminal extends Document {
   terminalLabel: string;
   printerName: string;
   pairCode: string;
+  pairNonce: string;
   pairingEnabled: boolean;
   isActive: boolean;
   qzConnected: boolean;
@@ -26,6 +27,7 @@ const PrintTerminalSchema = new Schema<IPrintTerminal>(
     terminalLabel: { type: String, required: true, default: 'Counter Computer', maxlength: 60 },
     printerName: { type: String, default: '', maxlength: 180 },
     pairCode: { type: String, required: true, maxlength: 12 },
+    pairNonce: { type: String, required: true, default: '' },
     pairingEnabled: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true, index: true },
     qzConnected: { type: Boolean, default: false },

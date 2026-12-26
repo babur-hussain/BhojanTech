@@ -38,6 +38,7 @@ export interface WebTerminalInfo {
   branchName: string;
   printerName: string;
   pairCode: string;
+  qrPayload?: string;
   pairingEnabled: boolean;
   qzConnected: boolean;
   availablePrinters: string[];

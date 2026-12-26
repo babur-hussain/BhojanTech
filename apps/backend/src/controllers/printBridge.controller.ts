@@ -8,10 +8,13 @@ import { PrintJob, PrintPairing, PrintTerminal } from '../models/PrintBridge';
 import { emitToRoom } from '../utils/socket';
 import {
   buildReceiptDataForInvoice,
+  buildSignedPairQrPayload,
   broadcastTerminalStatusToPairings,
   computeMobileBridgeStatus,
+  generatePairNonce,
   generateUniquePairCode,
   isTerminalLive,
+  verifySignedPairQrPayload,
 } from '../services/printBridgeService';
 
 async function canAccessBranch(
@@ -83,6 +86,7 @@ export const setupWebTerminal = async (req: AuthRequest, res: Response) => {
 
     if (!terminal) {
       const pairCode = await generateUniquePairCode();
+      const pairNonce = generatePairNonce();
       terminal = await PrintTerminal.create({
         restaurantId,
         branchId: candidateBranchId,
@@ -90,6 +94,7 @@ export const setupWebTerminal = async (req: AuthRequest, res: Response) => {
         terminalLabel: cleanLabel,
         printerName: cleanPrinterName,
         pairCode,
+        pairNonce,
         pairingEnabled: true,
         isActive: true,
         qzConnected: Boolean(qzConnected),
@@ -115,8 +120,9 @@ export const setupWebTerminal = async (req: AuthRequest, res: Response) => {
       }
       terminal.isActive = true;
 
-      if (printerOrBranchChanged) {
+      if (printerOrBranchChanged || !terminal.pairNonce) {
         terminal.pairCode = await generateUniquePairCode();
+        terminal.pairNonce = generatePairNonce();
       }
       await terminal.save();
     }
@@ -153,6 +159,10 @@ export const setupWebTerminal = async (req: AuthRequest, res: Response) => {
 };
 
 async function buildTerminalResponse(terminal: any) {
+  if (!terminal.pairNonce) {
+    terminal.pairNonce = generatePairNonce();
+    await terminal.save().catch(() => {});
+  }
   const [branch, pairings, recentJobs, webOnline] = await Promise.all([
     Branch.findById(terminal.branchId).select('name').lean() as Promise<any>,
     PrintPairing.find({ terminalDocId: terminal._id, isActive: true })
@@ -174,6 +184,7 @@ async function buildTerminalResponse(terminal: any) {
       branchName: branch?.name || 'Branch',
       printerName: terminal.printerName,
       pairCode: terminal.pairCode,
+      qrPayload: buildSignedPairQrPayload(terminal),
       pairingEnabled: terminal.pairingEnabled,
       qzConnected: Boolean(webOnline && terminal.qzConnected),
       availablePrinters: terminal.availablePrinters || [],
@@ -251,6 +262,7 @@ export const rotatePairCode = async (req: AuthRequest, res: Response) => {
     if (!branchAllowed) return res.status(403).json({ error: 'Forbidden' });
 
     terminal.pairCode = await generateUniquePairCode();
+    terminal.pairNonce = generatePairNonce();
     await terminal.save();
 
     if (revokeExisting) {
@@ -466,25 +478,68 @@ export const pairMobileDevice = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Restaurant context required' });
     }
 
-    const { pairCode, mobileDeviceId, deviceLabel } = req.body || {};
-    const normalizedCode = String(pairCode || '').replace(/\D/g, '');
-    if (normalizedCode.length !== 6) {
-      return res.status(400).json({ error: 'Please enter a valid 6-digit pair code.' });
-    }
+    const { pairCode, qrPayload, mobileDeviceId, deviceLabel } = req.body || {};
     if (typeof mobileDeviceId !== 'string' || mobileDeviceId.trim().length < 8 || mobileDeviceId.length > 100) {
       return res.status(400).json({ error: 'Valid mobileDeviceId is required.' });
     }
 
-    const terminal = await PrintTerminal.findOne({
-      restaurantId,
-      pairCode: normalizedCode,
-      isActive: true,
-    });
+    let terminal: any = null;
 
-    if (!terminal) {
-      return res.status(404).json({
-        error: 'Invalid pair code. Check the 6-digit code shown on the web counter computer.',
+    if (typeof qrPayload === 'string' && qrPayload.trim()) {
+      const verified = verifySignedPairQrPayload(qrPayload);
+      if (!verified.valid) {
+        return res.status(400).json({ error: verified.error });
+      }
+      const qrData = verified.data;
+      if (qrData.r !== restaurantId.toString()) {
+        return res.status(403).json({
+          error: 'This QR code belongs to a different restaurant account.',
+        });
+      }
+
+      terminal = await PrintTerminal.findOne({
+        _id: qrData.tid,
+        restaurantId,
+        isActive: true,
       });
+
+      if (!terminal) {
+        return res.status(404).json({
+          error: 'Counter computer pairing session was not found or has been disabled.',
+        });
+      }
+      if (terminal.pairCode !== qrData.c || terminal.pairNonce !== qrData.n) {
+        return res.status(409).json({
+          error: 'This QR code has expired or was replaced. Please scan the latest QR on the counter screen.',
+        });
+      }
+      if (terminal.branchId.toString() !== qrData.b) {
+        return res.status(409).json({
+          error: 'Counter branch changed. Please scan the updated QR code.',
+        });
+      }
+      if ((terminal.printerName || '').trim() !== qrData.p.trim()) {
+        return res.status(409).json({
+          error: 'Counter printer changed. Please scan the updated QR code on the counter computer.',
+        });
+      }
+    } else {
+      const normalizedCode = String(pairCode || '').replace(/\D/g, '');
+      if (normalizedCode.length !== 6) {
+        return res.status(400).json({ error: 'Scan a valid QR code or enter the 6-digit pair code.' });
+      }
+
+      terminal = await PrintTerminal.findOne({
+        restaurantId,
+        pairCode: normalizedCode,
+        isActive: true,
+      });
+
+      if (!terminal) {
+        return res.status(404).json({
+          error: 'Invalid pair code. Check the 6-digit code shown on the web counter computer.',
+        });
+      }
     }
 
     if (!terminal.pairingEnabled) {

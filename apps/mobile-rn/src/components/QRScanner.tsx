@@ -6,6 +6,10 @@ import { Camera, useCameraDevice, useCodeScanner } from 'react-native-vision-cam
 interface QRScannerProps {
     onScan: (data: string) => void;
     onClose: () => void;
+    title?: string;
+    subtitle?: string;
+    qrOnly?: boolean;
+    allowSimulate?: boolean;
 }
 
 /**
@@ -13,7 +17,14 @@ interface QRScannerProps {
  *
  * Uses react-native-vision-camera for camera access.
  */
-export default function QRScanner({ onScan, onClose }: QRScannerProps) {
+export default function QRScanner({
+    onScan,
+    onClose,
+    title,
+    subtitle,
+    qrOnly = false,
+    allowSimulate = true,
+}: QRScannerProps) {
     const [hasPermission, setHasPermission] = useState(false);
     const device = useCameraDevice('back');
     const cooldownRef = useRef(false);
@@ -29,7 +40,7 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
     }, []);
 
     const codeScanner = useCodeScanner({
-        codeTypes: ['qr', 'ean-13', 'code-128', 'code-39', 'upc-a'],
+        codeTypes: qrOnly ? ['qr'] : ['qr', 'ean-13', 'code-128', 'code-39', 'upc-a'],
         onCodeScanned: (codes) => {
             if (cooldownRef.current) return;
             const code = codes[0]?.value;
@@ -73,15 +84,25 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
                 codeScanner={codeScanner}
             />
 
+            {/* Top Label Banner */}
+            {(title || subtitle) && (
+                <View style={styles.banner}>
+                    {title ? <Text style={styles.bannerTitle}>{title}</Text> : null}
+                    {subtitle ? <Text style={styles.bannerSub}>{subtitle}</Text> : null}
+                </View>
+            )}
+
             {/* Scan frame overlay */}
             <View style={styles.frame}>
                 <View style={styles.corner} />
             </View>
 
             {/* Optional Dev: simulate scan */}
-            <TouchableOpacity style={styles.simBtn} onPress={() => onScan('restaurantapp://table?id=T5')}>
-                <Text style={styles.simBtnText}>Simulate Scan (Dev)</Text>
-            </TouchableOpacity>
+            {__DEV__ && allowSimulate && (
+                <TouchableOpacity style={styles.simBtn} onPress={() => onScan('restaurantapp://table?id=T5')}>
+                    <Text style={styles.simBtnText}>Simulate Scan (Dev)</Text>
+                </TouchableOpacity>
+            )}
 
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
                 <Text style={styles.closeBtnText}>✕ Close</Text>
@@ -92,6 +113,18 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
+    banner: {
+        position: 'absolute',
+        top: 64,
+        left: 20,
+        right: 96,
+        backgroundColor: 'rgba(17, 24, 39, 0.72)',
+        paddingHorizontal: Spacing.md,
+        paddingVertical: Spacing.sm,
+        borderRadius: Radius.lg,
+    },
+    bannerTitle: { color: Colors.white, fontSize: FontSize.md, fontWeight: '800' },
+    bannerSub: { color: Colors.gray200, fontSize: FontSize.xs, marginTop: 2, lineHeight: 16 },
     frame: { position: 'absolute', width: 250, height: 250, borderWidth: 2, borderColor: Colors.saffron + '60', borderRadius: Radius.lg },
     corner: {},
     simBtn: { position: 'absolute', bottom: 100, backgroundColor: Colors.saffron, borderRadius: Radius.lg, paddingHorizontal: Spacing.xxl, paddingVertical: Spacing.md },

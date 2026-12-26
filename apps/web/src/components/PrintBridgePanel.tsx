@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
   Link2,
   Printer,
+  QrCode,
   RefreshCw,
   Smartphone,
   Unlink,
@@ -15,6 +16,8 @@ import { usePrintBridge } from '../context/PrintBridgeContext';
 import { useBranchStore } from '../store/branchStore';
 import { useAuth } from '../context/AuthContext';
 import { toast } from '../utils/feedback';
+
+const QrCodeSvg = lazy(() => import('./QrCodeSvg'));
 
 interface PrintBridgePanelProps {
   compact?: boolean;
@@ -302,28 +305,67 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 bg-white border border-black/[0.07] rounded-xl px-3.5 py-2.5">
-            <span className="font-mono text-2xl font-extrabold tracking-[0.18em] text-[#1D1D1F] tabular-nums">
-              {formattedCode}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                className="p-2 rounded-lg bg-[#F5F5F7] hover:bg-gray-200/70 text-gray-700 transition-colors"
-                title="Copy pair code"
-              >
-                {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-              </button>
-              <button
-                type="button"
-                onClick={() => rotatePairCode(false)}
-                disabled={saving}
-                className="px-2.5 py-1.5 rounded-lg bg-[#F5F5F7] hover:bg-gray-200/70 text-[11px] font-semibold text-gray-700 transition-colors"
-                title="Generate a fresh pair code"
-              >
-                New Code
-              </button>
+          <div className="bg-white border border-black/[0.07] rounded-xl p-3 flex items-center gap-3.5">
+            {terminal.qrPayload ? (
+              <div className="shrink-0 p-1.5 rounded-xl bg-white border border-black/[0.08] shadow-apple-sm">
+                <Suspense
+                  fallback={
+                    <div className="w-[108px] h-[108px] rounded-lg bg-gray-100 animate-pulse" />
+                  }
+                >
+                  <QrCodeSvg
+                    value={terminal.qrPayload}
+                    size={108}
+                    className="rounded-md block"
+                    ariaLabel={`Pair QR for ${terminal.terminalLabel}`}
+                  />
+                </Suspense>
+              </div>
+            ) : (
+              <div className="shrink-0 w-[120px] h-[120px] rounded-xl border border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 text-[10px] text-center p-2">
+                <QrCode size={20} className="mb-1 opacity-50" />
+                Select printer to generate QR
+              </div>
+            )}
+
+            <div className="flex-1 min-w-0 space-y-2">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+                  Scan QR or Enter Code
+                </p>
+                <span className="font-mono text-xl sm:text-2xl font-extrabold tracking-[0.14em] text-[#1D1D1F] tabular-nums block mt-0.5">
+                  {formattedCode}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F5F7] hover:bg-gray-200/70 text-[11px] font-semibold text-gray-700 transition-colors"
+                  title="Copy pair code"
+                >
+                  {copied ? (
+                    <>
+                      <Check size={12} className="text-emerald-600" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={12} />
+                      Copy
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rotatePairCode(false)}
+                  disabled={saving}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#F5F5F7] hover:bg-gray-200/70 text-[11px] font-semibold text-gray-700 transition-colors"
+                  title="Generate a fresh pair code & QR"
+                >
+                  New Code
+                </button>
+              </div>
             </div>
           </div>
 

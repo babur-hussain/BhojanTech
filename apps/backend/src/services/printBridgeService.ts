@@ -49,6 +49,101 @@ function presenceHashKey(terminalDocId: string): string {
   return `print_bridge:term_socks:${terminalDocId}`;
 }
 
+function getPairQrSecret(): string {
+  const base =
+    process.env.PRINT_BRIDGE_QR_SECRET ||
+    process.env.JWT_SECRET ||
+    'bhojantech-print-bridge-fallback';
+  return crypto.createHmac('sha256', base).update('print-bridge-pair-qr-v1').digest('hex');
+}
+
+export function generatePairNonce(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+export interface SignedPairQrData {
+  v: 1;
+  r: string;   // restaurantId
+  b: string;   // branchId
+  tid: string; // terminalDocId
+  c: string;   // pairCode
+  n: string;   // pairNonce
+  p: string;   // printerName
+}
+
+export function buildSignedPairQrPayload(terminal: {
+  _id: any;
+  restaurantId: any;
+  branchId: any;
+  pairCode: string;
+  pairNonce?: string;
+  printerName?: string;
+}): string {
+  if (!terminal.pairCode || !terminal.pairNonce || !terminal.printerName?.trim()) {
+    return '';
+  }
+  const dataObj: SignedPairQrData = {
+    v: 1,
+    r: terminal.restaurantId.toString(),
+    b: terminal.branchId.toString(),
+    tid: terminal._id.toString(),
+    c: terminal.pairCode,
+    n: terminal.pairNonce,
+    p: terminal.printerName.trim(),
+  };
+  const encoded = Buffer.from(JSON.stringify(dataObj), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getPairQrSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `bhojantech://pair-printer?d=${encoded}&s=${sig}`;
+}
+
+export function verifySignedPairQrPayload(
+  rawQr: string
+): { valid: true; data: SignedPairQrData } | { valid: false; error: string } {
+  try {
+    const trimmed = String(rawQr || '').trim();
+    if (!trimmed.startsWith('bhojantech://pair-printer?')) {
+      return { valid: false, error: 'Not a valid BhojanTech counter printer QR code.' };
+    }
+    const query = trimmed.slice('bhojantech://pair-printer?'.length);
+    const params = new URLSearchParams(query);
+    const d = params.get('d') || '';
+    const s = params.get('s') || '';
+    if (!d || !s) {
+      return { valid: false, error: 'Incomplete printer pairing QR code.' };
+    }
+    const expectedSig = crypto
+      .createHmac('sha256', getPairQrSecret())
+      .update(d)
+      .digest('base64url');
+    const actualBuf = Buffer.from(s, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (
+      actualBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(actualBuf, expectedBuf)
+    ) {
+      return { valid: false, error: 'Printer QR signature could not be verified.' };
+    }
+    const parsed = JSON.parse(Buffer.from(d, 'base64url').toString('utf8')) as SignedPairQrData;
+    if (
+      parsed?.v !== 1 ||
+      !parsed.r ||
+      !parsed.b ||
+      !parsed.tid ||
+      !parsed.c ||
+      !parsed.n ||
+      !parsed.p
+    ) {
+      return { valid: false, error: 'Invalid printer QR payload.' };
+    }
+    return { valid: true, data: parsed };
+  } catch {
+    return { valid: false, error: 'Could not read printer pairing QR code.' };
+  }
+}
+
 export async function generateUniquePairCode(): Promise<string> {
   for (let i = 0; i < 20; i++) {
     const code = crypto.randomInt(100000, 1000000).toString();
