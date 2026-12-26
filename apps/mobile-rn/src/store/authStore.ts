@@ -154,7 +154,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
                 connectSocket(token, user.restaurantId, initialBranch);
                 branchStore.fetchBranches();
                 useCapabilitiesStore.getState().loadCapabilities(initialBranch);
-                usePrintBridgeStore.getState().initialize();
             }
             persistSession({ user, token, refreshToken: refreshToken || null });
             set({
@@ -212,7 +211,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
                 useCapabilitiesStore
                     .getState()
                     .loadCapabilities(session.user.selectedBranchId || session.user.branchId || null);
-                usePrintBridgeStore.getState().initialize();
                 return session;
             } catch {
                 return null;

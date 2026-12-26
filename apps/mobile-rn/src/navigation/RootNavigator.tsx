@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { useAuthStore } from '../store/authStore';
+import { usePrintBridgeStore } from '../store/printBridgeStore';
 import { useSocket } from '../hooks/useSocket';
 import { Colors } from '../constants/theme';
 import { linking } from './linking';
@@ -30,6 +31,12 @@ const RootStack = createNativeStackNavigator();
 function AppContent() {
     const { isAuthenticated, user } = useAuthStore();
     useSocket();
+
+    useEffect(() => {
+        if (isAuthenticated && user?.restaurantId) {
+            usePrintBridgeStore.getState().initialize();
+        }
+    }, [isAuthenticated, user?.restaurantId, user?.id]);
 
     if (!isAuthenticated || !user) {
         return <AuthStack />;
