@@ -118,12 +118,29 @@ export function PrintViaWebToggle({
 }) {
     const paired = usePrintBridgeStore((s) => s.paired);
     const connected = usePrintBridgeStore((s) => s.connected);
+    const pairedBranchId = usePrintBridgeStore((s) => s.branchId);
+    const pairedBranchName = usePrintBridgeStore((s) => s.branchName);
     const terminalLabel = usePrintBridgeStore((s) => s.terminalLabel);
     const printerName = usePrintBridgeStore((s) => s.printerName);
     const reason = usePrintBridgeStore((s) => s.reason);
     const printViaWebEnabled = usePrintBridgeStore((s) => s.printViaWebEnabled);
     const setPrintViaWebEnabled = usePrintBridgeStore((s) => s.setPrintViaWebEnabled);
     const openPairModal = usePrintBridgeStore((s) => s.openPairModal);
+    const { selectedBranchId, branches } = useBranchStore();
+
+    const activeConcreteBranchId =
+        selectedBranchId && selectedBranchId !== 'all'
+            ? selectedBranchId
+            : branches.length === 1
+              ? branches[0]?.id
+              : undefined;
+
+    const branchMismatch = Boolean(
+        paired &&
+            pairedBranchId &&
+            activeConcreteBranchId &&
+            pairedBranchId !== activeConcreteBranchId,
+    );
 
     const triggerPair = () => {
         ReactNativeHapticFeedback.trigger('selection');
@@ -143,17 +160,19 @@ export function PrintViaWebToggle({
         setPrintViaWebEnabled(val);
     };
 
-    const subtitle = connected
-        ? `${terminalLabel || 'Counter PC'} · ${printerName}`
-        : paired
-          ? reason || `${terminalLabel || 'Counter PC'} is offline`
-          : 'Not paired — tap to enter 6-digit web code';
+    const subtitle = !paired
+        ? 'Not paired — tap to scan QR or enter web code'
+        : branchMismatch
+          ? `Paired to ${pairedBranchName || 'another branch'} (different from active branch)`
+          : connected
+            ? `${terminalLabel || 'Counter PC'} · ${printerName}`
+            : reason || `${terminalLabel || 'Counter PC'} is offline`;
 
     return (
         <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => {
-                if (!paired) triggerPair();
+                if (!paired || branchMismatch) triggerPair();
             }}
             style={styles.toggleRow}
         >
@@ -163,17 +182,22 @@ export function PrintViaWebToggle({
                         style={[
                             styles.inlineDot,
                             {
-                                backgroundColor: connected
-                                    ? Colors.success
-                                    : paired
-                                      ? Colors.warning
-                                      : Colors.gray400,
+                                backgroundColor: branchMismatch
+                                    ? Colors.error
+                                    : connected
+                                      ? Colors.success
+                                      : paired
+                                        ? Colors.warning
+                                        : Colors.gray400,
                             },
                         ]}
                     />
                     <Text style={styles.toggleTitle}>Print Invoice via Web</Text>
                 </View>
-                <Text style={styles.toggleSub} numberOfLines={1}>
+                <Text
+                    style={[styles.toggleSub, branchMismatch && { color: Colors.error }]}
+                    numberOfLines={1}
+                >
                     {subtitle}
                 </Text>
             </View>
@@ -198,9 +222,17 @@ export function PrintViaWebToggle({
 export function PrinterBridgeSheetContent({
     visible,
     onClose,
+    scannerOpen: controlledScannerOpen,
+    onScannerOpenChange,
+    externalError,
+    onClearExternalError,
 }: {
     visible: boolean;
     onClose: () => void;
+    scannerOpen?: boolean;
+    onScannerOpenChange?: (open: boolean) => void;
+    externalError?: string | null;
+    onClearExternalError?: () => void;
 }) {
     const insets = useSafeAreaInsets();
     const paired = usePrintBridgeStore((s) => s.paired);
@@ -230,12 +262,27 @@ export function PrinterBridgeSheetContent({
         Platform.OS === 'ios' ? 'iPhone Counter' : 'Android Handheld',
     );
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
-    const [scannerOpen, setScannerOpen] = useState(false);
+    const [internalScannerOpen, setInternalScannerOpen] = useState(false);
+
+    const displayedError = errorMsg || externalError || null;
+    const clearAllErrors = () => {
+        setErrorMsg(null);
+        onClearExternalError?.();
+    };
+
+    const isScannerControlled = controlledScannerOpen !== undefined;
+    const scannerOpen = isScannerControlled ? controlledScannerOpen : internalScannerOpen;
+    const setScannerOpen = (next: boolean) => {
+        if (onScannerOpenChange) {
+            onScannerOpenChange(next);
+        } else {
+            setInternalScannerOpen(next);
+        }
+    };
 
     useEffect(() => {
         if (visible) {
             setErrorMsg(null);
-            setScannerOpen(false);
             refreshStatus();
         }
     }, [visible, refreshStatus]);
@@ -297,7 +344,7 @@ export function PrinterBridgeSheetContent({
                 ? 'Printer Changed — Re-pair'
                 : 'Unpaired';
 
-    if (scannerOpen) {
+    if (!isScannerControlled && scannerOpen) {
         return (
             <View style={styles.scannerFullWrap}>
                 <QRScanner
@@ -407,7 +454,7 @@ export function PrinterBridgeSheetContent({
                             </View>
                         </View>
 
-                        {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+                        {displayedError ? <Text style={styles.errorText}>{displayedError}</Text> : null}
 
                         <View style={styles.pairedActions}>
                             <TouchableOpacity
@@ -447,7 +494,7 @@ export function PrinterBridgeSheetContent({
                             style={[styles.scanQrBtn, pairing && { opacity: 0.6 }]}
                             onPress={() => {
                                 ReactNativeHapticFeedback.trigger('selection');
-                                setErrorMsg(null);
+                                clearAllErrors();
                                 setScannerOpen(true);
                             }}
                             disabled={pairing}
@@ -499,7 +546,7 @@ export function PrinterBridgeSheetContent({
                             maxLength={50}
                         />
 
-                        {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+                        {displayedError ? <Text style={styles.errorText}>{displayedError}</Text> : null}
 
                         <TouchableOpacity
                             style={[
@@ -525,22 +572,99 @@ export function PrinterBridgeSheetContent({
 }
 
 /**
+ * In-tree overlay for use inside screens that are already inside a Modal
+ * (avoids nested native Modal issues on iOS/Android).
+ */
+export function PrinterBridgeOverlay({
+    visible,
+    onClose,
+}: {
+    visible: boolean;
+    onClose: () => void;
+}) {
+    if (!visible) return null;
+    return (
+        <View style={styles.inTreeOverlay}>
+            <PrinterBridgeSheetContent visible={visible} onClose={onClose} />
+        </View>
+    );
+}
+
+/**
  * Global pairing & connection inspector sheet modal.
+ * Uses non-overlapping top-level Modals so QR Camera never opens inside a transparent Modal.
  */
 export function PrinterBridgeModal() {
     const visible = usePrintBridgeStore((s) => s.pairModalVisible);
     const closePairModal = usePrintBridgeStore((s) => s.closePairModal);
+    const pairWithQr = usePrintBridgeStore((s) => s.pairWithQr);
+    const [scannerOpen, setScannerOpen] = useState(false);
+    const [scanError, setScanError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!visible) {
+            setScannerOpen(false);
+            setScanError(null);
+        }
+    }, [visible]);
+
+    const handleGlobalQrScanned = async (rawValue: string) => {
+        const clean = String(rawValue || '').trim();
+        setScannerOpen(false);
+        if (!clean.startsWith('bhojantech://pair-printer?')) {
+            ReactNativeHapticFeedback.trigger('notificationError');
+            setScanError('That QR code is not a BhojanTech counter printer pairing code.');
+            return;
+        }
+        setScanError(null);
+        try {
+            await pairWithQr(
+                clean,
+                Platform.OS === 'ios' ? 'iPhone Counter' : 'Android Handheld',
+            );
+            ReactNativeHapticFeedback.trigger('notificationSuccess');
+        } catch (err: any) {
+            ReactNativeHapticFeedback.trigger('notificationError');
+            setScanError(err?.message || 'Could not pair using scanned QR code.');
+        }
+    };
 
     return (
-        <Modal
-            visible={visible}
-            transparent
-            statusBarTranslucent
-            animationType="slide"
-            onRequestClose={closePairModal}
-        >
-            <PrinterBridgeSheetContent visible={visible} onClose={closePairModal} />
-        </Modal>
+        <>
+            <Modal
+                visible={visible && !scannerOpen}
+                transparent
+                statusBarTranslucent
+                animationType="slide"
+                onRequestClose={closePairModal}
+            >
+                <PrinterBridgeSheetContent
+                    visible={visible && !scannerOpen}
+                    onClose={closePairModal}
+                    scannerOpen={scannerOpen}
+                    onScannerOpenChange={setScannerOpen}
+                    externalError={scanError}
+                    onClearExternalError={() => setScanError(null)}
+                />
+            </Modal>
+
+            <Modal
+                visible={visible && scannerOpen}
+                transparent={false}
+                presentationStyle="fullScreen"
+                animationType="slide"
+                onRequestClose={() => setScannerOpen(false)}
+            >
+                <QRScanner
+                    qrOnly
+                    allowSimulate={false}
+                    title="Scan Counter QR"
+                    subtitle="Point camera at the QR code under App Pairing on your counter PC"
+                    onScan={handleGlobalQrScanned}
+                    onClose={() => setScannerOpen(false)}
+                />
+            </Modal>
+        </>
     );
 }
 
@@ -819,6 +943,11 @@ const styles = StyleSheet.create({
     },
 
     pairForm: {},
+    inTreeOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        zIndex: 999,
+        elevation: 40,
+    },
     scannerFullWrap: {
         ...StyleSheet.absoluteFillObject,
         backgroundColor: '#000',

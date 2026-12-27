@@ -78,7 +78,10 @@ export const setupWebTerminal = async (req: AuthRequest, res: Response) => {
         ? terminalLabel.trim().slice(0, 60)
         : 'Counter Computer';
     const cleanPrinters = Array.isArray(availablePrinters)
-      ? availablePrinters.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).slice(0, 50)
+      ? availablePrinters
+          .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+          .map((p) => p.trim())
+          .slice(0, 50)
       : [];
 
     let terminal = await PrintTerminal.findOne({ restaurantId, terminalId: cleanTerminalId });
@@ -393,7 +396,7 @@ export const claimPrintJob = async (req: AuthRequest, res: Response) => {
 
     // Verify terminal still strictly binds to this exact printer
     const terminal = await PrintTerminal.findById(claimed.terminalDocId).lean() as any;
-    if (!terminal || !terminal.isActive || terminal.printerName !== claimed.printerName) {
+    if (!terminal || !terminal.isActive || (terminal.printerName || '').trim() !== (claimed.printerName || '').trim()) {
       await PrintJob.updateOne(
         { _id: claimed._id },
         {
@@ -411,6 +414,82 @@ export const claimPrintJob = async (req: AuthRequest, res: Response) => {
   } catch (err) {
     console.error('[PrintBridge] claimPrintJob error:', err);
     return res.status(500).json({ error: 'Failed to claim print job' });
+  }
+};
+
+export const getPendingPrintJobs = async (req: AuthRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const restaurantId = user.restaurantId;
+    const terminalId = String(req.query.terminalId || '').trim();
+    if (!restaurantId || !terminalId) {
+      return res.json({ jobs: [] });
+    }
+
+    const terminal = await PrintTerminal.findOne({
+      restaurantId,
+      terminalId,
+      isActive: true,
+    }).lean() as any;
+    if (!terminal) {
+      return res.json({ jobs: [] });
+    }
+
+    const branchAllowed = await canAccessBranch(user, terminal.branchId.toString());
+    if (!branchAllowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const cutoff = new Date(Date.now() - 2 * 60 * 1000);
+    const pendingJobs = await PrintJob.find({
+      restaurantId,
+      terminalDocId: terminal._id,
+      status: 'DISPATCHED',
+      createdAt: { $gte: cutoff },
+    })
+      .sort({ createdAt: 1 })
+      .limit(5)
+      .lean();
+
+    if (pendingJobs.length === 0) {
+      return res.json({ jobs: [] });
+    }
+
+    const [restaurant, branch] = await Promise.all([
+      Restaurant.findById(restaurantId).lean(),
+      Branch.findById(terminal.branchId).lean(),
+    ]);
+    if (!restaurant) {
+      return res.json({ jobs: [] });
+    }
+
+    const invoiceIds = pendingJobs.map((j: any) => j.invoiceId);
+    const invoices = await Invoice.find({ _id: { $in: invoiceIds }, restaurantId }).lean();
+    const invoiceMap = new Map(invoices.map((inv: any) => [inv._id.toString(), inv]));
+
+    const jobs = pendingJobs
+      .map((j: any) => {
+        const inv = invoiceMap.get(j.invoiceId.toString());
+        if (!inv) return null;
+        return {
+          jobId: j._id.toString(),
+          restaurantId: restaurantId.toString(),
+          branchId: terminal.branchId.toString(),
+          terminalId: terminal.terminalId,
+          terminalDocId: terminal._id.toString(),
+          printerName: j.printerName,
+          invoiceId: inv._id.toString(),
+          invoiceNumber: j.invoiceNumber,
+          requestedByName: j.requestedByName || 'Staff',
+          receiptData: buildReceiptDataForInvoice(inv, restaurant, branch),
+        };
+      })
+      .filter(Boolean);
+
+    return res.json({ jobs });
+  } catch (err) {
+    console.error('[PrintBridge] getPendingPrintJobs error:', err);
+    return res.status(500).json({ error: 'Failed to load pending print jobs' });
   }
 };
 

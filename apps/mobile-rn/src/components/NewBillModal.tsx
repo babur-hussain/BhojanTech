@@ -29,7 +29,7 @@ import { useBranchStore } from '../store/branchStore';
 import { useMenuStore } from '../store/menuStore';
 import { usePrintBridgeStore, type RemotePrintResult } from '../store/printBridgeStore';
 import {
-    PrinterBridgeSheetContent,
+    PrinterBridgeOverlay,
     PrinterStatusIconButton,
     PrintViaWebToggle,
 } from './PrinterBridgeControl';
@@ -282,6 +282,7 @@ export default function NewBillModal({
 }: NewBillModalProps) {
     const insets = useSafeAreaInsets();
     const user = useAuthStore((s) => s.user);
+    const branches = useBranchStore((s) => s.branches);
     const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
     const getActiveBranchId = useBranchStore((s) => s.getActiveBranchId);
     const { categories, items: menuItems, fetchMenu, isLoading: menuLoading } = useMenuStore();
@@ -1060,7 +1061,16 @@ export default function NewBillModal({
 
             // 2. KOT Only path (explicit kitchen order with idempotency protection)
             if (!settleNow) {
-                const branchId = getActiveBranchId();
+                const pbState = usePrintBridgeStore.getState();
+                const pairedBranchOk =
+                    pbState.printViaWebEnabled &&
+                    pbState.paired &&
+                    pbState.branchId &&
+                    branches.some((b) => b.id === pbState.branchId);
+                const branchId =
+                    selectedBranchId === 'all' && pairedBranchOk
+                        ? pbState.branchId!
+                        : getActiveBranchId();
                 const orderRes = await api<{ _id?: string; id?: string }>(
                     Endpoints.ORDER_TAKEAWAY,
                     {
@@ -1136,7 +1146,16 @@ export default function NewBillModal({
                         gstSlab: r.gstSlab,
                     })),
                 ];
-                const branchId = getActiveBranchId();
+                const pbState = usePrintBridgeStore.getState();
+                const pairedBranchOk =
+                    pbState.printViaWebEnabled &&
+                    pbState.paired &&
+                    pbState.branchId &&
+                    branches.some((b) => b.id === pbState.branchId);
+                const branchId =
+                    selectedBranchId === 'all' && pairedBranchOk
+                        ? pbState.branchId!
+                        : getActiveBranchId();
                 payRes = await billOffers.runPaymentWithIdempotency((idempotencyKey) =>
                     settleDirectBill(
                         {
@@ -3142,34 +3161,18 @@ export default function NewBillModal({
                                 </TouchableOpacity>
                             </View>
 
-                            <Modal
+                            <PrinterBridgeOverlay
                                 visible={localPrintSheetOpen}
-                                transparent
-                                statusBarTranslucent
-                                animationType="slide"
-                                onRequestClose={() => setLocalPrintSheetOpen(false)}
-                            >
-                                <PrinterBridgeSheetContent
-                                    visible={localPrintSheetOpen}
-                                    onClose={() => setLocalPrintSheetOpen(false)}
-                                />
-                            </Modal>
+                                onClose={() => setLocalPrintSheetOpen(false)}
+                            />
                         </View>
                     )}
                 </Modal>
 
-                <Modal
+                <PrinterBridgeOverlay
                     visible={localPrintSheetOpen && !receiptInvoice}
-                    transparent
-                    statusBarTranslucent
-                    animationType="slide"
-                    onRequestClose={() => setLocalPrintSheetOpen(false)}
-                >
-                    <PrinterBridgeSheetContent
-                        visible={localPrintSheetOpen && !receiptInvoice}
-                        onClose={() => setLocalPrintSheetOpen(false)}
-                    />
-                </Modal>
+                    onClose={() => setLocalPrintSheetOpen(false)}
+                />
             </View>
         </Modal>
     );

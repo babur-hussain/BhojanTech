@@ -407,7 +407,9 @@ export async function listPrinters(): Promise<string[]> {
     if (!connected) return [];
     const q = await getQZ();
     const printers: string[] = await q.printers.find();
-    return Array.isArray(printers) ? printers.filter(Boolean) : [];
+    return Array.isArray(printers)
+      ? Array.from(new Set(printers.map((p) => String(p || '').trim()).filter(Boolean)))
+      : [];
   } catch {
     return [];
   }
@@ -509,7 +511,7 @@ export function buildESCPOS(r: ReceiptData): string {
   // ── Header ────────────────────────────────────────────────────────────────
   s += ALIGN_C;
   s += BOLD_ON + DSIZE_ON;
-  s += line(r.restaurantName.toUpperCase());
+  s += line((r.restaurantName || 'Restaurant').toUpperCase());
   s += DSIZE_OFF + BOLD_OFF;
   if (r.address)  s += line(r.address);
   if (r.contactNumber) s += line(`Ph: ${r.contactNumber}`);
@@ -520,9 +522,9 @@ export function buildESCPOS(r: ReceiptData): string {
   s += dashes();
 
   // ── Meta ──────────────────────────────────────────────────────────────────
-  s += cols(`INV: ${r.invoiceNumber}`, r.date);
-  s += cols(`FOR: ${r.tableNumber || 'Takeaway'}`, r.time);
-  s += cols(`USR: ${r.waiterName || 'Staff'}`, `[${r.paymentMode}]`);
+  s += cols(`INV: ${r.invoiceNumber || ''}`, r.date || '');
+  s += cols(`FOR: ${r.tableNumber || 'Takeaway'}`, r.time || '');
+  s += cols(`USR: ${r.waiterName || 'Staff'}`, `[${r.paymentMode || 'CASH'}]`);
 
   // ── Customer block (booking receipts) ─────────────────────────────────────
   if (r.customerName) {
@@ -539,18 +541,19 @@ export function buildESCPOS(r: ReceiptData): string {
   s += dashes('-');
 
   // ── Line items ────────────────────────────────────────────────────────────
-  for (const item of r.items) {
+  for (const item of r.items || []) {
+    const baseName = item.name || 'Item';
     const name = item.variantName && item.variantName !== 'Regular'
-      ? `${item.name}(${item.variantName})`
-      : item.name;
+      ? `${baseName}(${item.variantName})`
+      : baseName;
 
     // Truncate to 24 chars for the name column
     const nameTrunc = name.length > 24 ? name.substring(0, 22) + '..' : name.padEnd(24);
-    const qty  = String(item.quantity).padStart(3);
-    const rate = String(Number(item.unitPrice).toFixed(dec > 0 ? dec : 0)).padStart(5);
-    const amt  = String(item.lineTotal.toFixed(dec)).padStart(7);
+    const qty  = String(item.quantity ?? 1).padStart(3);
+    const rate = String(Number(item.unitPrice || 0).toFixed(dec > 0 ? dec : 0)).padStart(5);
+    const amt  = String(Number(item.lineTotal || 0).toFixed(dec)).padStart(7);
     s += line(`${nameTrunc}${qty}${rate}${amt}`);
-    if (r.taxMode !== 'NONE' && item.gstSlab > 0) {
+    if (r.taxMode !== 'NONE' && Number(item.gstSlab || 0) > 0) {
       s += line(`  ${taxLabel}@${item.gstSlab}%`);
     }
   }
@@ -558,51 +561,61 @@ export function buildESCPOS(r: ReceiptData): string {
   s += dashes();
 
   // ── Totals ────────────────────────────────────────────────────────────────
-  s += cols('Sub-total', fmt(r.subtotal));
-  if (r.discountFlat > 0) s += cols('Discount', `-${fmt(r.discountFlat)}`);
-  if (r.serviceCharge && r.serviceCharge > 0) {
-    s += cols(r.serviceChargeLabel || 'Service Charge', fmt(r.serviceCharge));
+  const subtotal = Number(r.subtotal || 0);
+  const discountFlat = Number(r.discountFlat || 0);
+  const serviceCharge = Number(r.serviceCharge || 0);
+  const totalGST = Number(r.totalGST || 0);
+  const roundOff = Number(r.roundOff || 0);
+  const grandTotal = Number(r.grandTotal || 0);
+
+  s += cols('Sub-total', fmt(subtotal));
+  if (discountFlat > 0) s += cols('Discount', `-${fmt(discountFlat)}`);
+  if (serviceCharge > 0) {
+    s += cols(r.serviceChargeLabel || 'Service Charge', fmt(serviceCharge));
   }
-  if (r.totalGST > 0) {
-    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
+  if (totalGST > 0) {
+    s += cols(`Total ${taxLabel}`, fmt(totalGST));
   }
-  if (r.roundOff !== 0)   s += cols('Round-off', `${r.roundOff > 0 ? '+' : '-'}${fmt(Math.abs(r.roundOff))}`);
+  if (roundOff !== 0)   s += cols('Round-off', `${roundOff > 0 ? '+' : '-'}${fmt(Math.abs(roundOff))}`);
   s += dashes('-');
   s += BOLD_ON;
-  s += cols('TOTAL PAYABLE', fmt(r.grandTotal));
+  s += cols('TOTAL PAYABLE', fmt(grandTotal));
   s += BOLD_OFF;
 
   // ── Deposit / Balance (booking-specific) ──────────────────────────────────
   if (r.depositPaid !== undefined && r.depositPaid > 0) {
     s += dashes('-');
     s += cols('Advance Paid', fmt(r.depositPaid));
-    const bal = r.balanceDue ?? (r.grandTotal - r.depositPaid);
+    const bal = r.balanceDue ?? (grandTotal - r.depositPaid);
     s += BOLD_ON + cols('BALANCE DUE', fmt(Math.max(0, bal))) + BOLD_OFF;
   }
   s += dashes();
 
   // ── Tax Breakup ───────────────────────────────────────────────────────────
-  if (r.taxMode !== 'NONE' && Array.isArray(r.taxBreakup) && r.taxBreakup.length > 0 && r.totalGST > 0) {
+  const gstBreakup = Array.isArray(r.gstBreakup) ? r.gstBreakup : [];
+  if (r.taxMode !== 'NONE' && Array.isArray(r.taxBreakup) && r.taxBreakup.length > 0 && totalGST > 0) {
     s += ALIGN_C + BOLD_ON + line(`${taxLabel.toUpperCase()} SUMMARY`) + BOLD_OFF + ALIGN_L;
     s += line('Rate  Taxable       Tax          Total');
     s += dashes('-');
     for (const tb of r.taxBreakup) {
-      s += line(`${String(tb.rate + '%').padEnd(6)}${tb.taxableAmount.toFixed(dec).padEnd(14)}${tb.taxAmount.toFixed(dec).padEnd(13)}${tb.total.toFixed(dec)}`);
+      s += line(`${String(tb.rate + '%').padEnd(6)}${Number(tb.taxableAmount || 0).toFixed(dec).padEnd(14)}${Number(tb.taxAmount || 0).toFixed(dec).padEnd(13)}${Number(tb.total || 0).toFixed(dec)}`);
       for (const c of tb.components || []) {
-        s += line(`  ${c.name} (${c.rate}%): ${fmt(c.amount)}`);
+        s += line(`  ${c.name} (${c.rate}%): ${fmt(Number(c.amount || 0))}`);
       }
     }
-    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
+    s += cols(`Total ${taxLabel}`, fmt(totalGST));
     s += dashes();
-  } else if (r.gstBreakup.length > 0 && r.totalGST > 0) {
+  } else if (gstBreakup.length > 0 && totalGST > 0) {
     s += ALIGN_C + BOLD_ON + line('TAX SUMMARY') + BOLD_OFF + ALIGN_L;
     s += line('Slab  Taxable   CGST   SGST   Total');
     s += dashes('-');
-    for (const g of r.gstBreakup) {
-      const row = `${String(g.slab + '%').padEnd(6)}${String(g.taxableAmount.toFixed(dec)).padEnd(10)}${String(g.cgst.toFixed(dec)).padEnd(7)}${String(g.sgst.toFixed(dec)).padEnd(7)}${(g.cgst + g.sgst).toFixed(dec)}`;
+    for (const g of gstBreakup) {
+      const cgst = Number(g.cgst || 0);
+      const sgst = Number(g.sgst || 0);
+      const row = `${String(g.slab + '%').padEnd(6)}${String(Number(g.taxableAmount || 0).toFixed(dec)).padEnd(10)}${String(cgst.toFixed(dec)).padEnd(7)}${String(sgst.toFixed(dec)).padEnd(7)}${(cgst + sgst).toFixed(dec)}`;
       s += line(row);
     }
-    s += cols(`Total ${taxLabel}`, fmt(r.totalGST));
+    s += cols(`Total ${taxLabel}`, fmt(totalGST));
     s += dashes();
   }
 
@@ -613,16 +626,18 @@ export function buildESCPOS(r: ReceiptData): string {
   }
 
   // ── Amount in words ───────────────────────────────────────────────────────
-  s += ALIGN_C;
-  s += line(r.amountInWords);
+  if (r.amountInWords) {
+    s += ALIGN_C;
+    s += line(r.amountInWords);
+  }
 
   // ── UPI QR (ESC/POS model-2 QR command, INR only) ────────────────────────
   if (r.upiId && cur === 'INR') {
     // If deposit was paid, QR should be for balance due only
     const qrAmount = (r.depositPaid && r.depositPaid > 0)
-      ? Math.max(0, r.grandTotal - r.depositPaid)
-      : r.grandTotal;
-    const upiString = `upi://pay?pa=${encodeURIComponent(r.upiId.trim())}&pn=${encodeURIComponent(r.restaurantName)}&am=${Number(qrAmount).toFixed(2)}&cu=INR`;
+      ? Math.max(0, grandTotal - r.depositPaid)
+      : grandTotal;
+    const upiString = `upi://pay?pa=${encodeURIComponent(r.upiId.trim())}&pn=${encodeURIComponent(r.restaurantName || 'Restaurant')}&am=${Number(qrAmount).toFixed(2)}&cu=INR`;
     const upiLen = upiString.length;
     const pL = upiLen & 0xFF;
     const pH = (upiLen >> 8) & 0xFF;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -35,8 +35,7 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
     printers,
     discovering,
     saving,
-    discoverPrinters,
-    checkQZStatus,
+    probeQZForPairing,
     setupTerminal,
     rotatePairCode,
     togglePairing,
@@ -47,6 +46,7 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
   const [printerName, setPrinterName] = useState<string>('');
   const [terminalLabel, setTerminalLabel] = useState<string>('Counter PC');
   const [copied, setCopied] = useState(false);
+  const [formDirty, setFormDirty] = useState(false);
 
   const kitchenPrinter = useMemo(
     () => localStorage.getItem('qz_kitchen_printer') || '',
@@ -59,24 +59,44 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
     }
   }, [branches.length, fetchBranches]);
 
+  const didProbeRef = useRef(false);
+  useEffect(() => {
+    if (didProbeRef.current) return;
+    didProbeRef.current = true;
+    if (!qzConnected) {
+      probeQZForPairing().catch(() => {});
+    }
+  }, [qzConnected, probeQZForPairing]);
+
   useEffect(() => {
     if (terminal) {
-      setBranchId(terminal.branchId);
-      setPrinterName(terminal.printerName || '');
-      setTerminalLabel(terminal.terminalLabel || 'Counter PC');
+      if (!formDirty) {
+        setBranchId(terminal.branchId);
+        setPrinterName(terminal.printerName || '');
+        setTerminalLabel(terminal.terminalLabel || 'Counter PC');
+      }
       return;
     }
     const fallbackBranch =
       (selectedBranchId && selectedBranchId !== 'all' ? selectedBranchId : '') ||
       user?.branchId ||
       (branches.length === 1 ? branches[0]._id : '');
-    if (fallbackBranch) setBranchId(fallbackBranch);
+    if (fallbackBranch) setBranchId((prev) => prev || fallbackBranch);
 
     const savedReceipt = localStorage.getItem('qz_receipt_printer') || '';
     if (savedReceipt) {
       setPrinterName((prev) => prev || savedReceipt);
     }
-  }, [terminal, selectedBranchId, user?.branchId, branches]);
+  }, [
+    terminal?.id,
+    terminal?.branchId,
+    terminal?.printerName,
+    terminal?.terminalLabel,
+    formDirty,
+    selectedBranchId,
+    user?.branchId,
+    branches,
+  ]);
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +114,7 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
         printerName: printerName.trim(),
         terminalLabel: terminalLabel.trim() || 'Counter PC',
       });
+      setFormDirty(false);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Could not save printer pairing setup.');
     }
@@ -163,15 +184,14 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
         <div className="flex items-center gap-2 min-w-0">
           {qzConnected ? <Wifi size={15} /> : <WifiOff size={15} />}
           <span className="font-semibold truncate">
-            {qzConnected ? 'QZ Tray connected on this computer' : 'QZ Tray offline on this computer'}
+            {qzConnected
+              ? `QZ Tray active (${printers.length} printer${printers.length === 1 ? '' : 's'})`
+              : 'QZ Tray offline on this computer'}
           </span>
         </div>
         <button
           type="button"
-          onClick={async () => {
-            const ok = await checkQZStatus(true);
-            if (ok) await discoverPrinters();
-          }}
+          onClick={() => probeQZForPairing()}
           disabled={discovering}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/[0.08] text-[11px] font-semibold text-[#1D1D1F] hover:bg-gray-50 shrink-0 disabled:opacity-50"
         >
@@ -190,7 +210,10 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
             <input
               type="text"
               value={terminalLabel}
-              onChange={(e) => setTerminalLabel(e.target.value)}
+              onChange={(e) => {
+                setFormDirty(true);
+                setTerminalLabel(e.target.value);
+              }}
               maxLength={60}
               placeholder="e.g. Front Counter PC"
               className="w-full px-3 py-2 rounded-xl border border-black/[0.09] bg-white text-xs font-medium text-[#1D1D1F] focus:ring-2 focus:ring-maroon/20 focus:border-maroon outline-none"
@@ -203,7 +226,10 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
             </label>
             <select
               value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
+              onChange={(e) => {
+                setFormDirty(true);
+                setBranchId(e.target.value);
+              }}
               disabled={branches.length <= 1 && Boolean(branchId)}
               className="w-full px-3 py-2 rounded-xl border border-black/[0.09] bg-white text-xs font-medium text-[#1D1D1F] focus:ring-2 focus:ring-maroon/20 focus:border-maroon outline-none disabled:bg-gray-50"
             >
@@ -224,7 +250,7 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
             </label>
             <button
               type="button"
-              onClick={() => discoverPrinters()}
+              onClick={() => probeQZForPairing()}
               disabled={discovering}
               className="text-[11px] font-semibold text-maroon hover:underline"
             >
@@ -234,10 +260,18 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
           {printers.length > 0 ? (
             <select
               value={printerName}
-              onChange={(e) => setPrinterName(e.target.value)}
+              onChange={(e) => {
+                setFormDirty(true);
+                setPrinterName(e.target.value);
+              }}
               className="w-full px-3 py-2 rounded-xl border border-black/[0.09] bg-white text-xs font-mono text-[#1D1D1F] focus:ring-2 focus:ring-maroon/20 focus:border-maroon outline-none"
             >
               <option value="">— Select exact printer —</option>
+              {printerName.trim() && !printers.includes(printerName.trim()) && (
+                <option value={printerName.trim()}>
+                  {printerName.trim()} (Not detected on this PC)
+                </option>
+              )}
               {printers.map((p) => (
                 <option key={p} value={p}>
                   {p}
@@ -249,10 +283,20 @@ export default function PrintBridgePanel({ compact = false, onClose }: PrintBrid
             <input
               type="text"
               value={printerName}
-              onChange={(e) => setPrinterName(e.target.value)}
+              onChange={(e) => {
+                setFormDirty(true);
+                setPrinterName(e.target.value);
+              }}
               placeholder="e.g. EPSON TM-T88V"
               className="w-full px-3 py-2 rounded-xl border border-black/[0.09] bg-white text-xs font-mono text-[#1D1D1F] focus:ring-2 focus:ring-maroon/20 focus:border-maroon outline-none"
             />
+          )}
+
+          {qzConnected && printers.length > 0 && printerName.trim() && !printers.includes(printerName.trim()) && (
+            <p className="mt-1.5 text-[11px] text-rose-700 bg-rose-50 border border-rose-200/80 rounded-lg px-2.5 py-1.5">
+              &ldquo;{printerName.trim()}&rdquo; was not found on this computer. Pick one of the
+              detected printers above and click Update Printer so mobile prints work.
+            </p>
           )}
 
           {printerMatchesKitchen && (

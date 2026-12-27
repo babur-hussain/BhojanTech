@@ -80,6 +80,7 @@ interface PrintBridgeContextValue {
   saving: boolean;
   discoverPrinters: () => Promise<string[]>;
   checkQZStatus: (manual?: boolean) => Promise<boolean>;
+  probeQZForPairing: () => Promise<boolean>;
   refreshStatus: () => Promise<void>;
   setupTerminal: (input: {
     branchId: string;
@@ -95,9 +96,10 @@ const PrintBridgeContext = createContext<PrintBridgeContextValue | null>(null);
 
 export function PrintBridgeProvider({ children }: { children: React.ReactNode }) {
   const { user, accessToken } = useAuth();
-  const { subscribe, emit, getSocketId } = useSocket();
+  const { subscribe, emit, getSocketId, isConnected } = useSocket();
   const {
     qzConnected,
+    checking: qzChecking,
     printers,
     discovering,
     checkStatus: checkQZStatus,
@@ -117,9 +119,19 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
   terminalRef.current = terminal;
   const qzConnectedRef = useRef<boolean>(qzConnected);
   qzConnectedRef.current = qzConnected;
+  const qzAutoProbedRef = useRef(false);
+  const processingJobsRef = useRef<Set<string>>(new Set());
 
   const applyServerResponse = useCallback((data: any) => {
-    setTerminal(data?.terminal || null);
+    const nextTerminal: WebTerminalInfo | null = data?.terminal || null;
+    setTerminal(nextTerminal);
+    if (nextTerminal?.printerName) {
+      try {
+        localStorage.setItem('qz_receipt_printer', nextTerminal.printerName);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
     setPairedDevices(Array.isArray(data?.pairedDevices) ? data.pairedDevices : []);
     setRecentJobs(Array.isArray(data?.recentJobs) ? data.recentJobs : []);
   }, []);
@@ -143,7 +155,19 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
     refreshStatus();
   }, [refreshStatus]);
 
-  // Sync QZ printer list & report state whenever terminal or QZ changes
+  const emitTerminalState = useCallback(
+    (connectedFlag: boolean, printerList: string[]) => {
+      if (!terminalRef.current || !isConnected()) return;
+      emit('print_bridge:register_terminal', {
+        terminalId,
+        qzConnected: connectedFlag,
+        availablePrinters: connectedFlag ? printerList : [],
+      });
+    },
+    [emit, isConnected, terminalId]
+  );
+
+  // Sync QZ printer list & immediately report state to backend
   const syncQZPresence = useCallback(
     async (fetchList: boolean) => {
       if (!terminalRef.current) return;
@@ -151,33 +175,68 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
       if (fetchList && qzConnectedRef.current) {
         latestPrinters = await discoverPrinters().catch(() => printersRef.current);
       }
-      emit('print_bridge:qz_state', {
-        terminalId,
-        qzConnected: qzConnectedRef.current,
-        availablePrinters: qzConnectedRef.current ? latestPrinters : [],
-      });
+      if (isConnected()) {
+        emit('print_bridge:qz_state', {
+          terminalId,
+          qzConnected: qzConnectedRef.current,
+          availablePrinters: qzConnectedRef.current ? latestPrinters : [],
+        });
+      }
     },
-    [discoverPrinters, emit, terminalId]
+    [discoverPrinters, emit, isConnected, terminalId]
   );
 
+  const probeQZForPairing = useCallback(async (): Promise<boolean> => {
+    const ok = qzConnectedRef.current || (await checkQZStatus(true));
+    let list = printersRef.current;
+    if (ok) {
+      list = await discoverPrinters().catch(() => printersRef.current);
+    }
+    if (terminalRef.current && isConnected()) {
+      emit('print_bridge:qz_state', {
+        terminalId,
+        qzConnected: ok,
+        availablePrinters: ok ? list : [],
+      });
+    }
+    return ok;
+  }, [checkQZStatus, discoverPrinters, emit, isConnected, terminalId]);
+
   const hasTerminal = Boolean(terminal);
+  const terminalPrinterName = terminal?.printerName || '';
+
+  // Auto-probe QZ Tray once when a configured terminal is loaded
+  useEffect(() => {
+    if (!hasTerminal || !terminalPrinterName) return;
+    if (qzConnected) {
+      qzAutoProbedRef.current = true;
+      return;
+    }
+    if (!qzAutoProbedRef.current && !qzChecking) {
+      qzAutoProbedRef.current = true;
+      probeQZForPairing();
+    }
+  }, [hasTerminal, terminalPrinterName, qzConnected, qzChecking, probeQZForPairing]);
 
   useEffect(() => {
     if (!hasTerminal) return;
-    emit('print_bridge:register_terminal', {
-      terminalId,
-      qzConnected,
-      availablePrinters: qzConnected ? printersRef.current : [],
-    });
+    emitTerminalState(qzConnected, printersRef.current);
     if (qzConnected) {
       syncQZPresence(true);
     }
-  }, [hasTerminal, qzConnected, emit, terminalId, syncQZPresence]);
+  }, [hasTerminal, qzConnected, emitTerminalState, syncQZPresence]);
+
+  // Keep server synced whenever printers array changes while QZ is connected
+  useEffect(() => {
+    if (!hasTerminal || !qzConnected) return;
+    emitTerminalState(true, printers);
+  }, [hasTerminal, qzConnected, printers, emitTerminalState]);
 
   // 25s presence heartbeat so mobile status remains accurate while counter PC tab stays open
   useEffect(() => {
     if (!hasTerminal) return;
     const timer = setInterval(() => {
+      if (!isConnected()) return;
       emit('print_bridge:qz_state', {
         terminalId,
         qzConnected: qzConnectedRef.current,
@@ -185,9 +244,80 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
       });
     }, 25_000);
     return () => clearInterval(timer);
-  }, [hasTerminal, emit, terminalId]);
+  }, [hasTerminal, emit, isConnected, terminalId]);
 
-  // Re-register terminal room on socket reconnect
+  const processIncomingJob = useCallback(
+    async (job: any) => {
+      if (!job || job.terminalId !== terminalId || !job.jobId) return;
+      const currentTerminal = terminalRef.current;
+      if (
+        !currentTerminal ||
+        (job.printerName || '').trim() !== (currentTerminal.printerName || '').trim()
+      ) {
+        return;
+      }
+      if (processingJobsRef.current.has(job.jobId)) return;
+      processingJobsRef.current.add(job.jobId);
+
+      try {
+        try {
+          await api.post(`/print-bridge/jobs/${job.jobId}/claim`, {
+            terminalId,
+            socketId: getSocketId(),
+          });
+        } catch (claimErr: any) {
+          if (claimErr?.response?.status === 409) {
+            return;
+          }
+          return;
+        }
+
+        try {
+          await printExactReceiptViaQZ(job.receiptData, job.printerName);
+          await api.post(`/print-bridge/jobs/${job.jobId}/complete`, {
+            terminalId,
+            success: true,
+          });
+          toast.success(
+            `Printed ${job.invoiceNumber} from ${job.requestedByName || 'Mobile App'} on ${job.printerName}`
+          );
+        } catch (printErr: any) {
+          const message = printErr?.message || 'Failed to print on counter printer';
+          await api
+            .post(`/print-bridge/jobs/${job.jobId}/complete`, {
+              terminalId,
+              success: false,
+              errorMessage: message,
+            })
+            .catch(() => {});
+          toast.error(`Mobile print failed (${job.invoiceNumber}): ${message}`);
+        } finally {
+          refreshStatus();
+        }
+      } finally {
+        processingJobsRef.current.delete(job.jobId);
+      }
+    },
+    [terminalId, getSocketId, refreshStatus]
+  );
+
+  // Pull any missed DISPATCHED jobs over REST on reconnect / tab wake / QZ reconnect
+  const syncPendingJobs = useCallback(async () => {
+    if (!terminalRef.current || !qzConnectedRef.current) return;
+    try {
+      const res = await api.get('/print-bridge/terminal/pending-jobs', {
+        params: { terminalId },
+      });
+      const jobs = Array.isArray(res.data?.jobs) ? res.data.jobs : [];
+      for (const job of jobs) {
+        await processIncomingJob(job);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  }, [terminalId, processIncomingJob]);
+
+  // Re-register terminal room on socket reconnect and recover missed jobs
   useEffect(() => {
     const unsubConnect = subscribe('connect', () => {
       if (terminalRef.current) {
@@ -196,67 +326,39 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
           qzConnected: qzConnectedRef.current,
           availablePrinters: qzConnectedRef.current ? printersRef.current : [],
         });
+        syncPendingJobs();
       }
     });
     const unsubUpdated = subscribe('print_bridge:terminal_updated', () => {
       refreshStatus();
     });
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && terminalRef.current) {
+        emitTerminalState(qzConnectedRef.current, printersRef.current);
+        syncPendingJobs();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       unsubConnect();
       unsubUpdated();
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [subscribe, emit, terminalId, refreshStatus]);
+  }, [subscribe, emit, terminalId, refreshStatus, emitTerminalState, syncPendingJobs]);
+
+  useEffect(() => {
+    if (hasTerminal && qzConnected) {
+      syncPendingJobs();
+    }
+  }, [hasTerminal, qzConnected, syncPendingJobs]);
 
   // Handle incoming remote print jobs cleanly with atomic claim & zero fallback misprints
   useEffect(() => {
-    const unsubJob = subscribe('print_bridge:job', async (job: any) => {
-      if (!job || job.terminalId !== terminalId) return;
-      const currentTerminal = terminalRef.current;
-      if (!currentTerminal || job.printerName !== currentTerminal.printerName) {
-        return;
-      }
-
-      try {
-        await api.post(`/print-bridge/jobs/${job.jobId}/claim`, {
-          terminalId,
-          socketId: getSocketId(),
-        });
-      } catch (claimErr: any) {
-        if (claimErr?.response?.status === 409) {
-          // Already claimed by another open tab on this computer — skip silently
-          return;
-        }
-        return;
-      }
-
-      try {
-        await printExactReceiptViaQZ(job.receiptData, job.printerName);
-        await api.post(`/print-bridge/jobs/${job.jobId}/complete`, {
-          terminalId,
-          success: true,
-        });
-        toast.success(
-          `Printed ${job.invoiceNumber} from ${job.requestedByName || 'Mobile App'} on ${job.printerName}`
-        );
-      } catch (printErr: any) {
-        const message = printErr?.message || 'Failed to print on counter printer';
-        await api
-          .post(`/print-bridge/jobs/${job.jobId}/complete`, {
-            terminalId,
-            success: false,
-            errorMessage: message,
-          })
-          .catch(() => {});
-        toast.error(`Mobile print failed (${job.invoiceNumber}): ${message}`);
-      } finally {
-        refreshStatus();
-      }
-    });
-
+    const unsubJob = subscribe('print_bridge:job', processIncomingJob);
     return () => {
       unsubJob();
     };
-  }, [subscribe, terminalId, getSocketId, refreshStatus]);
+  }, [subscribe, processIncomingJob]);
 
   const setupTerminal = useCallback(
     async ({
@@ -270,30 +372,37 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
     }) => {
       setSaving(true);
       try {
+        const ok = qzConnectedRef.current || (await checkQZStatus(false));
         let latestPrinters = printersRef.current;
-        if (qzConnectedRef.current && latestPrinters.length === 0) {
+        if (ok && latestPrinters.length === 0) {
           latestPrinters = await discoverPrinters().catch(() => []);
+        }
+        const trimmedPrinter = printerName.trim();
+        try {
+          if (trimmedPrinter) localStorage.setItem('qz_receipt_printer', trimmedPrinter);
+        } catch {
+          // ignore
         }
         const res = await api.post('/print-bridge/terminal/setup', {
           terminalId,
           branchId,
-          printerName,
+          printerName: trimmedPrinter,
           terminalLabel,
-          qzConnected: qzConnectedRef.current,
-          availablePrinters: qzConnectedRef.current ? latestPrinters : [],
+          qzConnected: ok,
+          availablePrinters: ok ? latestPrinters : [],
         });
         applyServerResponse(res.data);
         emit('print_bridge:register_terminal', {
           terminalId,
-          qzConnected: qzConnectedRef.current,
-          availablePrinters: qzConnectedRef.current ? latestPrinters : [],
+          qzConnected: ok,
+          availablePrinters: ok ? latestPrinters : [],
         });
         toast.success('Counter printer configured & pair code ready');
       } finally {
         setSaving(false);
       }
     },
-    [terminalId, discoverPrinters, applyServerResponse, emit]
+    [terminalId, checkQZStatus, discoverPrinters, applyServerResponse, emit]
   );
 
   const rotatePairCode = useCallback(
@@ -359,6 +468,7 @@ export function PrintBridgeProvider({ children }: { children: React.ReactNode })
         saving,
         discoverPrinters,
         checkQZStatus,
+        probeQZForPairing,
         refreshStatus,
         setupTerminal,
         rotatePairCode,

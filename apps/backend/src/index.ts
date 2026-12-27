@@ -326,6 +326,7 @@ io.on('connection', (socket) => {
       if (Array.isArray(data?.availablePrinters)) {
         terminal.availablePrinters = data.availablePrinters
           .filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0)
+          .map((p: string) => p.trim())
           .slice(0, 50);
       }
       terminal.isOnline = true;
@@ -381,6 +382,7 @@ io.on('connection', (socket) => {
       if (Array.isArray(data?.availablePrinters)) {
         terminal.availablePrinters = data.availablePrinters
           .filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0)
+          .map((p: string) => p.trim())
           .slice(0, 50);
       }
       terminal.isOnline = true;

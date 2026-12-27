@@ -285,10 +285,10 @@ export const usePrintBridgeStore = create<PrintBridgeState>((set, get) => ({
         set({ pairing: true });
         try {
             if (deviceId) {
-                await api(Endpoints.PRINT_BRIDGE_UNPAIR, {
-                    method: 'DELETE',
-                    body: { mobileDeviceId: deviceId },
-                });
+                await api(
+                    `${Endpoints.PRINT_BRIDGE_UNPAIR}?mobileDeviceId=${encodeURIComponent(deviceId)}`,
+                    { method: 'DELETE' },
+                );
             }
             set({ ...DEFAULT_DISCONNECTED, printViaWebEnabled: false });
             AsyncStorage.setItem(PRINT_PREF_KEY, '0').catch(() => {});
@@ -364,7 +364,7 @@ export const usePrintBridgeStore = create<PrintBridgeState>((set, get) => ({
             }
 
             // Wait briefly for Web computer QZ ACK (socket push + quick poll fallback)
-            const waitMs = opts?.waitForAckMs ?? 6500;
+            const waitMs = opts?.waitForAckMs ?? 8000;
             const ackResult = await new Promise<RemotePrintResult>((resolve) => {
                 let settled = false;
                 const finish = (res: RemotePrintResult) => {
@@ -378,7 +378,7 @@ export const usePrintBridgeStore = create<PrintBridgeState>((set, get) => ({
 
                 pendingJobWaiters.set(dispatch.jobId, { resolve: finish });
 
-                const pollTimer = setInterval(async () => {
+                const checkJob = async (isFinal = false) => {
                     try {
                         const job = await api<{
                             status: string;
@@ -392,7 +392,9 @@ export const usePrintBridgeStore = create<PrintBridgeState>((set, get) => ({
                                 printerName: dispatch.printerName,
                                 terminalLabel: dispatch.terminalLabel,
                             });
-                        } else if (job.status === 'FAILED') {
+                            return true;
+                        }
+                        if (job.status === 'FAILED') {
                             finish({
                                 success: false,
                                 jobId: dispatch.jobId,
@@ -400,20 +402,49 @@ export const usePrintBridgeStore = create<PrintBridgeState>((set, get) => ({
                                 printerName: dispatch.printerName,
                                 errorMessage: job.errorMessage || 'Counter printer rejected job',
                             });
+                            return true;
+                        }
+                        if (isFinal) {
+                            if (job.status === 'PRINTING') {
+                                finish({
+                                    success: true,
+                                    jobId: dispatch.jobId,
+                                    invoiceNumber: dispatch.invoiceNumber,
+                                    printerName: dispatch.printerName,
+                                    terminalLabel: dispatch.terminalLabel,
+                                });
+                            } else {
+                                get().refreshStatus();
+                                finish({
+                                    success: false,
+                                    jobId: dispatch.jobId,
+                                    invoiceNumber: dispatch.invoiceNumber,
+                                    printerName: dispatch.printerName,
+                                    errorMessage:
+                                        'Counter computer did not pick up the print job. Check that BhojanTech Web and QZ Tray are open.',
+                                });
+                            }
                         }
                     } catch {
-                        // ignore transient poll failure
+                        if (isFinal) {
+                            finish({
+                                success: false,
+                                jobId: dispatch.jobId,
+                                invoiceNumber: dispatch.invoiceNumber,
+                                printerName: dispatch.printerName,
+                                errorMessage: 'Could not confirm print completion with counter PC.',
+                            });
+                        }
                     }
-                }, 1400);
+                    return false;
+                };
+
+                const pollTimer = setInterval(() => {
+                    checkJob(false);
+                }, 1100);
 
                 const timeoutTimer = setTimeout(() => {
-                    finish({
-                        success: true,
-                        jobId: dispatch.jobId,
-                        invoiceNumber: dispatch.invoiceNumber,
-                        printerName: dispatch.printerName,
-                        terminalLabel: dispatch.terminalLabel,
-                    });
+                    checkJob(true);
                 }, waitMs);
             });
 

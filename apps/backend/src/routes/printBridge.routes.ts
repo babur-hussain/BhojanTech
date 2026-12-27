@@ -37,6 +37,7 @@ const WEB_TERMINAL_PERMS = [
 ];
 router.post('/terminal/setup', requirePermission(WEB_TERMINAL_PERMS), printBridgeCtrl.setupWebTerminal);
 router.get('/terminal/status', requirePermission(WEB_TERMINAL_PERMS), printBridgeCtrl.getWebTerminalStatus);
+router.get('/terminal/pending-jobs', requirePermission(WEB_TERMINAL_PERMS), printBridgeCtrl.getPendingPrintJobs);
 router.post('/terminal/rotate-code', requirePermission(WEB_TERMINAL_PERMS), printBridgeCtrl.rotatePairCode);
 router.post('/terminal/toggle-pairing', requirePermission(WEB_TERMINAL_PERMS), printBridgeCtrl.toggleTerminalPairing);
 router.delete('/terminal/pairings/:pairingId', requirePermission(WEB_TERMINAL_PERMS), printBridgeCtrl.revokeMobilePairing);

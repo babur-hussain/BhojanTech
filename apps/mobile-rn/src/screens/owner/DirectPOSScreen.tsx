@@ -24,7 +24,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useBranchStore } from '../../store/branchStore';
 import { useMenuStore } from '../../store/menuStore';
 import { usePrintBridgeStore } from '../../store/printBridgeStore';
-import { PrintViaWebToggle } from '../../components/PrinterBridgeControl';
+import { PrinterBridgeOverlay, PrintViaWebToggle } from '../../components/PrinterBridgeControl';
 import {
     ConsentCapture,
     LoyaltyPanel,
@@ -148,6 +148,7 @@ export default function DirectPOSScreen() {
 
     const [cart, setCart] = useState<Record<string, CartEntry>>({});
     const [checkoutVisible, setCheckoutVisible] = useState(false);
+    const [localPairOpen, setLocalPairOpen] = useState(false);
     const [customerName, setCustomerName] = useState('');
     const [customerPhone, setCustomerPhone] = useState('');
     const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
@@ -331,8 +332,17 @@ export default function DirectPOSScreen() {
                     priceAtOrderTime: c.priceINR,
                 }));
 
+            const pbState = usePrintBridgeStore.getState();
+            const branchesList = useBranchStore.getState().branches;
             const branchParam =
-                selectedBranchId && selectedBranchId !== 'all' ? selectedBranchId : undefined;
+                selectedBranchId && selectedBranchId !== 'all'
+                    ? selectedBranchId
+                    : pbState.printViaWebEnabled &&
+                        pbState.paired &&
+                        pbState.branchId &&
+                        branchesList.some((b) => b.id === pbState.branchId)
+                      ? pbState.branchId
+                      : undefined;
 
             let createdInvoiceId: string | null = null;
             let createdInvoiceNum: string | null = null;
@@ -918,7 +928,10 @@ export default function DirectPOSScreen() {
                             />
                         </View>
 
-                        <PrintViaWebToggle disabled={submitting} />
+                        <PrintViaWebToggle
+                            disabled={submitting}
+                            onPairPress={() => setLocalPairOpen(true)}
+                        />
 
                         <View style={styles.totalBar}>
                             <View>
@@ -955,6 +968,11 @@ export default function DirectPOSScreen() {
                             </TouchableOpacity>
                         </View>
                     </View>
+
+                    <PrinterBridgeOverlay
+                        visible={localPairOpen}
+                        onClose={() => setLocalPairOpen(false)}
+                    />
                 </KeyboardAvoidingView>
             </Modal>
         </View>

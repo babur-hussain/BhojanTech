@@ -275,16 +275,21 @@ export async function computeMobileBridgeStatus(
 
   const webOnline = await isTerminalLive(terminal);
   const qzConnected = Boolean(webOnline && terminal.qzConnected);
+  const pairingPrinter = (pairing.printerName || '').trim();
+  const terminalPrinter = (terminal.printerName || '').trim();
+  const normalizedAvailable = Array.isArray(terminal.availablePrinters)
+    ? terminal.availablePrinters.map((p) => String(p || '').trim()).filter(Boolean)
+    : [];
+
   const printerMatch = Boolean(
-    pairing.printerName &&
-      terminal.printerName &&
-      pairing.printerName === terminal.printerName
+    pairingPrinter &&
+      terminalPrinter &&
+      pairingPrinter === terminalPrinter
   );
   const printerInstalled = Boolean(
     qzConnected &&
       printerMatch &&
-      Array.isArray(terminal.availablePrinters) &&
-      terminal.availablePrinters.includes(pairing.printerName)
+      normalizedAvailable.includes(pairingPrinter)
   );
 
   let status: BridgeConnectionStatus = 'READY';
@@ -314,7 +319,7 @@ export async function computeMobileBridgeStatus(
     terminalDocId: terminal._id.toString(),
     terminalId: terminal.terminalId,
     terminalLabel: terminal.terminalLabel,
-    printerName: pairing.printerName,
+    printerName: pairingPrinter,
     branchId: pairing.branchId.toString(),
     branchName: resolvedBranchName,
     webOnline,
