@@ -13,7 +13,16 @@ import {
     View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, FontSize, Radius, Shadows, Spacing } from '../constants/theme';
+import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
+
+const DRAWER_PASTEL_TILES = [
+    AppleColors.skyBg,
+    AppleColors.violetBg,
+    AppleColors.peachBg,
+    AppleColors.mintBg,
+    AppleColors.roseBg,
+];
 import { useAuthStore } from '../store/authStore';
 import { useBranchStore } from '../store/branchStore';
 import { useNotificationsStore } from '../store/notificationsStore';
@@ -150,7 +159,7 @@ export default function SidebarDrawer({
                             </View>
                             <View>
                                 <Text style={styles.brandTitle}>
-                                    Bhojan<Text style={{ color: Colors.saffron }}>Tech</Text>
+                                    Bhojan<Text style={{ color: AppleColors.blueVibrant }}>Tech</Text>
                                 </Text>
                                 <Text style={styles.brandSub}>RestoOS Cloud</Text>
                             </View>
@@ -191,8 +200,10 @@ export default function SidebarDrawer({
                         showsVerticalScrollIndicator={false}
                         keyboardShouldPersistTaps="handled"
                     >
-                        {filteredCategories.map((cat) => {
+                        {filteredCategories.map((cat, catIndex) => {
                             const isOpen = search.trim().length > 0 || !collapsedSections[cat.id];
+                            const tileTint =
+                                DRAWER_PASTEL_TILES[catIndex % DRAWER_PASTEL_TILES.length];
                             return (
                                 <View key={cat.id} style={styles.section}>
                                     <TouchableOpacity
@@ -204,57 +215,68 @@ export default function SidebarDrawer({
                                         <Text style={styles.chevron}>{isOpen ? '▾' : '▸'}</Text>
                                     </TouchableOpacity>
 
-                                    {isOpen &&
-                                        cat.items.map((item) => {
-                                            const active = activeRoute === item.key;
-                                            const badgeCount =
-                                                item.badge !== undefined
-                                                    ? item.badge
-                                                    : item.key === 'Orders'
-                                                        ? unreadCount
-                                                        : 0;
-                                            return (
-                                                <TouchableOpacity
-                                                    key={item.key}
-                                                    style={[
-                                                        styles.navItem,
-                                                        active && styles.navItemActive,
-                                                    ]}
-                                                    onPress={() => {
-                                                        onSelectRoute(item.key);
-                                                        onClose();
-                                                    }}
-                                                    activeOpacity={0.72}
-                                                >
-                                                    <View
-                                                        style={[
-                                                            styles.navIconWrap,
-                                                            active && styles.navIconWrapActive,
-                                                        ]}
-                                                    >
-                                                        <Text style={styles.navIcon}>
-                                                            {item.icon}
-                                                        </Text>
-                                                    </View>
-                                                    <Text
-                                                        style={[
-                                                            styles.navLabel,
-                                                            active && styles.navLabelActive,
-                                                        ]}
-                                                        numberOfLines={1}
-                                                    >
-                                                        {item.label}
-                                                    </Text>
-                                                    {badgeCount > 0 && (
-                                                        <View style={styles.badgePill}>
-                                                            <Text style={styles.badgeText}>
-                                                                {badgeCount}
+                                    {isOpen && (
+                                        <View style={styles.sectionCard}>
+                                            {cat.items.map((item, itemIdx) => {
+                                                const active = activeRoute === item.key;
+                                                const badgeCount =
+                                                    item.badge !== undefined
+                                                        ? item.badge
+                                                        : item.key === 'Orders'
+                                                            ? unreadCount
+                                                            : 0;
+                                                const itemTileBg = active
+                                                    ? AppleColors.skyBg
+                                                    : tileTint;
+                                                return (
+                                                    <React.Fragment key={item.key}>
+                                                        {itemIdx > 0 && (
+                                                            <View style={styles.itemHairline} />
+                                                        )}
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                styles.navItem,
+                                                                active && styles.navItemActive,
+                                                            ]}
+                                                            onPress={() => {
+                                                                onSelectRoute(item.key);
+                                                                onClose();
+                                                            }}
+                                                            activeOpacity={0.72}
+                                                        >
+                                                            <View
+                                                                style={[
+                                                                    styles.navIconWrap,
+                                                                    { backgroundColor: itemTileBg },
+                                                                    active && styles.navIconWrapActive,
+                                                                ]}
+                                                            >
+                                                                <Text style={styles.navIcon}>
+                                                                    {item.icon}
+                                                                </Text>
+                                                            </View>
+                                                            <Text
+                                                                style={[
+                                                                    styles.navLabel,
+                                                                    active && styles.navLabelActive,
+                                                                ]}
+                                                                numberOfLines={1}
+                                                            >
+                                                                {item.label}
                                                             </Text>
-                                                        </View>
-                                                    )}
-                                                </TouchableOpacity>
-                                            );
-                                        })}
+                                                            {badgeCount > 0 && (
+                                                                <View style={styles.badgePill}>
+                                                                    <Text style={styles.badgeText}>
+                                                                        {badgeCount}
+                                                                    </Text>
+                                                                </View>
+                                                            )}
+                                                        </TouchableOpacity>
+                                                    </React.Fragment>
+                                                );
+                                            })}
+                                        </View>
+                                    )}
                                 </View>
                             );
                         })}
@@ -318,7 +340,7 @@ const styles = StyleSheet.create({
     },
     backdrop: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(15, 15, 18, 0.45)',
+        backgroundColor: 'rgba(15, 15, 18, 0.36)',
     },
     drawer: {
         position: 'absolute',
@@ -326,77 +348,79 @@ const styles = StyleSheet.create({
         bottom: 0,
         left: 0,
         width: DRAWER_WIDTH,
-        backgroundColor: '#FBFBFD',
-        borderRightWidth: 1,
-        borderRightColor: Colors.borderLight,
-        ...Shadows.float,
+        backgroundColor: AppleColors.canvas,
+        borderRightWidth: StyleSheet.hairlineWidth,
+        borderRightColor: AppleColors.hairline,
+        ...AppleShadows.sheet,
     },
     brandBar: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: Spacing.lg,
-        paddingVertical: Spacing.md,
-        borderBottomWidth: 1,
-        borderBottomColor: Colors.borderLight,
+        paddingVertical: 14,
     },
     brandLeft: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: Spacing.sm,
+        gap: 10,
     },
     brandLogo: {
-        width: 34,
-        height: 34,
-        borderRadius: Radius.md,
-        backgroundColor: Colors.maroon,
+        width: 36,
+        height: 36,
+        borderRadius: 12,
+        backgroundColor: AppleColors.blueVibrant,
         justifyContent: 'center',
         alignItems: 'center',
-        ...Shadows.sm,
+        ...AppleShadows.circleBtn,
     },
     brandLogoText: {
-        color: Colors.white,
+        color: '#FFFFFF',
         fontSize: FontSize.md,
         fontWeight: '800',
     },
     brandTitle: {
-        fontSize: FontSize.md,
+        fontSize: 16,
         fontWeight: '800',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         letterSpacing: -0.4,
     },
     brandSub: {
         fontSize: 11,
         fontWeight: '600',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
     },
     closeBtn: {
-        width: 30,
-        height: 30,
-        borderRadius: 15,
-        backgroundColor: Colors.cream,
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        backgroundColor: AppleColors.surface,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
         justifyContent: 'center',
         alignItems: 'center',
+        ...AppleShadows.circleBtn,
     },
     closeBtnText: {
         fontSize: 13,
         fontWeight: '700',
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
     },
     searchWrap: {
         paddingHorizontal: Spacing.md,
-        paddingTop: Spacing.md,
-        paddingBottom: Spacing.xs,
+        paddingTop: 2,
+        paddingBottom: 6,
     },
     searchBox: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: Colors.cream,
-        borderRadius: Radius.lg,
+        backgroundColor: AppleColors.surface,
+        borderRadius: 14,
         paddingHorizontal: Spacing.md,
-        paddingVertical: 8,
+        paddingVertical: 9,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.circleBtn,
     },
     searchIcon: {
         fontSize: 13,
@@ -405,13 +429,13 @@ const styles = StyleSheet.create({
     searchInput: {
         flex: 1,
         fontSize: FontSize.sm,
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         fontWeight: '500',
         padding: 0,
     },
     clearSearch: {
         fontSize: 12,
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         paddingLeft: Spacing.xs,
     },
     navScroll: {
@@ -419,7 +443,7 @@ const styles = StyleSheet.create({
     },
     navScrollContent: {
         paddingHorizontal: Spacing.md,
-        paddingVertical: Spacing.md,
+        paddingVertical: Spacing.sm,
     },
     section: {
         marginBottom: Spacing.md,
@@ -428,59 +452,73 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: Spacing.sm,
-        paddingVertical: 6,
+        paddingHorizontal: 6,
+        paddingBottom: 6,
     },
     sectionLabel: {
         fontSize: 11,
         fontWeight: '700',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         letterSpacing: 0.7,
         textTransform: 'uppercase',
     },
     chevron: {
         fontSize: 11,
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
+    },
+    sectionCard: {
+        backgroundColor: AppleColors.surface,
+        borderRadius: 20,
+        paddingVertical: 4,
+        paddingHorizontal: 5,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
+    },
+    itemHairline: {
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: AppleColors.hairline,
+        marginLeft: 48,
+        marginRight: 8,
     },
     navItem: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: Spacing.sm,
-        paddingVertical: 9,
-        borderRadius: Radius.lg,
-        marginBottom: 2,
+        paddingHorizontal: 7,
+        paddingVertical: 8,
+        borderRadius: 15,
     },
     navItemActive: {
-        backgroundColor: 'rgba(124, 29, 29, 0.10)',
+        backgroundColor: AppleColors.surfaceSecondary,
     },
     navIconWrap: {
-        width: 28,
-        height: 28,
-        borderRadius: 8,
+        width: 34,
+        height: 34,
+        borderRadius: 11,
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: Spacing.sm,
+        marginRight: 10,
     },
     navIconWrapActive: {
-        backgroundColor: Colors.white,
-        ...Shadows.sm,
+        backgroundColor: AppleColors.skyBg,
     },
     navIcon: {
-        fontSize: 15,
+        fontSize: 16,
     },
     navLabel: {
         flex: 1,
-        fontSize: FontSize.base,
+        fontSize: 14,
         fontWeight: '600',
-        color: Colors.gray700,
+        color: AppleColors.labelSecondary,
+        letterSpacing: -0.1,
     },
     navLabelActive: {
-        color: Colors.maroon,
+        color: AppleColors.label,
         fontWeight: '700',
     },
     badgePill: {
-        backgroundColor: Colors.error,
-        borderRadius: Radius.full,
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: AppleRadius.pill,
         minWidth: 20,
         height: 20,
         paddingHorizontal: 6,
@@ -488,31 +526,30 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     badgeText: {
-        color: Colors.white,
+        color: '#FFFFFF',
         fontSize: 10,
         fontWeight: '800',
         fontVariant: ['tabular-nums'],
     },
     footer: {
         paddingHorizontal: Spacing.md,
-        paddingTop: Spacing.md,
+        paddingTop: Spacing.sm,
         paddingBottom: Spacing.xs,
-        borderTopWidth: 1,
-        borderTopColor: Colors.borderLight,
-        backgroundColor: Colors.white,
     },
     branchCard: {
-        backgroundColor: Colors.cream,
-        borderRadius: Radius.lg,
-        padding: Spacing.sm,
-        marginBottom: Spacing.sm,
+        backgroundColor: AppleColors.surface,
+        borderRadius: 18,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        marginBottom: 8,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
     },
     branchLabel: {
         fontSize: 9,
         fontWeight: '700',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         letterSpacing: 0.7,
     },
     branchRow: {
@@ -524,26 +561,31 @@ const styles = StyleSheet.create({
     branchValue: {
         fontSize: FontSize.xs,
         fontWeight: '700',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         flex: 1,
         marginRight: Spacing.xs,
     },
     branchSwitch: {
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '700',
-        color: Colors.saffronDark,
+        color: AppleColors.blueVibrant,
     },
     userRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 4,
-        marginBottom: Spacing.sm,
+        backgroundColor: AppleColors.surface,
+        borderRadius: 18,
+        padding: 10,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
+        marginBottom: 8,
+        ...AppleShadows.card,
     },
     userAvatar: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        backgroundColor: Colors.maroon + '16',
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: AppleColors.skyBg,
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: Spacing.sm,
@@ -551,7 +593,7 @@ const styles = StyleSheet.create({
     userAvatarText: {
         fontSize: FontSize.xs,
         fontWeight: '800',
-        color: Colors.maroon,
+        color: AppleColors.skyInk,
     },
     userMeta: {
         flex: 1,
@@ -559,22 +601,22 @@ const styles = StyleSheet.create({
     userName: {
         fontSize: FontSize.sm,
         fontWeight: '700',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
     },
     userRole: {
         fontSize: 11,
         fontWeight: '600',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         textTransform: 'capitalize',
     },
     logoutBtn: {
-        backgroundColor: Colors.error + '12',
-        borderRadius: Radius.lg,
-        paddingVertical: 10,
+        backgroundColor: AppleColors.roseBg,
+        borderRadius: 16,
+        paddingVertical: 11,
         alignItems: 'center',
     },
     logoutText: {
-        color: Colors.error,
+        color: AppleColors.roseInk,
         fontSize: FontSize.sm,
         fontWeight: '700',
     },

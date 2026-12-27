@@ -11,7 +11,8 @@ import {
     View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, FontSize, Radius, Shadows, Spacing } from '../constants/theme';
+import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
 import { SidebarProvider } from '../context/SidebarContext';
 import SidebarDrawer, { SidebarCategory } from './SidebarDrawer';
 import ErrorBoundary from './ErrorBoundary';
@@ -133,6 +134,7 @@ export default function SidebarLayout({
                                     activeOpacity={0.72}
                                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                                 >
+                                    <View style={styles.branchDot} />
                                     <Text
                                         style={[
                                             styles.branchPillText,
@@ -140,7 +142,15 @@ export default function SidebarLayout({
                                         ]}
                                         numberOfLines={1}
                                     >
-                                        🏢 {activeBranchLabel} ▾
+                                        {activeBranchLabel}
+                                    </Text>
+                                    <Text
+                                        style={[
+                                            styles.branchChevron,
+                                            isDark && styles.branchPillTextDark,
+                                        ]}
+                                    >
+                                        ▾
                                     </Text>
                                 </TouchableOpacity>
                             )}
@@ -274,27 +284,27 @@ export default function SidebarLayout({
 }
 
 const styles = StyleSheet.create({
-    root: { flex: 1, backgroundColor: Colors.cream },
+    root: { flex: 1, backgroundColor: AppleColors.canvas },
     topBarSafe: {
-        backgroundColor: Colors.surfaceSubtle,
-        borderBottomWidth: 1,
-        borderBottomColor: Colors.borderLight,
+        backgroundColor: AppleColors.canvas,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: AppleColors.hairline,
         zIndex: 20,
-        elevation: 4,
+        elevation: 2,
     },
     topBarSafeDark: {
-        backgroundColor: Colors.kdsCard,
+        backgroundColor: '#1C1C1E',
         borderBottomColor: 'rgba(255,255,255,0.08)',
     },
     topBar: {
-        height: 50,
+        height: 54,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: Spacing.lg,
     },
     topBarDark: {
-        backgroundColor: Colors.kdsCard,
+        backgroundColor: '#1C1C1E',
     },
     leftGroup: {
         flexDirection: 'row',
@@ -303,74 +313,91 @@ const styles = StyleSheet.create({
         marginRight: Spacing.sm,
     },
     menuBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 12,
-        backgroundColor: Colors.white,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: AppleColors.surface,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
+        borderColor: AppleColors.borderSoft,
         justifyContent: 'center',
         alignItems: 'flex-start',
-        paddingHorizontal: 9,
-        gap: 4,
-        marginRight: Spacing.md,
-        ...Shadows.sm,
+        paddingHorizontal: 11,
+        gap: 3.5,
+        marginRight: 11,
+        ...AppleShadows.circleBtn,
     },
     menuBtnDark: {
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        borderColor: 'rgba(255,255,255,0.12)',
+        backgroundColor: '#2C2C2E',
+        borderColor: 'rgba(255,255,255,0.14)',
     },
     menuLine: {
-        width: 18,
-        height: 2,
+        width: 17,
+        height: 1.8,
         borderRadius: 1,
-        backgroundColor: Colors.textPrimary,
+        backgroundColor: AppleColors.label,
     },
     menuLineShort: {
-        width: 12,
-        height: 2,
+        width: 11,
+        height: 1.8,
         borderRadius: 1,
-        backgroundColor: Colors.saffron,
+        backgroundColor: AppleColors.blueVibrant,
     },
     menuLineDark: {
-        backgroundColor: Colors.kdsText,
+        backgroundColor: '#FFFFFF',
     },
     unreadDot: {
         position: 'absolute',
-        top: 5,
-        right: 5,
-        width: 7,
-        height: 7,
-        borderRadius: 3.5,
-        backgroundColor: Colors.error,
+        top: 0,
+        right: 0,
+        width: 11,
+        height: 11,
+        borderRadius: 5.5,
+        backgroundColor: AppleColors.blueVibrant,
+        borderWidth: 2,
+        borderColor: AppleColors.surface,
     },
     titleBlock: { flex: 1 },
     topTitle: {
-        fontSize: FontSize.md,
+        fontSize: 17,
         fontWeight: '800',
-        color: Colors.textPrimary,
-        letterSpacing: -0.3,
+        color: AppleColors.label,
+        letterSpacing: -0.4,
     },
     topTitleDark: {
-        color: Colors.kdsText,
+        color: '#FFFFFF',
     },
     topSub: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '600',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
+        marginTop: 1,
     },
     topSubDark: {
-        color: Colors.gray400,
+        color: '#AEAEB2',
     },
     branchPill: {
-        backgroundColor: Colors.white,
+        height: 40,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: AppleColors.surface,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
-        paddingHorizontal: Spacing.md,
-        paddingVertical: 8,
-        borderRadius: Radius.full,
-        maxWidth: 150,
-        ...Shadows.sm,
+        borderColor: AppleColors.borderSoft,
+        paddingHorizontal: 13,
+        borderRadius: AppleRadius.pill,
+        maxWidth: 148,
+        ...AppleShadows.circleBtn,
+    },
+    branchDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 3.5,
+        backgroundColor: AppleColors.green,
+    },
+    branchChevron: {
+        fontSize: 11,
+        color: AppleColors.labelTertiary,
+        fontWeight: '700',
     },
     rightGroup: {
         flexDirection: 'row',
@@ -379,32 +406,34 @@ const styles = StyleSheet.create({
         flexShrink: 0,
     },
     branchPillDark: {
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        borderColor: 'rgba(255,255,255,0.12)',
+        backgroundColor: '#2C2C2E',
+        borderColor: 'rgba(255,255,255,0.14)',
     },
     branchPillText: {
-        fontSize: FontSize.xs,
-        color: Colors.textPrimary,
+        fontSize: 12,
+        color: AppleColors.label,
         fontWeight: '700',
+        flexShrink: 1,
+        letterSpacing: -0.1,
     },
     branchPillTextDark: {
-        color: Colors.kdsText,
+        color: '#FFFFFF',
     },
     content: { flex: 1 },
     modalOverlay: { flex: 1, justifyContent: 'flex-end' },
-    modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
+    modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.36)' },
     sheet: {
-        backgroundColor: Colors.white,
-        borderTopLeftRadius: Radius.xxl,
-        borderTopRightRadius: Radius.xxl,
+        backgroundColor: AppleColors.canvas,
+        borderTopLeftRadius: 28,
+        borderTopRightRadius: 28,
         padding: Spacing.xxl,
-        ...Shadows.float,
+        ...AppleShadows.sheet,
     },
     handle: {
-        width: 38,
-        height: 4,
-        backgroundColor: Colors.gray300,
-        borderRadius: 2,
+        width: 36,
+        height: 4.5,
+        backgroundColor: '#D1D1D6',
+        borderRadius: 2.5,
         alignSelf: 'center',
         marginBottom: Spacing.lg,
     },
@@ -415,35 +444,39 @@ const styles = StyleSheet.create({
         marginBottom: Spacing.md,
     },
     sheetTitle: {
-        fontSize: FontSize.lg,
+        fontSize: 20,
         fontWeight: '800',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
+        letterSpacing: -0.4,
     },
     refreshText: {
         fontSize: FontSize.xs,
         fontWeight: '700',
-        color: Colors.saffronDark,
+        color: AppleColors.blueVibrant,
     },
     sheetOption: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: Spacing.lg,
-        borderRadius: Radius.lg,
-        backgroundColor: Colors.cream,
+        padding: 15,
+        borderRadius: 18,
+        backgroundColor: AppleColors.surface,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
         marginBottom: Spacing.sm,
+        ...AppleShadows.card,
     },
     sheetOptionActive: {
-        backgroundColor: Colors.saffronTint,
-        borderWidth: 1,
-        borderColor: Colors.saffron + '50',
+        backgroundColor: AppleColors.skyBg,
+        borderWidth: 1.5,
+        borderColor: AppleColors.blueVibrant + '45',
     },
-    sheetOptionText: { fontSize: FontSize.base, fontWeight: '600', color: Colors.textPrimary },
-    sheetOptionSub: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
-    check: { fontSize: FontSize.md, fontWeight: '800', color: Colors.saffronDark },
+    sheetOptionText: { fontSize: 15, fontWeight: '700', color: AppleColors.label },
+    sheetOptionSub: { fontSize: 12, color: AppleColors.labelTertiary, marginTop: 2 },
+    check: { fontSize: 16, fontWeight: '800', color: AppleColors.blueVibrant },
     emptyBranches: {
         fontSize: FontSize.sm,
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
         textAlign: 'center',
         paddingVertical: Spacing.xl,
     },

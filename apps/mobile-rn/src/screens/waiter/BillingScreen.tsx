@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleTheme';
 import { api } from '../../services/api';
 import { Endpoints } from '../../constants/api';
 import { inrFormat } from '../../utils/formatters';
@@ -271,10 +272,15 @@ export default function BillingScreen() {
     return (
         <SafeAreaView style={styles.container} edges={['top']}>
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()}>
-                    <Text style={styles.back}>‹ Back</Text>
+                <TouchableOpacity
+                    style={styles.backCircleBtn}
+                    onPress={() => navigation.goBack()}
+                    activeOpacity={0.72}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                    <Text style={styles.back}>‹</Text>
                 </TouchableOpacity>
-                <Text style={[styles.title, { flex: 1 }]}>
+                <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>
                     Bill{preview?.order?.tableNumber ? ` · Table ${preview.order.tableNumber}` : ''}
                 </Text>
                 <PrinterStatusIconButton />
@@ -469,44 +475,115 @@ export default function BillingScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
-    back: { fontSize: FontSize.md, color: Colors.saffronDark, fontWeight: '600', marginRight: Spacing.md },
-    title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: Spacing.lg,
+        paddingVertical: Spacing.md,
+        gap: 12,
+    },
+    backCircleBtn: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: AppleColors.surface,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
+        justifyContent: 'center',
+        alignItems: 'center',
+        ...AppleShadows.circleBtn,
+    },
+    back: {
+        fontSize: 22,
+        lineHeight: 24,
+        color: AppleColors.label,
+        fontWeight: '600',
+        marginTop: -2,
+    },
+    title: {
+        fontSize: 19,
+        fontWeight: '800',
+        color: AppleColors.label,
+        letterSpacing: -0.4,
+    },
     loadingBox: { flex: 1, justifyContent: 'center', alignItems: 'center' },
     scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
     card: {
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
-        padding: Spacing.lg,
-        marginBottom: Spacing.md,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
+        padding: 18,
+        marginBottom: 12,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
-        ...Shadows.card,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
     },
     cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
-    sectionTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary },
-    loyaltyBadge: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.saffronDark, backgroundColor: Colors.saffronTint, paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full },
-    input: { backgroundColor: Colors.cream, borderRadius: Radius.lg, paddingHorizontal: Spacing.md, paddingVertical: 10, fontSize: FontSize.base, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.borderLight },
+    sectionTitle: { fontSize: 16, fontWeight: '800', color: AppleColors.label, letterSpacing: -0.3 },
+    loyaltyBadge: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: AppleColors.violetInk,
+        backgroundColor: AppleColors.violetBg,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: AppleRadius.pill,
+    },
+    input: {
+        backgroundColor: AppleColors.surfaceSecondary,
+        borderRadius: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
+        fontSize: FontSize.base,
+        color: AppleColors.label,
+    },
     lineItem: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
-    liName: { fontSize: FontSize.sm, color: Colors.textPrimary, flex: 1, paddingRight: Spacing.sm },
-    liPrice: { fontSize: FontSize.sm, color: Colors.textPrimary, fontWeight: '700', fontVariant: ['tabular-nums'] },
-    divider: { height: 1, backgroundColor: Colors.borderLight, marginVertical: Spacing.md },
+    liName: { fontSize: FontSize.sm, color: AppleColors.label, flex: 1, paddingRight: Spacing.sm },
+    liPrice: { fontSize: FontSize.sm, color: AppleColors.label, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    divider: { height: StyleSheet.hairlineWidth, backgroundColor: AppleColors.hairline, marginVertical: Spacing.md },
     summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-    summLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-    summValue: { fontSize: FontSize.sm, color: Colors.textPrimary, fontWeight: '600', fontVariant: ['tabular-nums'] },
-    grandRow: { marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: 1, borderTopColor: Colors.borderMedium },
-    grandLabel: { fontSize: FontSize.md, fontWeight: '800', color: Colors.maroon },
-    grandValue: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.maroon, fontVariant: ['tabular-nums'] },
-    modeHeading: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: Spacing.sm, marginBottom: Spacing.sm },
-    modeRow: { flexDirection: 'row', gap: Spacing.sm },
-    modeBtn: { flex: 1, alignItems: 'center', paddingVertical: Spacing.lg, borderRadius: Radius.xl, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: Colors.borderLight, ...Shadows.sm },
-    modeBtnActive: { borderColor: Colors.saffron, backgroundColor: Colors.saffronTint },
+    summLabel: { fontSize: FontSize.sm, color: AppleColors.labelSecondary },
+    summValue: { fontSize: FontSize.sm, color: AppleColors.label, fontWeight: '600', fontVariant: ['tabular-nums'] },
+    grandRow: { marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: AppleColors.hairline },
+    grandLabel: { fontSize: 16, fontWeight: '800', color: AppleColors.label },
+    grandValue: { fontSize: 20, fontWeight: '800', color: AppleColors.blueVibrant, fontVariant: ['tabular-nums'] },
+    modeHeading: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: AppleColors.labelTertiary,
+        textTransform: 'uppercase',
+        letterSpacing: 0.6,
+        marginTop: Spacing.sm,
+        marginBottom: Spacing.sm,
+    },
+    modeRow: { flexDirection: 'row', gap: 10 },
+    modeBtn: {
+        flex: 1,
+        alignItems: 'center',
+        paddingVertical: 15,
+        borderRadius: 18,
+        backgroundColor: AppleColors.surface,
+        borderWidth: 1.5,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
+    },
+    modeBtnActive: { borderColor: AppleColors.blueVibrant, backgroundColor: AppleColors.skyBg },
     modeEmoji: { fontSize: 24, marginBottom: 4 },
-    modeLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textSecondary },
-    modeLabelActive: { color: Colors.saffronDark, fontWeight: '700' },
-    footer: { padding: Spacing.lg, backgroundColor: Colors.white, borderTopWidth: 1, borderTopColor: Colors.borderLight },
-    payBtn: { backgroundColor: Colors.success, borderRadius: Radius.lg, paddingVertical: Spacing.lg, alignItems: 'center', ...Shadows.sm },
+    modeLabel: { fontSize: FontSize.sm, fontWeight: '600', color: AppleColors.labelSecondary },
+    modeLabelActive: { color: AppleColors.blueVibrant, fontWeight: '700' },
+    footer: {
+        padding: Spacing.lg,
+        backgroundColor: AppleColors.surface,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: AppleColors.hairline,
+    },
+    payBtn: {
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: 18,
+        paddingVertical: 16,
+        alignItems: 'center',
+        ...AppleShadows.heroBlue,
+    },
     payBtnDisabled: { opacity: 0.55 },
-    payBtnText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    payBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { Endpoints } from '../../constants/api';
-import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleTheme';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { usePrintBridgeStore } from '../../store/printBridgeStore';
@@ -249,14 +250,58 @@ export default function SettingsScreen() {
                         </View>
 
                         <View style={styles.card}>
+                            <View style={styles.printerCardHead}>
+                                <View
+                                    style={[
+                                        styles.printerBadge,
+                                        {
+                                            backgroundColor: printerConnected
+                                                ? AppleColors.mintBg
+                                                : AppleColors.skyBg,
+                                        },
+                                    ]}
+                                >
+                                    <View
+                                        style={[
+                                            styles.printerBadgeDot,
+                                            {
+                                                backgroundColor: printerConnected
+                                                    ? AppleColors.green
+                                                    : isPaired
+                                                      ? AppleColors.amber
+                                                      : AppleColors.blueVibrant,
+                                            },
+                                        ]}
+                                    />
+                                    <Text
+                                        style={[
+                                            styles.printerBadgeText,
+                                            {
+                                                color: printerConnected
+                                                    ? AppleColors.mintInk
+                                                    : AppleColors.skyInk,
+                                            },
+                                        ]}
+                                    >
+                                        {printerConnected
+                                            ? 'Live'
+                                            : isPaired
+                                              ? 'Paired'
+                                              : 'Not Paired'}
+                                    </Text>
+                                </View>
+                            </View>
                             <Text style={styles.sectionTitle}>Counter Web Printer</Text>
                             <Text style={styles.accountMeta}>
                                 {isPaired
                                     ? `${terminalLabel || 'Counter PC'} · ${pairedPrinter || 'Printer'} (${printerConnected ? 'Connected' : 'Offline'})`
-                                    : 'Pair with a counter computer via 6-digit code to print invoices directly from this app.'}
+                                    : 'Pair with a counter computer via QR or 6-digit code to print invoices directly from this app.'}
                             </Text>
                             <TouchableOpacity
-                                style={[styles.saveBtn, { marginTop: Spacing.sm, backgroundColor: Colors.textPrimary }]}
+                                style={[
+                                    styles.saveBtn,
+                                    { marginTop: Spacing.md, backgroundColor: AppleColors.blueVibrant },
+                                ]}
                                 onPress={openPairModal}
                             >
                                 <Text style={styles.saveBtnText}>
@@ -356,99 +401,125 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream },
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
     topPanel: {
-        backgroundColor: Colors.white,
-        padding: Spacing.lg,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: Colors.borderLight,
+        backgroundColor: AppleColors.canvas,
+        paddingHorizontal: Spacing.lg,
+        paddingTop: Spacing.md,
+        paddingBottom: Spacing.sm,
     },
     segment: {
         flexDirection: 'row',
-        backgroundColor: Colors.gray100,
-        borderRadius: Radius.lg,
+        backgroundColor: AppleColors.surfaceSecondary,
+        borderRadius: AppleRadius.pill,
         padding: 3,
     },
     segmentBtn: {
         flex: 1,
-        paddingVertical: Spacing.sm,
+        paddingVertical: 9,
         alignItems: 'center',
-        borderRadius: Radius.md,
+        borderRadius: AppleRadius.pill,
     },
-    segmentBtnActive: { backgroundColor: Colors.white, ...Shadows.sm },
-    segmentText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary },
-    segmentTextActive: { color: Colors.textPrimary, fontWeight: '700' },
-    scroll: { padding: Spacing.lg, gap: Spacing.md },
+    segmentBtnActive: { backgroundColor: AppleColors.surface, ...AppleShadows.circleBtn },
+    segmentText: { fontSize: FontSize.xs, fontWeight: '600', color: AppleColors.labelSecondary },
+    segmentTextActive: { color: AppleColors.label, fontWeight: '700' },
+    scroll: { padding: Spacing.lg, gap: 12 },
     card: {
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
-        padding: Spacing.lg,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
+        padding: 18,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
-        ...Shadows.card,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
+    },
+    printerCardHead: {
+        flexDirection: 'row',
+        marginBottom: 8,
+    },
+    printerBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: AppleRadius.pill,
+    },
+    printerBadgeDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 3.5,
+    },
+    printerBadgeText: {
+        fontSize: 11,
+        fontWeight: '700',
     },
     sectionTitle: {
-        fontSize: FontSize.base,
-        fontWeight: '700',
-        color: Colors.textPrimary,
+        fontSize: 16,
+        fontWeight: '800',
+        color: AppleColors.label,
+        letterSpacing: -0.3,
         marginBottom: Spacing.sm,
     },
     label: {
-        fontSize: FontSize.xs,
+        fontSize: 11,
         fontWeight: '700',
-        color: Colors.textSecondary,
+        color: AppleColors.labelTertiary,
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
         marginTop: Spacing.sm,
-        marginBottom: 4,
+        marginBottom: 5,
     },
     input: {
-        backgroundColor: Colors.gray100,
-        borderRadius: Radius.lg,
-        paddingHorizontal: Spacing.md,
-        paddingVertical: 11,
+        backgroundColor: AppleColors.surfaceSecondary,
+        borderRadius: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
         fontSize: FontSize.sm,
-        color: Colors.textPrimary,
+        fontWeight: '500',
+        color: AppleColors.label,
     },
     saveBtn: {
-        backgroundColor: Colors.saffron,
-        borderRadius: Radius.lg,
-        paddingVertical: Spacing.lg,
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: 16,
+        paddingVertical: 14,
         alignItems: 'center',
         marginTop: Spacing.lg,
+        ...AppleShadows.heroBlue,
     },
-    saveBtnText: { color: Colors.white, fontWeight: '800', fontSize: FontSize.base },
-    accountMeta: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
+    saveBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15, letterSpacing: -0.2 },
+    accountMeta: { fontSize: 13, color: AppleColors.labelSecondary, marginTop: 2, lineHeight: 18 },
     logoutBtn: {
         marginTop: Spacing.md,
-        backgroundColor: Colors.error + '14',
-        borderRadius: Radius.lg,
-        paddingVertical: Spacing.md,
+        backgroundColor: AppleColors.roseBg,
+        borderRadius: 16,
+        paddingVertical: 13,
         alignItems: 'center',
     },
-    logoutText: { color: Colors.error, fontWeight: '700', fontSize: FontSize.sm },
+    logoutText: { color: AppleColors.roseInk, fontWeight: '700', fontSize: FontSize.sm },
     emptyEmoji: { fontSize: 40, textAlign: 'center', marginBottom: Spacing.sm },
     emptyTitle: {
         fontSize: FontSize.base,
         fontWeight: '700',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         textAlign: 'center',
     },
     emptySub: {
         fontSize: FontSize.xs,
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
         textAlign: 'center',
         marginTop: 4,
     },
     intTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    intName: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
-    statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.full },
+    intName: { fontSize: FontSize.lg, fontWeight: '800', color: AppleColors.label },
+    statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: AppleRadius.pill },
     statusText: { fontSize: 10, fontWeight: '800' },
     intActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
     intBtn: {
         flex: 1,
-        backgroundColor: Colors.gray100,
-        borderRadius: Radius.lg,
-        paddingVertical: 9,
+        backgroundColor: AppleColors.surfaceSecondary,
+        borderRadius: 14,
+        paddingVertical: 10,
         alignItems: 'center',
     },
-    intBtnText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textPrimary },
+    intBtnText: { fontSize: FontSize.xs, fontWeight: '700', color: AppleColors.label },
 });

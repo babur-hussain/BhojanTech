@@ -11,7 +11,8 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { Endpoints } from '../../constants/api';
 import { SocketEvents } from '../../constants/socketEvents';
-import { Colors, FontSize, Radius, Shadows, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleTheme';
 import { useSidebar } from '../../context/SidebarContext';
 import { useInventory } from '../../hooks/useInventory';
 import { api } from '../../services/api';
@@ -146,7 +147,7 @@ function hapticTap() {
 function QuickGlyph({ kind }: { kind: 'pos' | 'tables' | 'kds' | 'bookings' | 'eod' | 'ai' }) {
     if (kind === 'pos') {
         return (
-            <View style={[styles.glyphBox, { backgroundColor: '#FFF7ED' }]}>
+            <View style={styles.plusWrap}>
                 <View style={styles.plusH} />
                 <View style={styles.plusV} />
             </View>
@@ -154,21 +155,21 @@ function QuickGlyph({ kind }: { kind: 'pos' | 'tables' | 'kds' | 'bookings' | 'e
     }
     if (kind === 'tables') {
         return (
-            <View style={[styles.glyphBox, { backgroundColor: '#F3F4F6' }]}>
+            <View style={[styles.glyphBox, { backgroundColor: AppleColors.skyBg }]}>
                 <View style={styles.gridRow}>
                     <View style={styles.gridCell} />
                     <View style={styles.gridCell} />
                 </View>
                 <View style={styles.gridRow}>
                     <View style={styles.gridCell} />
-                    <View style={[styles.gridCell, { backgroundColor: Colors.saffron }]} />
+                    <View style={[styles.gridCell, { backgroundColor: AppleColors.blueVibrant }]} />
                 </View>
             </View>
         );
     }
     if (kind === 'kds') {
         return (
-            <View style={[styles.glyphBox, { backgroundColor: '#FEF2F2' }]}>
+            <View style={[styles.glyphBox, { backgroundColor: AppleColors.peachBg }]}>
                 <View style={styles.kdsBarTop} />
                 <View style={styles.kdsBarBot} />
             </View>
@@ -176,7 +177,7 @@ function QuickGlyph({ kind }: { kind: 'pos' | 'tables' | 'kds' | 'bookings' | 'e
     }
     if (kind === 'bookings') {
         return (
-            <View style={[styles.glyphBox, { backgroundColor: '#EFF6FF' }]}>
+            <View style={[styles.glyphBox, { backgroundColor: AppleColors.violetBg }]}>
                 <View style={styles.calTop} />
                 <View style={styles.calBody} />
             </View>
@@ -184,15 +185,15 @@ function QuickGlyph({ kind }: { kind: 'pos' | 'tables' | 'kds' | 'bookings' | 'e
     }
     if (kind === 'eod') {
         return (
-            <View style={[styles.glyphBox, { backgroundColor: '#ECFDF5' }]}>
-                <View style={[styles.ledgerLine, { width: 12 }]} />
-                <View style={[styles.ledgerLine, { width: 8 }]} />
-                <View style={[styles.ledgerLine, { width: 12 }]} />
+            <View style={[styles.glyphBox, { backgroundColor: AppleColors.mintBg }]}>
+                <View style={[styles.ledgerLine, { width: 14 }]} />
+                <View style={[styles.ledgerLine, { width: 9 }]} />
+                <View style={[styles.ledgerLine, { width: 14 }]} />
             </View>
         );
     }
     return (
-        <View style={[styles.glyphBox, { backgroundColor: '#F5F3FF' }]}>
+        <View style={[styles.glyphBox, { backgroundColor: AppleColors.roseBg }]}>
             <View style={styles.diamond} />
         </View>
     );
@@ -524,36 +525,56 @@ export default function DashboardScreen() {
                     <RefreshControl
                         refreshing={refreshing}
                         onRefresh={onRefresh}
-                        tintColor={Colors.saffron}
-                        colors={[Colors.saffron]}
+                        tintColor={AppleColors.blueVibrant}
+                        colors={[AppleColors.blueVibrant]}
                     />
                 }
             >
-                {/* Service Context & Live Sync Strip */}
+                {/* Apple Editorial Service Header & Live Sync Pill */}
                 <View style={styles.contextStrip}>
-                    <Text style={styles.contextText}>
-                        {getServicePeriod()} · {formatHeaderDate()}
-                    </Text>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={styles.contextGreeting} numberOfLines={1}>
+                            {getServicePeriod()}
+                        </Text>
+                        <Text style={styles.contextText} numberOfLines={1}>
+                            {formatHeaderDate()} · {activeBranchName}
+                        </Text>
+                    </View>
                     <TouchableOpacity
                         style={styles.syncPill}
                         onPress={onRefresh}
-                        activeOpacity={0.7}
+                        activeOpacity={0.72}
                     >
                         <View
                             style={[
-                                styles.liveDot,
-                                { backgroundColor: refreshing ? Colors.saffron : Colors.success },
+                                styles.liveHalo,
+                                {
+                                    backgroundColor: refreshing
+                                        ? 'rgba(255, 149, 0, 0.24)'
+                                        : AppleColors.greenRing,
+                                },
                             ]}
-                        />
+                        >
+                            <View
+                                style={[
+                                    styles.liveDot,
+                                    {
+                                        backgroundColor: refreshing
+                                            ? AppleColors.amber
+                                            : AppleColors.green,
+                                    },
+                                ]}
+                            />
+                        </View>
                         <Text style={styles.syncText}>
-                            {refreshing ? 'Updating…' : `Live · ${formatSyncTime(lastSyncedAt)}`}
+                            {refreshing ? 'Syncing…' : `Live · ${formatSyncTime(lastSyncedAt)}`}
                         </Text>
                     </TouchableOpacity>
                 </View>
 
                 {loading && !data && !live && !eod ? (
                     <View style={styles.loadingBox}>
-                        <ActivityIndicator size="large" color={Colors.saffron} />
+                        <ActivityIndicator size="large" color={AppleColors.blueVibrant} />
                         <Text style={styles.loadingText}>Loading floor telemetry…</Text>
                     </View>
                 ) : error && !data && !live ? (
@@ -566,17 +587,19 @@ export default function DashboardScreen() {
                     </View>
                 ) : (
                     <>
-                        {/* ── 1. Hero Shift Revenue Card ─────────────────────────── */}
+                        {/* ── 1. Apple Blue Live Revenue Hero Card ───────────────── */}
                         <View style={styles.heroCard}>
+                            <View style={styles.heroGlowArcOuter} />
+                            <View style={styles.heroGlowArcInner} />
+
                             <View style={styles.heroTopRow}>
-                                <View style={styles.heroLabelRow}>
-                                    <Text style={styles.heroEyebrow}>TODAY'S REVENUE</Text>
-                                    <View style={styles.outletTag}>
-                                        <Text style={styles.outletTagText} numberOfLines={1}>
-                                            {activeBranchName}
-                                        </Text>
+                                <View style={styles.heroGlassPill}>
+                                    <View style={styles.heroLiveHalo}>
+                                        <View style={styles.heroLiveDot} />
                                     </View>
+                                    <Text style={styles.heroGlassText}>Live Today</Text>
                                 </View>
+
                                 <TouchableOpacity
                                     style={styles.heroPulseLink}
                                     onPress={() => {
@@ -602,8 +625,8 @@ export default function DashboardScreen() {
                                         styles.deltaPill,
                                         {
                                             backgroundColor: isPositiveDelta
-                                                ? 'rgba(34, 197, 94, 0.16)'
-                                                : 'rgba(239, 68, 68, 0.18)',
+                                                ? 'rgba(52, 245, 122, 0.22)'
+                                                : 'rgba(255, 69, 58, 0.26)',
                                         },
                                     ]}
                                 >
@@ -611,7 +634,7 @@ export default function DashboardScreen() {
                                         style={[
                                             styles.deltaText,
                                             {
-                                                color: isPositiveDelta ? '#4ADE80' : '#F87171',
+                                                color: isPositiveDelta ? '#D1FAE5' : '#FFE4E6',
                                             },
                                         ]}
                                     >
@@ -657,14 +680,14 @@ export default function DashboardScreen() {
                                     <Text style={styles.heroSubLabel}>
                                         Open Tabs ({activeOrdersCount})
                                     </Text>
-                                    <Text style={[styles.heroSubValue, { color: Colors.saffronLight }]}>
+                                    <Text style={styles.heroSubValue}>
                                         {shortInr(liveTabValue)}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
 
-                        {/* ── 2. Quick Operations Rail ───────────────────────────── */}
+                        {/* ── 2. Quick Operations Rail (Dashed Circle CTA + Pastel Squircles) ─ */}
                         <ScrollView
                             horizontal
                             showsHorizontalScrollIndicator={false}
@@ -676,41 +699,47 @@ export default function DashboardScreen() {
                                     label: 'New Bill',
                                     glyph: 'pos' as const,
                                     badge: 0,
+                                    isPrimaryDashed: true,
                                 },
                                 {
                                     key: 'Tables',
                                     label: 'Tables',
                                     glyph: 'tables' as const,
                                     badge: occupiedTables,
+                                    isPrimaryDashed: false,
                                 },
                                 {
                                     key: 'KDS',
                                     label: 'Kitchen',
                                     glyph: 'kds' as const,
                                     badge: activeKotStats.kotCount,
+                                    isPrimaryDashed: false,
                                 },
                                 {
                                     key: 'Bookings',
                                     label: 'Bookings',
                                     glyph: 'bookings' as const,
                                     badge: todayBookingsInfo.count,
+                                    isPrimaryDashed: false,
                                 },
                                 {
                                     key: 'EODReport',
                                     label: 'EOD Close',
                                     glyph: 'eod' as const,
                                     badge: 0,
+                                    isPrimaryDashed: false,
                                 },
                                 {
                                     key: 'AIChat',
                                     label: 'Ask AI',
                                     glyph: 'ai' as const,
                                     badge: 0,
+                                    isPrimaryDashed: false,
                                 },
                             ].map((action) => (
                                 <TouchableOpacity
                                     key={action.key}
-                                    style={styles.quickBtn}
+                                    style={styles.quickTileItem}
                                     onPress={() => {
                                         hapticTap();
                                         if (action.key === 'DirectPOS') {
@@ -721,13 +750,30 @@ export default function DashboardScreen() {
                                     }}
                                     activeOpacity={0.75}
                                 >
-                                    <QuickGlyph kind={action.glyph} />
-                                    <Text style={styles.quickLabel}>{action.label}</Text>
-                                    {action.badge > 0 && (
-                                        <View style={styles.quickBadge}>
-                                            <Text style={styles.quickBadgeText}>{action.badge}</Text>
-                                        </View>
-                                    )}
+                                    <View
+                                        style={[
+                                            styles.quickTileCircle,
+                                            action.isPrimaryDashed && styles.quickTileDashed,
+                                        ]}
+                                    >
+                                        <QuickGlyph kind={action.glyph} />
+                                        {action.badge > 0 && (
+                                            <View style={styles.quickBadge}>
+                                                <Text style={styles.quickBadgeText}>
+                                                    {action.badge}
+                                                </Text>
+                                            </View>
+                                        )}
+                                    </View>
+                                    <Text
+                                        style={[
+                                            styles.quickLabel,
+                                            action.isPrimaryDashed && styles.quickLabelMuted,
+                                        ]}
+                                        numberOfLines={1}
+                                    >
+                                        {action.label}
+                                    </Text>
                                 </TouchableOpacity>
                             ))}
                         </ScrollView>
@@ -764,7 +810,7 @@ export default function DashboardScreen() {
                                                         styles.capacitySeg,
                                                         {
                                                             flex: occupiedTables,
-                                                            backgroundColor: Colors.saffron,
+                                                            backgroundColor: AppleColors.blueVibrant,
                                                         },
                                                     ]}
                                                 />
@@ -775,7 +821,7 @@ export default function DashboardScreen() {
                                                         styles.capacitySeg,
                                                         {
                                                             flex: reservedTables,
-                                                            backgroundColor: Colors.turmeric,
+                                                            backgroundColor: AppleColors.violetInk,
                                                         },
                                                     ]}
                                                 />
@@ -971,8 +1017,8 @@ export default function DashboardScreen() {
                                                                     {
                                                                         height: `${pct}%`,
                                                                         backgroundColor: isSelected
-                                                                            ? Colors.saffron
-                                                                            : '#FDBA74',
+                                                                            ? AppleColors.blueVibrant
+                                                                            : '#CFE2FF',
                                                                     },
                                                                 ]}
                                                             />
@@ -1311,43 +1357,58 @@ export default function DashboardScreen() {
     );
 }
 
-const HAIRLINE = 'rgba(17, 24, 39, 0.06)';
+const HAIRLINE = AppleColors.hairline;
 
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#F6F6F4',
+        backgroundColor: AppleColors.canvas,
     },
     scroll: {
         paddingHorizontal: Spacing.lg,
         paddingTop: Spacing.md,
-        paddingBottom: 40,
+        paddingBottom: 44,
     },
 
-    // Context strip
+    // Editorial context header
     contextStrip: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: Spacing.md,
+        marginBottom: 14,
         paddingHorizontal: 2,
     },
+    contextGreeting: {
+        fontSize: 22,
+        fontWeight: '800',
+        color: AppleColors.label,
+        letterSpacing: -0.6,
+        textTransform: 'capitalize',
+    },
     contextText: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: '#78716C',
-        letterSpacing: 0.7,
+        fontSize: 12,
+        fontWeight: '600',
+        color: AppleColors.labelTertiary,
+        marginTop: 2,
     },
     syncPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        backgroundColor: Colors.white,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: Radius.full,
+        gap: 7,
+        backgroundColor: AppleColors.surface,
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: AppleRadius.pill,
         borderWidth: 1,
-        borderColor: HAIRLINE,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.circleBtn,
+    },
+    liveHalo: {
+        width: 14,
+        height: 14,
+        borderRadius: 7,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     liveDot: {
         width: 7,
@@ -1356,8 +1417,8 @@ const styles = StyleSheet.create({
     },
     syncText: {
         fontSize: 11,
-        fontWeight: '600',
-        color: Colors.textSecondary,
+        fontWeight: '700',
+        color: AppleColors.label,
         fontVariant: ['tabular-nums'],
     },
 
@@ -1368,90 +1429,118 @@ const styles = StyleSheet.create({
     },
     loadingText: {
         marginTop: Spacing.md,
-        color: Colors.textSecondary,
+        color: AppleColors.labelTertiary,
         fontSize: FontSize.sm,
         fontWeight: '500',
     },
     errorCard: {
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
         padding: Spacing.xxl,
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: HAIRLINE,
-        ...Shadows.sm,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
     },
     errorTitle: {
         fontSize: FontSize.md,
         fontWeight: '700',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
     },
     errorDesc: {
         fontSize: FontSize.sm,
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
         marginTop: Spacing.xs,
         textAlign: 'center',
     },
     retryBtn: {
         marginTop: Spacing.lg,
-        backgroundColor: Colors.saffron,
-        borderRadius: Radius.full,
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: AppleRadius.pill,
         paddingHorizontal: Spacing.xl,
         paddingVertical: Spacing.sm,
     },
     retryText: {
-        color: Colors.white,
+        color: '#FFFFFF',
         fontWeight: '700',
         fontSize: FontSize.sm,
     },
 
-    // Hero Revenue Card
+    // Vibrant Apple Blue Hero Revenue Card
     heroCard: {
-        backgroundColor: '#161618',
-        borderRadius: 22,
-        padding: Spacing.xl,
-        borderWidth: 1,
-        borderColor: '#27272A',
-        ...Shadows.card,
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: 24,
+        padding: 20,
+        overflow: 'hidden',
+        position: 'relative',
+        ...AppleShadows.heroBlue,
+    },
+    heroGlowArcOuter: {
+        position: 'absolute',
+        width: 240,
+        height: 240,
+        borderRadius: 120,
+        borderWidth: 32,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        top: -90,
+        right: -65,
+    },
+    heroGlowArcInner: {
+        position: 'absolute',
+        width: 150,
+        height: 150,
+        borderRadius: 75,
+        borderWidth: 22,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        top: -35,
+        right: -25,
     },
     heroTopRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: Spacing.sm,
+        marginBottom: 12,
     },
-    heroLabelRow: {
+    heroGlassPill: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        flex: 1,
+        gap: 7,
+        backgroundColor: AppleColors.blueGlass,
+        borderWidth: 1,
+        borderColor: AppleColors.blueGlassBorder,
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+        borderRadius: AppleRadius.pill,
     },
-    heroEyebrow: {
-        fontSize: 10,
+    heroLiveHalo: {
+        width: 14,
+        height: 14,
+        borderRadius: 7,
+        backgroundColor: AppleColors.greenRing,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    heroLiveDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 3.5,
+        backgroundColor: '#34F57A',
+    },
+    heroGlassText: {
+        fontSize: 12,
         fontWeight: '700',
-        color: '#A1A1AA',
-        letterSpacing: 1.0,
-    },
-    outletTag: {
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: Radius.full,
-        maxWidth: 120,
-    },
-    outletTagText: {
-        fontSize: 10,
-        fontWeight: '600',
-        color: '#D4D4D8',
+        color: '#FFFFFF',
     },
     heroPulseLink: {
-        paddingVertical: 2,
-        paddingLeft: 8,
+        backgroundColor: 'rgba(255,255,255,0.16)',
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+        borderRadius: AppleRadius.pill,
     },
     heroPulseLinkText: {
         fontSize: 12,
         fontWeight: '700',
-        color: Colors.saffronLight,
+        color: '#FFFFFF',
     },
     heroFigureRow: {
         flexDirection: 'row',
@@ -1460,27 +1549,27 @@ const styles = StyleSheet.create({
         gap: 10,
     },
     heroAmount: {
-        fontSize: 34,
+        fontSize: 36,
         fontWeight: '800',
-        color: '#FAFAFA',
-        letterSpacing: -1.1,
+        color: '#FFFFFF',
+        letterSpacing: -1.2,
         fontVariant: ['tabular-nums'],
         flexShrink: 1,
     },
     deltaPill: {
-        borderRadius: Radius.full,
-        paddingHorizontal: 9,
-        paddingVertical: 4,
+        borderRadius: AppleRadius.pill,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
     },
     deltaText: {
         fontSize: 11,
-        fontWeight: '700',
+        fontWeight: '800',
         fontVariant: ['tabular-nums'],
     },
     heroDivider: {
         height: 1,
-        backgroundColor: 'rgba(255,255,255,0.09)',
-        marginVertical: Spacing.lg,
+        backgroundColor: 'rgba(255,255,255,0.18)',
+        marginVertical: 16,
     },
     heroSubGrid: {
         flexDirection: 'row',
@@ -1492,151 +1581,178 @@ const styles = StyleSheet.create({
     heroSubSep: {
         width: 1,
         height: 28,
-        backgroundColor: 'rgba(255,255,255,0.09)',
+        backgroundColor: 'rgba(255,255,255,0.18)',
         marginHorizontal: Spacing.sm,
     },
     heroSubLabel: {
         fontSize: 11,
-        fontWeight: '500',
-        color: '#A1A1AA',
+        fontWeight: '600',
+        color: AppleColors.blueSubText,
         marginBottom: 3,
     },
     heroSubValue: {
         fontSize: 16,
-        fontWeight: '700',
-        color: '#FAFAFA',
+        fontWeight: '800',
+        color: '#FFFFFF',
         fontVariant: ['tabular-nums'],
     },
 
-    // Quick operations rail
+    // Quick operations rail (Ref 4 dashed CTA + circular white tiles)
     quickRail: {
-        paddingVertical: Spacing.md,
-        gap: 8,
+        paddingTop: 18,
+        paddingBottom: 14,
+        gap: 14,
     },
-    quickBtn: {
-        flexDirection: 'row',
+    quickTileItem: {
         alignItems: 'center',
-        backgroundColor: Colors.white,
+        width: 64,
+    },
+    quickTileCircle: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: AppleColors.surface,
         borderWidth: 1,
-        borderColor: HAIRLINE,
-        borderRadius: Radius.full,
-        paddingVertical: 8,
-        paddingLeft: 8,
-        paddingRight: 13,
-        gap: 8,
-        ...Shadows.sm,
+        borderColor: AppleColors.borderSoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+        position: 'relative',
+        ...AppleShadows.circleBtn,
+    },
+    quickTileDashed: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1.5,
+        borderStyle: 'dashed',
+        borderColor: AppleColors.dashedBorder,
+        shadowOpacity: 0.03,
     },
     quickLabel: {
-        fontSize: 13,
+        fontSize: 12,
         fontWeight: '600',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
+        marginTop: 7,
+        textAlign: 'center',
+    },
+    quickLabelMuted: {
+        color: AppleColors.labelSecondary,
     },
     quickBadge: {
-        backgroundColor: Colors.saffron,
-        borderRadius: Radius.full,
-        minWidth: 18,
-        height: 18,
+        position: 'absolute',
+        top: -2,
+        right: -2,
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: AppleRadius.pill,
+        borderWidth: 2,
+        borderColor: AppleColors.canvas,
+        minWidth: 20,
+        height: 20,
         paddingHorizontal: 5,
         justifyContent: 'center',
         alignItems: 'center',
     },
     quickBadgeText: {
-        color: Colors.white,
+        color: '#FFFFFF',
         fontSize: 10,
         fontWeight: '800',
         fontVariant: ['tabular-nums'],
     },
 
-    // Geometric micro-icons
+    // Geometric micro-icons inside pastel squircles
+    plusWrap: {
+        width: 24,
+        height: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     glyphBox: {
-        width: 26,
-        height: 26,
-        borderRadius: 13,
+        width: 38,
+        height: 38,
+        borderRadius: 19,
         justifyContent: 'center',
         alignItems: 'center',
     },
     plusH: {
-        width: 11,
+        width: 14,
         height: 2,
         borderRadius: 1,
-        backgroundColor: Colors.saffronDark,
+        backgroundColor: AppleColors.labelSecondary,
         position: 'absolute',
     },
     plusV: {
         width: 2,
-        height: 11,
+        height: 14,
         borderRadius: 1,
-        backgroundColor: Colors.saffronDark,
+        backgroundColor: AppleColors.labelSecondary,
         position: 'absolute',
     },
     gridRow: {
         flexDirection: 'row',
-        gap: 2.5,
-        marginVertical: 1.25,
+        gap: 3,
+        marginVertical: 1.5,
     },
     gridCell: {
-        width: 4.5,
-        height: 4.5,
-        borderRadius: 1.2,
-        backgroundColor: '#52525B',
+        width: 5.5,
+        height: 5.5,
+        borderRadius: 1.5,
+        backgroundColor: AppleColors.skyInk,
     },
     kdsBarTop: {
-        width: 11,
-        height: 3,
-        borderRadius: 1.5,
-        backgroundColor: '#DC2626',
-        marginBottom: 2.5,
+        width: 13,
+        height: 3.5,
+        borderRadius: 1.8,
+        backgroundColor: AppleColors.peachInk,
+        marginBottom: 3,
     },
     kdsBarBot: {
-        width: 8,
-        height: 3,
-        borderRadius: 1.5,
-        backgroundColor: '#F87171',
+        width: 9,
+        height: 3.5,
+        borderRadius: 1.8,
+        backgroundColor: '#FB923C',
     },
     calTop: {
-        width: 10,
-        height: 2.5,
-        borderTopLeftRadius: 1.5,
-        borderTopRightRadius: 1.5,
-        backgroundColor: '#2563EB',
+        width: 12,
+        height: 3,
+        borderTopLeftRadius: 2,
+        borderTopRightRadius: 2,
+        backgroundColor: AppleColors.violetInk,
         marginBottom: 1.5,
     },
     calBody: {
-        width: 10,
-        height: 6.5,
-        borderBottomLeftRadius: 2,
-        borderBottomRightRadius: 2,
-        borderWidth: 1.5,
-        borderColor: '#2563EB',
+        width: 12,
+        height: 8,
+        borderBottomLeftRadius: 2.5,
+        borderBottomRightRadius: 2.5,
+        borderWidth: 1.6,
+        borderColor: AppleColors.violetInk,
     },
     ledgerLine: {
-        height: 1.8,
+        height: 2,
         borderRadius: 1,
-        backgroundColor: '#16A34A',
-        marginVertical: 1.3,
+        backgroundColor: AppleColors.mintInk,
+        marginVertical: 1.5,
     },
     diamond: {
-        width: 8,
-        height: 8,
-        borderRadius: 1.5,
-        backgroundColor: '#7C3AED',
+        width: 10,
+        height: 10,
+        borderRadius: 2.5,
+        backgroundColor: AppleColors.roseInk,
         transform: [{ rotate: '45deg' }],
     },
 
     // 2-column operational pairs
     pairRow: {
         flexDirection: 'row',
-        gap: Spacing.md,
-        marginBottom: Spacing.md,
+        gap: 12,
+        marginBottom: 12,
     },
     halfCard: {
         flex: 1,
-        backgroundColor: Colors.white,
-        borderRadius: 18,
-        padding: Spacing.lg,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
+        padding: 16,
         borderWidth: 1,
-        borderColor: HAIRLINE,
-        ...Shadows.sm,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
     },
     cardTopRow: {
         flexDirection: 'row',
@@ -1647,13 +1763,13 @@ const styles = StyleSheet.create({
     cardEyebrow: {
         fontSize: 10,
         fontWeight: '700',
-        color: '#78716C',
+        color: AppleColors.labelTertiary,
         letterSpacing: 0.7,
     },
     cardChevron: {
         fontSize: 13,
         fontWeight: '700',
-        color: '#A8A29E',
+        color: AppleColors.blueVibrant,
     },
     metricLine: {
         flexDirection: 'row',
@@ -1662,16 +1778,16 @@ const styles = StyleSheet.create({
         marginBottom: 10,
     },
     halfMetric: {
-        fontSize: 26,
+        fontSize: 27,
         fontWeight: '800',
-        color: Colors.textPrimary,
-        letterSpacing: -0.7,
+        color: AppleColors.label,
+        letterSpacing: -0.8,
         fontVariant: ['tabular-nums'],
     },
     halfMetricSub: {
         fontSize: 12,
         fontWeight: '600',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         fontVariant: ['tabular-nums'],
     },
     capacityTrack: {
@@ -1706,46 +1822,46 @@ const styles = StyleSheet.create({
     agingText: {
         fontSize: 11,
         fontWeight: '600',
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
         fontVariant: ['tabular-nums'],
     },
     halfFootStrong: {
         fontSize: 12,
-        fontWeight: '600',
-        color: Colors.textPrimary,
+        fontWeight: '700',
+        color: AppleColors.label,
         marginBottom: 2,
     },
     halfFoot: {
         fontSize: 11,
         fontWeight: '500',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
     },
     staffBarTrack: {
         height: 6,
         borderRadius: 3,
-        backgroundColor: '#E5E7EB',
+        backgroundColor: AppleColors.surfaceSecondary,
         overflow: 'hidden',
         marginBottom: 8,
     },
     staffBarFill: {
         height: '100%',
         borderRadius: 3,
-        backgroundColor: Colors.success,
+        backgroundColor: AppleColors.green,
     },
 
-    // Standard full-width card
+    // Standard full-width Apple grouped card
     card: {
-        backgroundColor: Colors.white,
-        borderRadius: 18,
-        padding: Spacing.lg,
-        marginBottom: Spacing.md,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
+        padding: 18,
+        marginBottom: 12,
         borderWidth: 1,
-        borderColor: HAIRLINE,
-        ...Shadows.sm,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
     },
     alertCard: {
         borderLeftWidth: 3.5,
-        borderLeftColor: Colors.warning,
+        borderLeftColor: AppleColors.amber,
     },
     cardHeaderRow: {
         flexDirection: 'row',
@@ -1754,26 +1870,26 @@ const styles = StyleSheet.create({
         marginBottom: Spacing.md,
     },
     sectionTitle: {
-        fontSize: FontSize.md,
-        fontWeight: '700',
-        color: Colors.textPrimary,
+        fontSize: 16,
+        fontWeight: '800',
+        color: AppleColors.label,
         letterSpacing: -0.3,
     },
     sectionSub: {
         fontSize: 12,
         fontWeight: '500',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         marginTop: 1,
     },
     sectionSubBold: {
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         fontWeight: '700',
         fontVariant: ['tabular-nums'],
     },
     linkText: {
         fontSize: 12,
         fontWeight: '700',
-        color: Colors.saffronDark,
+        color: AppleColors.blueVibrant,
     },
 
     // Chart widget
@@ -1785,49 +1901,47 @@ const styles = StyleSheet.create({
     },
     segmented: {
         flexDirection: 'row',
-        backgroundColor: '#F3F4F6',
-        borderRadius: Radius.full,
+        backgroundColor: AppleColors.surfaceSecondary,
+        borderRadius: AppleRadius.pill,
         padding: 3,
     },
     segmentBtn: {
-        paddingHorizontal: 11,
+        paddingHorizontal: 12,
         paddingVertical: 5,
-        borderRadius: Radius.full,
+        borderRadius: AppleRadius.pill,
     },
     segmentBtnActive: {
-        backgroundColor: Colors.white,
-        ...Shadows.sm,
+        backgroundColor: AppleColors.surface,
+        ...AppleShadows.circleBtn,
     },
     segmentText: {
         fontSize: 11,
         fontWeight: '600',
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
     },
     segmentTextActive: {
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         fontWeight: '700',
     },
     calloutBar: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        backgroundColor: '#FAFAF9',
-        borderRadius: Radius.md,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
-        borderWidth: 1,
-        borderColor: HAIRLINE,
+        backgroundColor: AppleColors.canvas,
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
         marginBottom: Spacing.md,
     },
     calloutLeft: {
         fontSize: 12,
         fontWeight: '600',
-        color: Colors.textSecondary,
+        color: AppleColors.labelSecondary,
     },
     calloutRight: {
         fontSize: 12,
         fontWeight: '700',
-        color: Colors.textPrimary,
+        color: AppleColors.label,
         fontVariant: ['tabular-nums'],
     },
     chartArea: {
@@ -1895,11 +2009,11 @@ const styles = StyleSheet.create({
     barAxisLabel: {
         fontSize: 11,
         fontWeight: '500',
-        color: Colors.textMuted,
+        color: AppleColors.labelTertiary,
         marginTop: 7,
     },
     barAxisLabelActive: {
-        color: Colors.saffronDark,
+        color: AppleColors.blueVibrant,
         fontWeight: '800',
     },
     chartFoot: {
@@ -2025,17 +2139,15 @@ const styles = StyleSheet.create({
     },
     emptyCta: {
         marginTop: Spacing.md,
-        backgroundColor: '#FFF7ED',
-        borderWidth: 1,
-        borderColor: Colors.saffron + '40',
-        paddingHorizontal: 14,
-        paddingVertical: 7,
-        borderRadius: Radius.full,
+        backgroundColor: AppleColors.skyBg,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: AppleRadius.pill,
     },
     emptyCtaText: {
         fontSize: 12,
         fontWeight: '700',
-        color: Colors.saffronDark,
+        color: AppleColors.blueVibrant,
     },
     healthyStockRow: {
         flexDirection: 'row',
