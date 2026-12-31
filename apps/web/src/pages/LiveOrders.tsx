@@ -3,12 +3,13 @@ import PageLoader from '../components/PageLoader';
 import { useNavigate } from 'react-router-dom';
 import {
   Clock, Users, ChefHat, CheckCircle, AlertCircle, ReceiptText,
-  RefreshCw, Search, Filter, Utensils, ArrowRight, Activity
+  RefreshCw, Search, Filter, Utensils, ArrowRight, Activity, BellRing, UserCheck
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { useSocket } from '../hooks/useSocket';
 import { useBranchStore } from '../store/branchStore';
 import { formatMoney } from '../utils/format';
+import type { OrderUpdatePayload, WaiterNotificationPayload, WebOrder } from '../types/order';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -49,18 +50,47 @@ const STATUS_META: Record<string, { label: string; cls: string; dot: string }> =
 
 // ─── Order Card ───────────────────────────────────────────────────────────────
 
-function OrderCard({ order, onClick }: { order: any; onClick: () => void }) {
-
-  const badge = urgencyBadge(order.createdAt);
+function OrderCard({ order, onClick }: { order: WebOrder; onClick: () => void }) {
+  const navigate = useNavigate();
+  const badge = urgencyBadge(order.createdAt || new Date());
   const status = STATUS_META[order.status] || STATUS_META.OPEN;
   const itemCount = order.items?.length || 0;
   const pendingItems = order.items?.filter((i: any) => !i.sentToKitchen).length || 0;
+  const isBillRequested = Boolean(order.billRequested);
+  const orderId = String(order._id || order.id || '');
+  const tableLabel = order.isOnlineOrder
+    ? (order.customerName || 'Online Order')
+    : `Table ${order.tableNumber}`;
 
   return (
     <div
       onClick={onClick}
-      className={`cv-auto bg-white rounded-2xl border-2 shadow-sm p-4 sm:p-5 cursor-pointer hover:shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${urgencyClass(order.createdAt)}`}
+      className={`cv-auto bg-white rounded-2xl border-2 shadow-sm p-4 sm:p-5 cursor-pointer hover:shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${
+        isBillRequested ? 'border-rose-500 ring-2 ring-rose-200/70 bg-rose-50/30' : urgencyClass(order.createdAt || new Date())
+      }`}
     >
+      {isBillRequested && (
+        <div className="mb-3 flex items-center justify-between gap-2 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 animate-pulse">
+            <BellRing size={13} className="shrink-0" />
+            <span>Bill Requested · {order.isOnlineOrder ? 'Online' : `Table ${order.tableNumber}`}</span>
+          </span>
+          {orderId && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/bill/${orderId}`);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-maroon hover:bg-maroon/90 text-white text-[11px] font-bold shadow-xs shrink-0 transition-colors"
+            >
+              <ReceiptText size={12} />
+              Generate / Print Bill
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Card Header */}
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
@@ -78,10 +108,16 @@ function OrderCard({ order, onClick }: { order: any; onClick: () => void }) {
           )}
           <div>
             <p className="font-bold text-gray-900 text-base leading-tight">
-              {order.isOnlineOrder ? (order.customerName || 'Online Order') : `Table ${order.tableNumber}`}
+              {tableLabel}
             </p>
-            <p className="text-xs text-gray-400 mt-0.5">
-              {order.waiterName || order.customerName || '—'} · {elapsed(order.createdAt)}
+            <p className="text-xs text-gray-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span>{order.waiterName || order.customerName || '—'}</span>
+              {typeof order.guestCount === 'number' && order.guestCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 font-semibold text-gray-700">
+                  · <Users size={11} /> {order.guestCount} guest{order.guestCount !== 1 ? 's' : ''}
+                </span>
+              )}
+              <span>· {elapsed(order.createdAt || new Date())}</span>
             </p>
           </div>
         </div>
@@ -137,10 +173,11 @@ function OrderCard({ order, onClick }: { order: any; onClick: () => void }) {
 
 // ─── Order Detail Panel ────────────────────────────────────────────────────────
 
-function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void }) {
+function OrderDetailPanel({ order, onClose }: { order: WebOrder; onClose: () => void }) {
   const navigate = useNavigate();
   const itemsSentToKitchen = order.items?.filter((i: any) => i.sentToKitchen) || [];
   const itemsPending = order.items?.filter((i: any) => !i.sentToKitchen) || [];
+  const orderId = String(order._id || order.id || '');
 
   return (
     <>
@@ -166,11 +203,24 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
                 <p className="font-bold text-lg leading-tight">
                   {order.isOnlineOrder ? (order.customerName || 'Online Order') : `Table ${order.tableNumber}`}
                 </p>
-                <p className="text-gray-400 text-xs">{order.waiterName || '—'} · {duration(order.createdAt)} elapsed</p>
+                <p className="text-gray-400 text-xs flex flex-wrap items-center gap-1.5">
+                  <span>{order.waiterName || '—'}</span>
+                  {typeof order.guestCount === 'number' && order.guestCount > 0 && (
+                    <span>· {order.guestCount} guest{order.guestCount !== 1 ? 's' : ''}</span>
+                  )}
+                  <span>· {duration(order.createdAt || new Date())} elapsed</span>
+                </p>
               </div>
             </div>
             <button onClick={onClose} className="text-gray-400 hover:text-white text-xl leading-none">✕</button>
           </div>
+          {order.billRequested && (
+            <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-bold animate-pulse">
+              <BellRing size={12} />
+              Bill Requested · Table {order.tableNumber}
+              {order.billRequestedBy ? ` (${order.billRequestedBy})` : ''}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
@@ -245,7 +295,7 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
           {/* Order Meta */}
           <div className="text-xs text-gray-400 space-y-1 border-t pt-3">
             <p>Order ID: <span className="font-mono text-gray-600">{order._id?.slice(-12)}</span></p>
-            <p>Placed: <span className="text-gray-600">{new Date(order.createdAt).toLocaleString('en-IN')}</span></p>
+            <p>Placed: <span className="text-gray-600">{order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN') : '—'}</span></p>
           </div>
         </div>
 
@@ -255,18 +305,18 @@ function OrderDetailPanel({ order, onClose }: { order: any; onClose: () => void 
             <>
               {order.status === 'OPEN' && (
                 <button
-                  onClick={() => navigate(`/bill/${order._id}`)}
+                  onClick={() => navigate(`/bill/${orderId}`)}
                   className="w-full bg-maroon text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 hover:bg-opacity-90 transition-colors"
                 >
-                  <ReceiptText size={16} /> Generate Bill
+                  <ReceiptText size={16} /> Generate / Print Bill
                 </button>
               )}
               {order.status === 'BILLED' && (
                 <button
-                  onClick={() => navigate(`/bill/${order._id}`)}
+                  onClick={() => navigate(`/bill/${orderId}`)}
                   className="w-full bg-saffron text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 hover:bg-opacity-90 transition-colors"
                 >
-                  <ReceiptText size={16} /> View / Settle Bill
+                  <ReceiptText size={16} /> Generate / Print Bill
                 </button>
               )}
             </>
@@ -307,11 +357,11 @@ export default function LiveOrders() {
   const navigate = useNavigate();
   const { subscribe } = useSocket();
   const { selectedBranchId } = useBranchStore();
-  const [orders, setOrders] = useState<any[]>([]);
+  const [orders, setOrders] = useState<WebOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'OPEN' | 'BILLED' | 'PAID'>('OPEN');
-  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [selectedOrder, setSelectedOrder] = useState<WebOrder | null>(null);
   const [error, setError] = useState('');
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [, tick] = useState(0);
@@ -360,43 +410,79 @@ export default function LiveOrders() {
 
   // Real-time socket updates
   useEffect(() => {
-    const unsub = subscribe('order_update', ({ type, order, orderId, branchId }: any) => {
-      // Filter by selected branch — ignore events for other branches
+    const isOtherBranch = (eventBranchId?: string) => {
       const currentBranchId = useBranchStore.getState().selectedBranchId;
-      if (currentBranchId && currentBranchId !== 'all') {
-        const eventBranchId = (order?.branchId || branchId)?.toString();
-        if (eventBranchId && eventBranchId !== currentBranchId) return;
-      }
+      if (!currentBranchId || currentBranchId === 'all') return false;
+      if (eventBranchId && String(eventBranchId) !== currentBranchId) return true;
+      return false;
+    };
+
+    const unsubOrder = subscribe('order_update', ({ type, order, orderId, branchId }: OrderUpdatePayload) => {
+      if (isOtherBranch(order?.branchId ? String(order.branchId) : branchId)) return;
 
       if (type === 'NEW_ORDER' && order) {
         if (order.status === 'COMPLETED' || order.status === 'CANCELLED') return;
+        const incomingId = String(order._id || order.id || '');
         setOrders(prev => {
-          if (prev.some(o => o._id === order._id)) return prev;
+          if (prev.some(o => String(o._id || o.id || '') === incomingId)) return prev;
           return [order, ...prev];
         });
       } else if (type === 'ORDER_COMPLETED' || type === 'ORDER_CANCELLED') {
-        const idToRemove = orderId || (order && order._id);
+        const idToRemove = String(orderId || (order && (order._id || order.id)) || '');
         if (idToRemove) {
-          setOrders(prev => prev.filter(o => o._id !== idToRemove));
-          setSelectedOrder((prev: any) => prev?._id === idToRemove ? null : prev);
+          setOrders(prev => prev.filter(o => String(o._id || o.id || '') !== idToRemove));
+          setSelectedOrder((prev) => (String(prev?._id || prev?.id || '') === idToRemove ? null : prev));
         }
       } else if (order) {
-        // For KOT_SENT or other updates, upsert the order!
-        // If it's a new online order, we might not have it in state yet.
+        // Handles BILL_REQUESTED, ORDER_TRANSFERRED, ITEMS_UPDATED, ITEMS_ADDED, KOT_SENT, etc.
+        const incomingId = String(order._id || order.id || '');
         setOrders(prev => {
-          const exists = prev.some(o => o._id === order._id);
+          const exists = prev.some(o => String(o._id || o.id || '') === incomingId);
           if (exists) {
-            return prev.map(o => o._id === order._id ? order : o);
-          } else {
-            // Upsert: Add to the top of the list if missing
-            return [order, ...prev];
+            return prev.map(o => (String(o._id || o.id || '') === incomingId ? order : o));
           }
+          return [order, ...prev];
         });
-        setSelectedOrder((prev: any) => prev?._id === order._id ? order : prev);
+        setSelectedOrder((prev) => (String(prev?._id || prev?.id || '') === incomingId ? order : prev));
       }
     });
-    return unsub;
-  }, [subscribe]);
+
+    const unsubWaiter = subscribe('waiter_notification', (payload: WaiterNotificationPayload) => {
+      if (payload?.type !== 'BILL_REQUESTED') return;
+      if (isOtherBranch(payload.branchId)) return;
+      const targetId = String(payload.orderId || '');
+      if (targetId) {
+        setOrders(prev =>
+          prev.map(o =>
+            String(o._id || o.id || '') === targetId
+              ? {
+                  ...o,
+                  billRequested: true,
+                  billRequestedAt: new Date().toISOString(),
+                  billRequestedBy: payload.waiterName || o.billRequestedBy,
+                }
+              : o
+          )
+        );
+        setSelectedOrder(prev =>
+          prev && String(prev._id || prev.id || '') === targetId
+            ? {
+                ...prev,
+                billRequested: true,
+                billRequestedAt: new Date().toISOString(),
+                billRequestedBy: payload.waiterName || prev.billRequestedBy,
+              }
+            : prev
+        );
+      }
+      fetchOrders();
+    });
+
+    return () => {
+      unsubOrder();
+      unsubWaiter();
+    };
+  }, [subscribe, fetchOrders]);
 
   const filtered = orders.filter(o => {
     // Hide dine-in orders that are already paid (they are effectively completed)

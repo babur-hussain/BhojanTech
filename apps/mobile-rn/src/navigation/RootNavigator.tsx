@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { useAuthStore } from '../store/authStore';
@@ -17,6 +17,7 @@ import WaiterWorkspace from './WaiterWorkspace';
 import KitchenNavigator from './KitchenNavigator';
 
 // Waiter sub-screens (pushed on top of tabs)
+import TableOrderScreen from '../screens/waiter/TableOrderScreen';
 import OrderScreen from '../screens/waiter/OrderScreen';
 import OrderSummaryScreen from '../screens/waiter/OrderSummaryScreen';
 import BillingScreen from '../screens/waiter/BillingScreen';
@@ -97,6 +98,7 @@ function OwnerStack() {
             <RootStack.Screen name="InviteStaff" component={InviteStaffScreen} />
             <RootStack.Screen name="StaffDetail" component={StaffDetailScreen} />
             <RootStack.Screen name="Attendance" component={AttendanceScreen} />
+            <RootStack.Screen name="TableOrder" component={TableOrderScreen} />
             <RootStack.Screen name="OrderScreen" component={OrderScreen} />
             <RootStack.Screen name="OrderSummary" component={OrderSummaryScreen} />
             <RootStack.Screen name="Billing" component={BillingScreen} />
@@ -108,6 +110,7 @@ function WaiterStack() {
     return (
         <RootStack.Navigator screenOptions={STACK_SCREEN_OPTIONS}>
             <RootStack.Screen name="WaiterHome" component={WaiterWorkspace} />
+            <RootStack.Screen name="TableOrder" component={TableOrderScreen} />
             <RootStack.Screen name="OrderScreen" component={OrderScreen} />
             <RootStack.Screen name="OrderSummary" component={OrderSummaryScreen} />
             <RootStack.Screen name="Billing" component={BillingScreen} />
@@ -121,6 +124,23 @@ function KitchenStack() {
             <RootStack.Screen name="KitchenHome" component={KitchenNavigator} />
         </RootStack.Navigator>
     );
+}
+
+export const rootNavigationRef = createNavigationContainerRef<any>();
+
+export function navigateFromPushData(data?: Record<string, unknown> | null) {
+    if (!data || !rootNavigationRef.isReady()) return;
+    const type = String(data.type || '');
+    const orderId = data.orderId ? String(data.orderId) : '';
+    const tableId = data.tableId ? String(data.tableId) : '';
+    const tableNumber = data.tableNumber ? String(data.tableNumber) : '';
+    if ((type === 'KOT_READY' || type === 'BILL_REQUESTED') && orderId) {
+        rootNavigationRef.navigate('TableOrder', {
+            tableId,
+            tableNumber: tableNumber || 'Table',
+            orderId,
+        });
+    }
 }
 
 export default function RootNavigator() {
@@ -138,7 +158,7 @@ export default function RootNavigator() {
     }
 
     return (
-        <NavigationContainer linking={linking}>
+        <NavigationContainer ref={rootNavigationRef} linking={linking}>
             <AppContent />
         </NavigationContainer>
     );

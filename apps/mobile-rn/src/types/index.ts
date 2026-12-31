@@ -62,6 +62,8 @@ export interface MenuItem {
     variants: ItemVariant[];
     gstSlab: 5 | 12 | 18;
     isAvailable: boolean;
+    barcode?: string;
+    shortCode?: string;
     imageUrl?: string;
     thumbnailUrl?: string;
     allergenTags: string[];
@@ -73,10 +75,12 @@ export interface Table {
     id: string;
     restaurantId: string;
     number: string;
+    section?: string;
     capacity: number;
-    status: 'AVAILABLE' | 'OCCUPIED' | 'RESERVED';
+    status: 'AVAILABLE' | 'OCCUPIED' | 'RESERVED' | 'CLEANING';
     currentOrderId?: string;
-    seatedAt?: Date;
+    currentOrder?: Order | null;
+    seatedAt?: Date | string;
 }
 
 export interface OrderItem {
@@ -97,14 +101,21 @@ export interface Order {
     tableNumber: string;
     waiterId: string;
     waiterName: string;
+    guestCount?: number;
+    customerName?: string;
+    customerPhone?: string;
+    billRequested?: boolean;
+    billRequestedAt?: Date | string;
+    billRequestedBy?: string;
     items: OrderItem[];
     status: 'OPEN' | 'BILLED' | 'PAID' | 'CANCELLED';
     totalAmountINR: number;
-    createdAt: Date;
-    updatedAt: Date;
+    createdAt: Date | string;
+    updatedAt: Date | string;
 }
 
 export interface KOTItem {
+    id?: string;
     _id?: string;
     orderItemId: string;
     menuItemId: string;
@@ -125,7 +136,7 @@ export interface KOT {
     waiterName: string;
     items: KOTItem[];
     status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
-    createdAt: Date;
+    createdAt: Date | string;
 }
 
 export type PaymentMode = 'CASH' | 'CARD' | 'UPI' | 'SPLIT';

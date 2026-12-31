@@ -284,6 +284,10 @@ export interface Order {
   pickupTime?: Date;
   customerName?: string;
   customerPhone?: string;
+  guestCount?: number;
+  billRequested?: boolean;
+  billRequestedAt?: Date;
+  billRequestedBy?: string;
   paymentMode?: string;
   paymentStatus?: 'PENDING' | 'PAID' | 'FAILED';
   items: OrderItem[];

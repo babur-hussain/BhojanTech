@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { MenuItem, MenuCategory, Order, OrderItem } from '@restaurant/types';
-import { ArrowLeft, Send, Plus, Minus, Search, MessageSquare, AlertTriangle, RefreshCw, ReceiptText } from 'lucide-react';
+import { MenuItem, MenuCategory, OrderItem } from '@restaurant/types';
+import { ArrowLeft, Send, Plus, Minus, Search, MessageSquare, AlertTriangle, RefreshCw, ReceiptText, Users, BellRing } from 'lucide-react';
 import { api } from '../utils/api';
 import { useSocket } from '../hooks/useSocket';
 import PageLoader from '../components/PageLoader';
 import { toast } from '../utils/feedback';
 import { formatMoney } from '../utils/format';
+import type { OrderUpdatePayload, WaiterNotificationPayload, WebOrder } from '../types/order';
 
 export default function OrderDetails() {
   const { tableId } = useParams();
@@ -21,7 +22,7 @@ export default function OrderDetails() {
   const [loadError, setLoadError] = useState('');
   
   // Current active order state
-  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
+  const [activeOrder, setActiveOrder] = useState<WebOrder | null>(null);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [isSending, setIsSending] = useState(false);
   
@@ -42,12 +43,13 @@ export default function OrderDetails() {
   const fetchActiveOrder = async () => {
     const res = await api.get('/orders/active');
     const orders = res.data;
-    const tableOrder = orders.find((o: any) => o.tableId === tableId);
+    const tableOrder = orders.find((o: any) => String(o.tableId?._id || o.tableId || '') === String(tableId || ''));
     if (tableOrder) {
       setActiveOrder(tableOrder);
       setOrderItems(tableOrder.items.map((i: any) => ({...i, id: i._id || i.id})));
     } else {
       setActiveOrder(null);
+      setOrderItems([]);
     }
   };
 
@@ -76,15 +78,56 @@ export default function OrderDetails() {
   }, [tableId]);
 
   useEffect(() => {
-    const unsub = subscribe('order_update', (data: any) => {
-      const { order } = data;
-      if (order && order.tableId === tableId) {
+    const unsubOrder = subscribe('order_update', (data: OrderUpdatePayload) => {
+      const order = data?.order;
+      const incomingOrderId = String(order?._id || order?.id || data?.orderId || '');
+      const incomingTableId = order?.tableId ? String((order.tableId as any)?._id || order.tableId) : '';
+      const currentOrderId = String(activeOrder?._id || activeOrder?.id || '');
+
+      if (data?.type === 'ORDER_COMPLETED' || data?.type === 'ORDER_CANCELLED') {
+        if (currentOrderId && incomingOrderId === currentOrderId) {
+          setActiveOrder(null);
+          setOrderItems([]);
+        }
+        return;
+      }
+
+      if (data?.type === 'ORDER_TRANSFERRED' && currentOrderId && incomingOrderId === currentOrderId && incomingTableId !== String(tableId)) {
+        setActiveOrder(null);
+        setOrderItems([]);
+        return;
+      }
+
+      if (order && incomingTableId === String(tableId)) {
         setActiveOrder(order);
-        setOrderItems(order.items.map((i: any) => ({...i, id: i._id || i.id})));
+        setOrderItems((order.items || []).map((i: any) => ({ ...i, id: i._id || i.id })));
       }
     });
-    return () => unsub();
-  }, [subscribe, tableId]);
+
+    const unsubWaiter = subscribe('waiter_notification', (payload: WaiterNotificationPayload) => {
+      if (payload?.type !== 'BILL_REQUESTED') return;
+      const currentOrderId = String(activeOrder?._id || activeOrder?.id || '');
+      const matchesOrder = Boolean(currentOrderId && payload.orderId && String(payload.orderId) === currentOrderId);
+      const matchesTable = Boolean(payload.tableId && String(payload.tableId) === String(tableId));
+      if (!matchesOrder && !matchesTable) return;
+
+      setActiveOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              billRequested: true,
+              billRequestedAt: new Date().toISOString(),
+              billRequestedBy: payload.waiterName || prev.billRequestedBy,
+            }
+          : prev
+      );
+    });
+
+    return () => {
+      unsubOrder();
+      unsubWaiter();
+    };
+  }, [subscribe, tableId, activeOrder?._id, activeOrder?.id]);
 
   const handleAddItem = (item: MenuItem, variantName?: string) => {
     const variant = variantName ? item.variants.find(v => v.name === variantName) : item.variants[0];
@@ -230,12 +273,40 @@ export default function OrderDetails() {
             <button onClick={() => navigate('/tables')} className="mr-2.5 sm:mr-3 hover:bg-white hover:bg-opacity-20 p-1 rounded shrink-0" aria-label="Back to tables">
               <ArrowLeft size={20} />
             </button>
-            <h2 className="text-base sm:text-lg font-bold truncate">Table {tableName || tableId}</h2>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold truncate">Table {tableName || tableId}</h2>
+              {(activeOrder?.waiterName || activeOrder?.guestCount) && (
+                <p className="text-[11px] text-white/80 flex items-center gap-1.5 truncate">
+                  {activeOrder?.waiterName && <span>{activeOrder.waiterName}</span>}
+                  {typeof activeOrder?.guestCount === 'number' && activeOrder.guestCount > 0 && (
+                    <span className="inline-flex items-center gap-0.5">
+                      {activeOrder?.waiterName ? '· ' : ''}<Users size={10} /> {activeOrder.guestCount} guest{activeOrder.guestCount !== 1 ? 's' : ''}
+                    </span>
+                  )}
+                </p>
+              )}
+            </div>
           </div>
           <span className="text-xs sm:text-sm bg-white text-maroon px-2 py-1 rounded font-bold shrink-0 tabular-nums">
             {formatMoney(totalAmount)}
           </span>
         </div>
+
+        {activeOrder?.billRequested && (
+          <div className="px-3 py-2 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 animate-pulse">
+              <BellRing size={13} />
+              Bill Requested · Table {tableName || activeOrder.tableNumber}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate(`/bill/${activeOrder._id || activeOrder.id}`)}
+              className="px-2.5 py-1 rounded-lg bg-maroon text-white text-[11px] font-bold hover:bg-maroon/90 shrink-0"
+            >
+              Generate / Print Bill
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {orderItems.length === 0 ? (
@@ -291,7 +362,7 @@ export default function OrderDetails() {
               onClick={() => navigate(`/bill/${(activeOrder as any)._id || activeOrder.id}`)}
               className="w-full py-2.5 bg-maroon text-white font-bold rounded-lg shadow hover:bg-opacity-90 flex items-center justify-center gap-2 text-sm"
             >
-              <ReceiptText size={16} /> Proceed to Bill
+              <ReceiptText size={16} /> Generate / Print Bill
             </button>
           )}
         </div>

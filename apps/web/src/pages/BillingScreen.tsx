@@ -735,7 +735,19 @@ export default function BillingScreen() {
       {/* Header */}
       <div className="bg-maroon text-white px-3 sm:px-6 py-3 sm:py-4 flex items-center gap-2.5 sm:gap-4 shadow shrink-0">
         <button onClick={() => navigate(-1)} className="hover:bg-white hover:bg-opacity-20 p-1.5 rounded shrink-0" aria-label="Go back"><ArrowLeft size={20} /></button>
-        <h1 className="text-base sm:text-xl font-bold flex-1 truncate">Bill — Table {preview.order.tableNumber}</h1>
+        <div className="flex-1 min-w-0 flex items-center gap-2 flex-wrap">
+          <h1 className="text-base sm:text-xl font-bold truncate">Bill — Table {preview.order.tableNumber}</h1>
+          {preview.order.billRequested && (
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500 text-white">
+              Bill Requested
+            </span>
+          )}
+          {typeof preview.order.guestCount === 'number' && preview.order.guestCount > 0 && (
+            <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">
+              {preview.order.guestCount} guest{preview.order.guestCount !== 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
         <span className="text-xs sm:text-sm bg-white bg-opacity-20 px-2.5 sm:px-3 py-1 rounded truncate max-w-[110px] sm:max-w-none">{preview.order.waiterName}</span>
       </div>
 

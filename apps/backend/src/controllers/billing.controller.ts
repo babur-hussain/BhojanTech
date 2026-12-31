@@ -59,6 +59,11 @@ import {
 import { computeDiscountPipeline } from '../services/discountPipeline';
 import { Feedback } from '../models/Feedback';
 import { RetailItem } from '../models/RetailItem';
+import {
+  applyRetailEditStockDelta,
+  deductRetailStockWithLog,
+  emitRetailCatalogSync,
+} from '../utils/retailStock';
 import { sendInvoiceWA } from '../services/whatsappService';
 import { createLedgerEntry } from './customerLedger.controller';
 import { buildSignedInvoicePdfUrl, verifyHmacSignature } from '../utils/security';
@@ -1243,6 +1248,7 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
     }
 
     order.status = 'BILLED';
+    order.billRequested = false;
     await order.save();
     await clearAnalyticsCache(restaurantId);
 
@@ -1638,33 +1644,31 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
       }
 
       try {
-        // Atomically deduct retail stock (prevents negative stock & rolls back on error)
-        if (retailItems && retailItems.length > 0) {
-          for (const r of retailItems) {
-            const qty = Math.floor(Number(r.quantity));
-            const updated = await RetailItem.findOneAndUpdate(
-              { _id: r._id, restaurantId, stock: { $gte: qty } },
-              { $inc: { stock: -qty } },
-              { new: true, ...sessionOpt }
-            );
-            if (!updated) {
-              throw new AppError('Insufficient retail stock for checkout item', 400, 'INSUFFICIENT_STOCK');
-            }
-          }
-        }
+        // Atomically deduct retail stock + append StockLog SALE audit entries (rolls back on error)
+        const linesToDeduct = [
+          ...(Array.isArray(retailItems)
+            ? retailItems.map((r: any) => ({
+                retailItemId: (r._id || r.retailItemId)?.toString(),
+                quantity: Number(r.quantity),
+                name: r.name,
+              }))
+            : []),
+          ...(order.items || [])
+            .filter((item: any) => item.isRetailItem && item.retailItemId)
+            .map((item: any) => ({
+              retailItemId: item.retailItemId.toString(),
+              quantity: Number(item.quantity),
+              name: item.name,
+            })),
+        ];
 
-        for (const item of order.items) {
-          if ((item as any).isRetailItem && (item as any).retailItemId) {
-            const updated = await RetailItem.findOneAndUpdate(
-              { _id: (item as any).retailItemId, restaurantId, stock: { $gte: item.quantity } },
-              { $inc: { stock: -item.quantity } },
-              { new: true, ...sessionOpt }
-            );
-            if (!updated) {
-              throw new AppError(`Insufficient stock for ${item.name}`, 400, 'INSUFFICIENT_STOCK');
-            }
-          }
-        }
+        await deductRetailStockWithLog({
+          req,
+          restaurantId: restaurantId as string,
+          lines: linesToDeduct,
+          note: `POS invoice sale (Order ${order._id.toString()})`,
+          session,
+        });
 
         let createdInvoice: any = null;
         let attempts = 0;
@@ -1783,6 +1787,7 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
         // Update order & table status inside the same transaction
         order.status = 'COMPLETED';
         order.paymentStatus = 'PAID';
+        order.billRequested = false;
         if (customerPhone) {
           order.customerPhone = customerPhone;
           if (customerName) order.customerName = customerName;
@@ -1948,6 +1953,12 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     emitToRoom(`order_${order._id}`, 'order_update', {
       type: 'ORDER_COMPLETED', orderId: order._id,
     });
+    if (
+      (Array.isArray(retailItems) && retailItems.length > 0) ||
+      order.items.some((i: any) => i.isRetailItem)
+    ) {
+      emitRetailCatalogSync(restaurantId, emitBranchId, 'POS_SALE_STOCK_UPDATE');
+    }
 
     // Send Invoice via WhatsApp if customerPhone is present
     if (customerPhone && sendWhatsApp !== false && customerPhone !== '9999999999') {
@@ -2417,18 +2428,21 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         }
 
         try {
-          for (const fi of formattedItems) {
-            if (fi.isRetailItem && fi.retailItemId) {
-              const updated = await RetailItem.findOneAndUpdate(
-                { _id: fi.retailItemId, restaurantId, stock: { $gte: fi.quantity } },
-                { $inc: { stock: -fi.quantity } },
-                { new: true, ...sessionOpt }
-              );
-              if (!updated) {
-                throw new AppError(`Insufficient stock for ${fi.name}`, 400, 'INSUFFICIENT_STOCK');
-              }
-            }
-          }
+          const directRetailLines = formattedItems
+            .filter((fi: any) => fi.isRetailItem && fi.retailItemId)
+            .map((fi: any) => ({
+              retailItemId: fi.retailItemId.toString(),
+              quantity: Number(fi.quantity),
+              name: fi.name,
+            }));
+
+          await deductRetailStockWithLog({
+            req,
+            restaurantId: restaurantId as string,
+            lines: directRetailLines,
+            note: `Direct POS sale (Order ${preOrderId.toString()})`,
+            session,
+          });
 
           const [createdOrder] = await Order.create(
             [{
@@ -2750,6 +2764,9 @@ export const createDirectBill = async (req: AuthRequest, res: Response) => {
         orderId: order._id,
         branchId: order.branchId,
       });
+      if (formattedItems.some((fi: any) => fi.isRetailItem)) {
+        emitRetailCatalogSync(restaurantId, order.branchId?.toString() || branchId, 'DIRECT_SALE_STOCK_UPDATE');
+      }
 
       // Send Invoice via WhatsApp if customerPhone is present
       if (customerPhone && sendWhatsApp !== false && customerPhone !== '9999999999') {
@@ -3043,25 +3060,19 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
       );
     }
 
-    // All validation passed — now safely mutate inventory and save Order/Invoice
-    for (const oldItem of order.items) {
-      if ((oldItem as any).isRetailItem && (oldItem as any).retailItemId) {
-        await RetailItem.findOneAndUpdate(
-          { _id: (oldItem as any).retailItemId, restaurantId },
-          { $inc: { stock: oldItem.quantity } }
-        );
-      }
-    }
+    // All validation passed — now safely apply net stock delta inside transaction (never negative stock)
+    const retailMutated = await runInTransaction(async (session) => {
+      return applyRetailEditStockDelta({
+        req,
+        restaurantId: restaurantId as string,
+        oldOrderItems: order.items,
+        newRetailItems: retailItems,
+        note: `Invoice ${invoice.invoiceNumber} edited`,
+        session,
+      });
+    });
 
     order.items = [...(enrichedItems as any), ...(newRetailOrderItems as any)];
-    if (retailItems && retailItems.length > 0) {
-      for (const r of retailItems) {
-        await RetailItem.findOneAndUpdate(
-          { _id: r._id || r.retailItemId, restaurantId },
-          { $inc: { stock: -r.quantity } }
-        );
-      }
-    }
 
     const oldGrandTotalINR = invoice.grandTotalINR;
     const oldWalletPaidINR = invoice.walletPaidINR || 0;
@@ -3164,6 +3175,13 @@ export const updateInvoice = async (req: AuthRequest, res: Response) => {
     }
 
     await clearAnalyticsCache(req.user!.restaurantId);
+    if (retailMutated) {
+      emitRetailCatalogSync(
+        req.user!.restaurantId,
+        order.branchId?.toString(),
+        'INVOICE_EDIT_STOCK_UPDATE'
+      );
+    }
 
     return res.json({ message: 'Invoice updated successfully', invoice });
   } catch (error: any) {

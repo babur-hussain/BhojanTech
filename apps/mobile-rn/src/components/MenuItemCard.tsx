@@ -1,24 +1,28 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import FastImage from 'react-native-fast-image';
-import { Colors, Spacing, FontSize, Radius, Shadows } from '../constants/theme';
+import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
 import { getMediaUrl } from '../constants/api';
 import { formatMoney } from '../utils/formatters';
 import { MenuItem } from '../types';
+import { AppIcon } from './AppIcon';
 
 interface MenuItemCardProps {
     item: MenuItem;
     onPress: (item: MenuItem) => void;
+    onQuickAdd?: (item: MenuItem) => void;
     cartCount?: number;
 }
 
-function MenuItemCard({ item, onPress, cartCount = 0 }: MenuItemCardProps) {
+function MenuItemCard({ item, onPress, onQuickAdd, cartCount = 0 }: MenuItemCardProps) {
     const prices = item.variants?.length ? item.variants.map((v) => v.priceINR) : [0];
     const minPrice = Math.min(...prices);
     const maxPrice = Math.max(...prices);
-    const priceLabel = prices.length <= 1
-        ? formatMoney(minPrice)
-        : `${formatMoney(minPrice)} – ${formatMoney(maxPrice)}`;
+    const priceLabel =
+        prices.length <= 1
+            ? formatMoney(minPrice)
+            : `${formatMoney(minPrice)} – ${formatMoney(maxPrice)}`;
     const resolvedImage = getMediaUrl(item.thumbnailUrl || item.imageUrl);
     const variantsCount = item.variants?.length || 0;
 
@@ -26,22 +30,38 @@ function MenuItemCard({ item, onPress, cartCount = 0 }: MenuItemCardProps) {
         <TouchableOpacity
             style={[styles.card, !item.isAvailable && styles.unavailable]}
             onPress={() => onPress(item)}
-            activeOpacity={0.75}
+            activeOpacity={0.78}
         >
             {resolvedImage ? (
                 <FastImage
-                    source={{ uri: resolvedImage, priority: FastImage.priority.normal, cache: FastImage.cacheControl.immutable }}
+                    source={{
+                        uri: resolvedImage,
+                        priority: FastImage.priority.normal,
+                        cache: FastImage.cacheControl.immutable,
+                    }}
                     style={styles.image}
                     resizeMode={FastImage.resizeMode.cover}
                 />
             ) : (
                 <View style={styles.imagePlaceholder}>
-                    <Text style={styles.placeholderEmoji}>🍛</Text>
+                    <View style={styles.placeholderTile}>
+                        <AppIcon name="menu" size={24} color={AppleColors.blueVibrant} strokeWidth={1.9} />
+                    </View>
                 </View>
             )}
 
-            <View style={[styles.vegIndicator, { borderColor: item.isVeg ? Colors.vegGreen : Colors.nonVegRed }]}>
-                <View style={[styles.vegDot, { backgroundColor: item.isVeg ? Colors.vegGreen : Colors.nonVegRed }]} />
+            <View
+                style={[
+                    styles.vegIndicator,
+                    { borderColor: item.isVeg ? Colors.vegGreen : Colors.nonVegRed },
+                ]}
+            >
+                <View
+                    style={[
+                        styles.vegDot,
+                        { backgroundColor: item.isVeg ? Colors.vegGreen : Colors.nonVegRed },
+                    ]}
+                />
             </View>
 
             {cartCount > 0 && (
@@ -51,15 +71,34 @@ function MenuItemCard({ item, onPress, cartCount = 0 }: MenuItemCardProps) {
             )}
 
             <View style={styles.content}>
-                <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+                <Text style={styles.name} numberOfLines={1}>
+                    {item.name}
+                </Text>
                 {item.hindiName ? (
-                    <Text style={styles.hindiName} numberOfLines={1}>{item.hindiName}</Text>
+                    <Text style={styles.hindiName} numberOfLines={1}>
+                        {item.hindiName}
+                    </Text>
                 ) : null}
                 <View style={styles.bottomRow}>
-                    <Text style={styles.price}>{priceLabel}</Text>
-                    {variantsCount > 1 && (
-                        <Text style={styles.variantHint}>{variantsCount} sizes</Text>
-                    )}
+                    <View style={styles.priceBlock}>
+                        <Text style={styles.price}>{priceLabel}</Text>
+                        {variantsCount > 1 && (
+                            <Text style={styles.variantHint}>{variantsCount} sizes</Text>
+                        )}
+                    </View>
+                    {item.isAvailable && onQuickAdd ? (
+                        <TouchableOpacity
+                            style={styles.quickAddBtn}
+                            onPress={(e) => {
+                                e.stopPropagation?.();
+                                onQuickAdd(item);
+                            }}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.75}
+                        >
+                            <AppIcon name="plus" size={14} color="#FFFFFF" strokeWidth={2.5} />
+                        </TouchableOpacity>
+                    ) : null}
                 </View>
             </View>
 
@@ -76,30 +115,38 @@ export default React.memo(MenuItemCard);
 
 const styles = StyleSheet.create({
     card: {
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
         overflow: 'hidden',
         borderWidth: 1,
-        borderColor: Colors.borderLight,
-        ...Shadows.card,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
     },
     unavailable: { opacity: 0.5 },
-    image: { width: '100%', height: 116, backgroundColor: Colors.gray100 },
+    image: { width: '100%', height: 112, backgroundColor: AppleColors.surfaceSecondary },
     imagePlaceholder: {
         width: '100%',
-        height: 116,
-        backgroundColor: Colors.saffronTint,
+        height: 112,
+        backgroundColor: AppleColors.skyBg,
         justifyContent: 'center',
         alignItems: 'center',
     },
-    placeholderEmoji: { fontSize: 32 },
+    placeholderTile: {
+        width: 48,
+        height: 48,
+        borderRadius: 15,
+        backgroundColor: AppleColors.surface,
+        justifyContent: 'center',
+        alignItems: 'center',
+        ...AppleShadows.circleBtn,
+    },
     vegIndicator: {
         position: 'absolute',
         top: Spacing.sm,
         left: Spacing.sm,
         width: 18,
         height: 18,
-        borderRadius: 4,
+        borderRadius: 5,
         borderWidth: 1.5,
         justifyContent: 'center',
         alignItems: 'center',
@@ -113,27 +160,56 @@ const styles = StyleSheet.create({
         minWidth: 24,
         height: 24,
         borderRadius: 12,
-        backgroundColor: Colors.saffron,
+        backgroundColor: AppleColors.blueVibrant,
         justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 6,
-        ...Shadows.sm,
     },
-    qtyBadgeText: { color: Colors.white, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
-    content: { padding: Spacing.md },
-    name: { fontSize: FontSize.base, fontWeight: '700', color: Colors.textPrimary, letterSpacing: -0.2 },
-    hindiName: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
-    bottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: Spacing.xs },
-    price: { fontSize: FontSize.base, fontWeight: '800', color: Colors.maroon, fontVariant: ['tabular-nums'] },
-    variantHint: { fontSize: 10, color: Colors.textMuted, fontWeight: '600' },
+    qtyBadgeText: {
+        color: '#FFFFFF',
+        fontSize: 12,
+        fontWeight: '800',
+        fontVariant: ['tabular-nums'],
+    },
+    content: { padding: 12 },
+    name: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: AppleColors.label,
+        letterSpacing: -0.2,
+    },
+    hindiName: { fontSize: 11, color: AppleColors.labelTertiary, marginTop: 2 },
+    bottomRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 8,
+        gap: 6,
+    },
+    priceBlock: { flex: 1 },
+    price: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: AppleColors.label,
+        fontVariant: ['tabular-nums'],
+    },
+    variantHint: { fontSize: 10, color: AppleColors.labelTertiary, fontWeight: '600', marginTop: 1 },
+    quickAddBtn: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: AppleColors.blueVibrant,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
     soldOutBadge: {
         position: 'absolute',
         top: Spacing.sm,
         right: Spacing.sm,
-        backgroundColor: Colors.error,
+        backgroundColor: AppleColors.red,
         borderRadius: Radius.full,
         paddingHorizontal: Spacing.sm,
         paddingVertical: 3,
     },
-    soldOutText: { color: Colors.white, fontSize: 10, fontWeight: '700' },
+    soldOutText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
 });

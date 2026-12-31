@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Endpoints } from '../constants/api';
 import { SocketEvents } from '../constants/socketEvents';
 import { Colors, FontSize, Radius, Shadows, Spacing } from '../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
 import { useInventory } from '../hooks/useInventory';
 import { api } from '../services/api';
 import { onSocketEvent } from '../services/socket';
@@ -28,6 +29,8 @@ import { useAuthStore } from '../store/authStore';
 import { useBranchStore } from '../store/branchStore';
 import { useMenuStore } from '../store/menuStore';
 import { usePrintBridgeStore, type RemotePrintResult } from '../store/printBridgeStore';
+import { AppIcon } from './AppIcon';
+import QRScanner from './QRScanner';
 import {
     PrinterBridgeOverlay,
     PrinterStatusIconButton,
@@ -69,6 +72,7 @@ interface RetailItem {
     category?: string;
     brand?: string;
     barcode?: string;
+    sku?: string;
     priceINR: number;
     stock: number;
     lowStockAlert?: number;
@@ -335,6 +339,10 @@ export default function NewBillModal({
     const [searchQuery, setSearchQuery] = useState('');
     const [retailItems, setRetailItems] = useState<RetailItem[]>([]);
     const [retailLoading, setRetailLoading] = useState(false);
+    const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
+    const [barcodeLookingUp, setBarcodeLookingUp] = useState(false);
+    const [scanFeedback, setScanFeedback] = useState<{ text: string; ok: boolean } | null>(null);
+    const scanFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Modals
     const [variantItem, setVariantItem] = useState<MenuItem | null>(null);
@@ -652,16 +660,46 @@ export default function NewBillModal({
         );
     };
 
-    const addRetailToCart = (item: RetailItem) => {
-        if ((item.stock ?? 0) <= 0) {
+    const getTotalRetailQtyAcrossTabs = useCallback(
+        (retailId: string) => {
+            const key = `retail:${retailId}`;
+            return tabs.reduce((sum, tab) => {
+                const match = tab.cart.find((c) => c.key === key);
+                return sum + (match ? match.quantity : 0);
+            }, 0);
+        },
+        [tabs],
+    );
+
+    const showTransientScanFeedback = useCallback((text: string, ok: boolean) => {
+        setScanFeedback({ text, ok });
+        if (scanFeedbackTimerRef.current) clearTimeout(scanFeedbackTimerRef.current);
+        scanFeedbackTimerRef.current = setTimeout(() => {
+            setScanFeedback(null);
+        }, 3200);
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            if (scanFeedbackTimerRef.current) clearTimeout(scanFeedbackTimerRef.current);
+        };
+    }, []);
+
+    const addRetailToCart = (item: RetailItem): { added: boolean; remaining: number } => {
+        const liveStock = Number(item.stock ?? 0);
+        if (liveStock <= 0) {
+            showTransientScanFeedback(`Out of stock: ${item.name} (0 left)`, false);
             Alert.alert('Out of Stock', `${item.name} currently has 0 stock.`);
-            return;
+            return { added: false, remaining: 0 };
         }
         const key = `retail:${item.id}`;
         const existing = activeTab.cart.find((c) => c.key === key);
-        if (existing && existing.quantity >= item.stock) {
-            Alert.alert('Stock Limit', `Only ${item.stock} ${item.unit || 'pcs'} available.`);
-            return;
+        const totalAllocated = getTotalRetailQtyAcrossTabs(item.id);
+        if (totalAllocated >= liveStock) {
+            const msg = `Stock limit: only ${liveStock} ${item.unit || 'pcs'} of ${item.name} available across open bills.`;
+            showTransientScanFeedback(msg, false);
+            Alert.alert('Stock Limit', msg);
+            return { added: false, remaining: 0 };
         }
         haptic('selection');
         setTabs((prev) =>
@@ -669,7 +707,9 @@ export default function NewBillModal({
                 if (t.id !== activeTab.id) return t;
                 const nextCart = existing
                     ? t.cart.map((c) =>
-                          c.key === key ? { ...c, quantity: c.quantity + 1 } : c,
+                          c.key === key
+                              ? { ...c, quantity: c.quantity + 1, maxStock: liveStock }
+                              : c,
                       )
                     : [
                           ...t.cart,
@@ -682,13 +722,119 @@ export default function NewBillModal({
                               quantity: 1,
                               gstSlab: sanitizeSlab(item.gstSlab),
                               unit: item.unit,
-                              maxStock: item.stock,
+                              maxStock: liveStock,
                           },
                       ];
                 return { ...t, cart: nextCart, pendingOrderId: null };
             }),
         );
+        return { added: true, remaining: Math.max(0, liveStock - (totalAllocated + 1)) };
     };
+
+    const handleBarcodeScan = useCallback(
+        async (rawBarcode: string, fromCamera = false) => {
+            const code = String(rawBarcode || '').trim();
+            if (!code || barcodeLookingUp) return;
+            setBarcodeLookingUp(true);
+            try {
+                // 1. Query backend first so stock count reflects real-time web/branch inventory
+                let resolvedRetail: RetailItem | null = null;
+                let resolvedMenu: MenuItem | null = null;
+
+                try {
+                    const lookupRes = await api<{
+                        found?: boolean;
+                        kind?: 'retail' | 'menu';
+                        item?: RetailItem;
+                        menuItem?: any;
+                    }>(Endpoints.RETAIL_BARCODE(code));
+
+                    if (lookupRes?.found && lookupRes.item) {
+                        resolvedRetail = {
+                            ...lookupRes.item,
+                            id: lookupRes.item.id || lookupRes.item._id || '',
+                        };
+                    } else if (lookupRes?.found && lookupRes.kind === 'menu' && lookupRes.menuItem) {
+                        const rawM = lookupRes.menuItem;
+                        resolvedMenu = {
+                            ...rawM,
+                            id: rawM.id || rawM._id || '',
+                        };
+                    }
+                } catch {
+                    // Fallback to local catalog if offline or 404
+                }
+
+                // 2. Fallback match in loaded local Retail & Menu catalogs (by barcode / sku / shortCode)
+                if (!resolvedRetail && !resolvedMenu) {
+                    const lower = code.toLowerCase();
+                    resolvedRetail =
+                        retailItems.find(
+                            (r) =>
+                                (r.barcode && r.barcode.trim().toLowerCase() === lower) ||
+                                (r.sku && r.sku.trim().toLowerCase() === lower),
+                        ) || null;
+
+                    if (!resolvedRetail) {
+                        resolvedMenu =
+                            menuItems.find(
+                                (m) =>
+                                    m.isAvailable &&
+                                    ((m.barcode && m.barcode.trim().toLowerCase() === lower) ||
+                                        (m.shortCode && m.shortCode.trim().toLowerCase() === lower)),
+                            ) || null;
+                    }
+                }
+
+                if (resolvedRetail) {
+                    // Sync fresh server stock back into local retail catalog
+                    setRetailItems((prev) => {
+                        const exists = prev.some((r) => r.id === resolvedRetail!.id);
+                        return exists
+                            ? prev.map((r) => (r.id === resolvedRetail!.id ? resolvedRetail! : r))
+                            : [resolvedRetail!, ...prev];
+                    });
+
+                    const res = addRetailToCart(resolvedRetail);
+                    if (res.added) {
+                        showTransientScanFeedback(
+                            `Added ${resolvedRetail.name} · ${res.remaining} ${resolvedRetail.unit || 'pcs'} left`,
+                            true,
+                        );
+                    }
+                    return;
+                }
+
+                if (resolvedMenu) {
+                    const variants = resolvedMenu.variants || [];
+                    if (variants.length > 1) {
+                        if (fromCamera) setShowBarcodeScanner(false);
+                        setVariantItem(resolvedMenu);
+                        showTransientScanFeedback(`Select variant for ${resolvedMenu.name}`, true);
+                    } else if (variants.length === 1) {
+                        addMenuToCart(resolvedMenu, 0);
+                        showTransientScanFeedback(`Added ${resolvedMenu.name}`, true);
+                    } else {
+                        showTransientScanFeedback(`${resolvedMenu.name} has no price variants`, false);
+                    }
+                    return;
+                }
+
+                ReactNativeHapticFeedback.trigger('notificationError');
+                showTransientScanFeedback(`Barcode "${code}" not found in Web catalog`, false);
+            } finally {
+                setBarcodeLookingUp(false);
+            }
+        },
+        [
+            barcodeLookingUp,
+            retailItems,
+            menuItems,
+            addRetailToCart,
+            addMenuToCart,
+            showTransientScanFeedback,
+        ],
+    );
 
     const handleAddCustomItem = () => {
         const trimmedName = customName.trim().slice(0, 200);
@@ -744,7 +890,22 @@ export default function NewBillModal({
                     Alert.alert('Limit Reached', 'Maximum 100 units per line item.');
                     return t;
                 }
-                if (target.maxStock !== undefined && nextQty > target.maxStock) {
+                if (target.type === 'retail') {
+                    const liveItem = retailItems.find((r) => r.id === target.id);
+                    const cap = liveItem ? Number(liveItem.stock ?? 0) : target.maxStock;
+                    const totalOtherTabs = tabs.reduce((sum, tab) => {
+                        if (tab.id === activeTab.id) return sum;
+                        const other = tab.cart.find((c) => c.key === key);
+                        return sum + (other ? other.quantity : 0);
+                    }, 0);
+                    if (cap !== undefined && nextQty + totalOtherTabs > cap) {
+                        Alert.alert(
+                            'Stock Limit',
+                            `Only ${cap} ${target.unit || 'pcs'} available in stock${totalOtherTabs > 0 ? ` (${totalOtherTabs} in other open tab)` : ''}.`,
+                        );
+                        return t;
+                    }
+                } else if (target.maxStock !== undefined && nextQty > target.maxStock) {
                     Alert.alert('Stock Limit', `Only ${target.maxStock} available in stock.`);
                     return t;
                 }
@@ -897,7 +1058,9 @@ export default function NewBillModal({
             if (q) {
                 const nameMatch = item.name.toLowerCase().includes(q);
                 const hindiMatch = (item.hindiName || '').toLowerCase().includes(q);
-                if (!nameMatch && !hindiMatch) return false;
+                const barcodeMatch = (item.barcode || '').toLowerCase().includes(q);
+                const codeMatch = (item.shortCode || '').toLowerCase().includes(q);
+                if (!nameMatch && !hindiMatch && !barcodeMatch && !codeMatch) return false;
             }
             return true;
         });
@@ -910,6 +1073,7 @@ export default function NewBillModal({
             return (
                 item.name.toLowerCase().includes(q) ||
                 (item.barcode && item.barcode.toLowerCase().includes(q)) ||
+                (item.sku && item.sku.toLowerCase().includes(q)) ||
                 (item.category && item.category.toLowerCase().includes(q))
             );
         });
@@ -1558,19 +1722,58 @@ export default function NewBillModal({
                         </View>
                     )}
 
-                    {/* Search + View Toggle + Menu/Retail Switch */}
+                    {/* Search + Barcode Scan + View Toggle */}
                     <View style={styles.searchRow}>
                         <TextInput
                             style={styles.searchInput}
                             placeholder={
                                 catalogTab === 'MENU'
-                                    ? 'Search dishes or Hindi name…'
-                                    : 'Search retail item or barcode…'
+                                    ? 'Search dish or scan barcode…'
+                                    : 'Search retail item, SKU or barcode…'
                             }
                             placeholderTextColor={Colors.textMuted}
                             value={searchQuery}
                             onChangeText={setSearchQuery}
+                            returnKeyType="search"
+                            onSubmitEditing={() => {
+                                const trimmed = searchQuery.trim();
+                                if (!trimmed) return;
+                                const lower = trimmed.toLowerCase();
+                                const exactLocal =
+                                    retailItems.some(
+                                        (r) =>
+                                            r.barcode?.trim().toLowerCase() === lower ||
+                                            r.sku?.trim().toLowerCase() === lower,
+                                    ) ||
+                                    menuItems.some(
+                                        (m) =>
+                                            m.isAvailable &&
+                                            (m.barcode?.trim().toLowerCase() === lower ||
+                                                m.shortCode?.trim().toLowerCase() === lower),
+                                    );
+                                const looksLikeBarcode = /^\d{6,}$/.test(trimmed);
+                                if (exactLocal || looksLikeBarcode) {
+                                    void handleBarcodeScan(trimmed, false);
+                                    setSearchQuery('');
+                                }
+                            }}
                         />
+                        <TouchableOpacity
+                            style={styles.scanIconBtn}
+                            onPress={() => {
+                                haptic('selection');
+                                setShowBarcodeScanner(true);
+                            }}
+                            activeOpacity={0.75}
+                            accessibilityLabel="Scan item barcode"
+                        >
+                            <AppIcon
+                                name="scan"
+                                size={18}
+                                color={AppleColors.blueVibrant}
+                                strokeWidth={2.2}
+                            />
+                        </TouchableOpacity>
                         <View style={styles.viewSwitch}>
                             <TouchableOpacity
                                 style={[
@@ -1606,6 +1809,26 @@ export default function NewBillModal({
                             </TouchableOpacity>
                         </View>
                     </View>
+
+                    {/* Barcode Scan Feedback Banner */}
+                    {scanFeedback ? (
+                        <View
+                            style={[
+                                styles.scanBanner,
+                                scanFeedback.ok ? styles.scanBannerOk : styles.scanBannerErr,
+                            ]}
+                        >
+                            <Text
+                                style={[
+                                    styles.scanBannerText,
+                                    { color: scanFeedback.ok ? '#166534' : '#991B1B' },
+                                ]}
+                                numberOfLines={2}
+                            >
+                                {scanFeedback.text}
+                            </Text>
+                        </View>
+                    ) : null}
 
                     {/* Category & Retail Pills */}
                     <ScrollView
@@ -3173,6 +3396,22 @@ export default function NewBillModal({
                     visible={localPrintSheetOpen && !receiptInvoice}
                     onClose={() => setLocalPrintSheetOpen(false)}
                 />
+
+                {showBarcodeScanner && (
+                    <View style={styles.scannerOverlay}>
+                        <QRScanner
+                            continuous
+                            allowSimulate={false}
+                            title="Scan Item Barcode"
+                            subtitle="Scan product barcodes entered in Web Retail or Menu"
+                            feedback={scanFeedback}
+                            onScan={(code) => {
+                                void handleBarcodeScan(code, true);
+                            }}
+                            onClose={() => setShowBarcodeScanner(false)}
+                        />
+                    </View>
+                )}
             </View>
         </Modal>
     );
@@ -3330,6 +3569,41 @@ const styles = StyleSheet.create({
         paddingVertical: 9,
         fontSize: 13,
         color: Colors.textPrimary,
+    },
+    scanIconBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 12,
+        backgroundColor: AppleColors.skyBg,
+        borderWidth: 1,
+        borderColor: AppleColors.blueVibrant + '28',
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...AppleShadows.circleBtn,
+    },
+    scanBanner: {
+        borderRadius: AppleRadius.squircleSm,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderWidth: 1,
+    },
+    scanBannerOk: {
+        backgroundColor: '#F0FDF4',
+        borderColor: '#BBF7D0',
+    },
+    scanBannerErr: {
+        backgroundColor: '#FEF2F2',
+        borderColor: '#FECACA',
+    },
+    scanBannerText: {
+        fontSize: 12,
+        fontWeight: '700',
+    },
+    scannerOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        zIndex: 1200,
+        elevation: 50,
+        backgroundColor: '#000',
     },
     viewSwitch: {
         flexDirection: 'row',

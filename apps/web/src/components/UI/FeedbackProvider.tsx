@@ -101,7 +101,21 @@ export default function FeedbackProvider({ children }: { children: React.ReactNo
               className={`pointer-events-auto flex items-start gap-2.5 p-3.5 rounded-2xl border bg-white/95 backdrop-blur-xl shadow-apple-float text-sm transition-all animate-fadeIn ${meta.classes}`}
             >
               {meta.icon}
-              <p className="flex-1 font-semibold leading-snug whitespace-pre-line">{t.message}</p>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold leading-snug whitespace-pre-line">{t.message}</p>
+                {t.action && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      t.action?.onClick();
+                      setToasts((prev) => prev.filter((item) => item.id !== t.id));
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-maroon text-white hover:bg-maroon/90 transition-colors shadow-xs"
+                  >
+                    {t.action.label}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}

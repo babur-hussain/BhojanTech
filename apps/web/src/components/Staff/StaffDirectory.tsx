@@ -3,9 +3,10 @@ import { UserRole } from '@restaurant/types';
 import {
   Plus, Phone, Edit2, ArrowRightLeft, Trash2, X, Search, Filter,
   Mail, MapPin, Shield, CreditCard, Heart, Clock, ChevronRight,
-  DollarSign, Calendar, User, AlertCircle, CheckCircle
+  DollarSign, Calendar, User, AlertCircle, CheckCircle, UserPlus, Building2
 } from 'lucide-react';
 import { useBranchStore } from '../../store/branchStore';
+import { useAuth } from '../../context/AuthContext';
 import { api } from '../../utils/api';
 import StaffLedgerModal from './StaffLedgerModal';
 import { ManagePermissionsModal } from './ManagePermissionsModal';
@@ -35,7 +36,8 @@ const ROLE_LABELS: Record<string, string> = {
 interface Props { staff: any[]; fetchStaff: () => void; }
 
 export default function StaffDirectory({ staff, fetchStaff }: Props) {
-  const { selectedBranchId } = useBranchStore();
+  const { user } = useAuth();
+  const { selectedBranchId, fetchBranches } = useBranchStore();
   const isAllBranches = selectedBranchId === 'all';
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
@@ -43,6 +45,8 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
 
   // Modal states
   const [showAdd, setShowAdd] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
   const [detailStaff, setDetailStaff] = useState<any | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -55,19 +59,52 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
   const [branches, setBranches] = useState<any[]>([]);
 
   const [form, setForm] = useState({
-    name: '', phone: '', role: 'WAITER' as string, salaryType: 'MONTHLY',
+    name: '', phone: '', role: 'WAITER' as string, branchId: '', salaryType: 'MONTHLY',
     salaryAmount: '', designation: '', email: '', address: '', joiningDate: '',
     emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelation: '',
     bankAccountName: '', bankAccountNumber: '', bankIfsc: '', bankName: '',
     password: '',
   });
+  const [inviteForm, setInviteForm] = useState({
+    name: '',
+    phoneNumber: '',
+    role: 'WAITER' as string,
+    branchId: '',
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeFormTab, setActiveFormTab] = useState<'basic' | 'salary' | 'emergency' | 'bank'>('basic');
 
-  // Fetch branches for transfer
+  // Fetch branches for transfer & branch-scoped invite/create
   useEffect(() => {
-    api.get('/branches').then(r => setBranches(r.data || [])).catch(() => {});
-  }, []);
+    fetchBranches()
+      .then((list) => setBranches(list || []))
+      .catch(() => {
+        api.get('/branches').then(r => setBranches(r.data || [])).catch(() => {});
+      });
+  }, [fetchBranches]);
+
+  const isOwner = user?.role === UserRole.SUPER_OWNER || user?.role === UserRole.OWNER;
+  const availableBranches =
+    !isOwner && user?.accessibleBranches?.length
+      ? branches.filter((b: any) => user.accessibleBranches!.includes(String(b._id || b.id)))
+      : branches;
+  const canPickBranch =
+    isOwner || (user?.role === UserRole.BRANCH_MANAGER && availableBranches.length > 1);
+
+  const getDefaultBranchId = () => {
+    if (selectedBranchId && selectedBranchId !== 'all') return selectedBranchId;
+    if (user?.branchId && availableBranches.some((b: any) => String(b._id || b.id) === String(user.branchId))) {
+      return String(user.branchId);
+    }
+    const first = availableBranches[0];
+    return first ? String(first._id || first.id || '') : '';
+  };
+
+  const getBranchName = (bId?: string) => {
+    if (!bId) return '';
+    const match = branches.find((b: any) => String(b._id || b.id) === String(bId));
+    return match?.name || '';
+  };
 
   const filtered = staff
     .filter(s =>
@@ -84,7 +121,7 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
 
   const openAddModal = () => {
     setForm({
-      name: '', phone: '', role: 'WAITER', salaryType: 'MONTHLY',
+      name: '', phone: '', role: 'WAITER', branchId: getDefaultBranchId(), salaryType: 'MONTHLY',
       salaryAmount: '', designation: '', email: '', address: '', joiningDate: '',
       emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelation: '',
       bankAccountName: '', bankAccountNumber: '', bankIfsc: '', bankName: '',
@@ -95,11 +132,22 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
     setShowAdd(true);
   };
 
+  const openInviteModal = () => {
+    setInviteForm({
+      name: '',
+      phoneNumber: '',
+      role: 'WAITER',
+      branchId: getDefaultBranchId(),
+    });
+    setShowInvite(true);
+  };
+
   const openEditModal = (s: any) => {
     setForm({
       name: s.name,
       phone: s.phone,
       role: s.role,
+      branchId: s.branchId ? String(s.branchId) : getDefaultBranchId(),
       salaryType: s.salaryType || 'MONTHLY',
       salaryAmount: String(s.salaryAmount || ''),
       designation: s.designation || '',
@@ -134,12 +182,24 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
   };
 
   const handleSave = async () => {
+    const resolvedBranchId = form.branchId || getDefaultBranchId();
+    if (
+      !editingStaffId &&
+      availableBranches.length > 0 &&
+      (form.role === 'WAITER' || form.role === 'KITCHEN_STAFF') &&
+      !resolvedBranchId
+    ) {
+      toast.warning('Please select a branch for this staff member');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       const payload: any = {
         name: form.name,
         phone: form.phone,
         role: form.role,
+        branchId: resolvedBranchId || undefined,
         salaryType: form.salaryType,
         salaryAmount: Number(form.salaryAmount) || 0,
         designation: form.designation || undefined,
@@ -180,6 +240,40 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
       toast.error(e.response?.data?.error || 'Failed to save staff');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleInviteStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const resolvedBranchId = inviteForm.branchId || getDefaultBranchId();
+    if (!inviteForm.name.trim() || !inviteForm.phoneNumber.trim()) {
+      toast.warning('Name and mobile number are required');
+      return;
+    }
+    if (
+      availableBranches.length > 0 &&
+      (inviteForm.role === 'WAITER' || inviteForm.role === 'KITCHEN_STAFF') &&
+      !resolvedBranchId
+    ) {
+      toast.warning('Please select a branch for this staff member');
+      return;
+    }
+
+    try {
+      setInviting(true);
+      await api.post('/auth/invite-staff', {
+        name: inviteForm.name.trim(),
+        phoneNumber: inviteForm.phoneNumber.trim(),
+        role: inviteForm.role,
+        branchId: resolvedBranchId || undefined,
+      });
+      setShowInvite(false);
+      toast.success(`Invited ${inviteForm.name.trim()} as ${ROLE_LABELS[inviteForm.role] || inviteForm.role}`);
+      fetchStaff();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Failed to invite staff');
+    } finally {
+      setInviting(false);
     }
   };
 
@@ -247,10 +341,18 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
             <option value="joiningDate">Sort: Newest First</option>
             <option value="salary">Sort: Highest Salary</option>
           </select>
-          <button onClick={openAddModal}
-            disabled={isAllBranches}
-            title={isAllBranches ? "Select a specific branch to create staff" : ""}
-            className={`flex items-center gap-2 px-4 py-2 text-white rounded-lg text-sm font-semibold ${isAllBranches ? 'bg-gray-400 cursor-not-allowed' : 'bg-maroon hover:bg-opacity-90'}`}>
+          <button
+            type="button"
+            onClick={openInviteModal}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-maroon/30 text-maroon hover:bg-maroon/5 rounded-lg text-sm font-semibold transition-colors"
+          >
+            <UserPlus size={16} /> Invite Staff
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="flex items-center gap-2 px-4 py-2 text-white rounded-lg text-sm font-semibold bg-maroon hover:bg-opacity-90"
+          >
             <Plus size={16} /> Create Staff
           </button>
         </div>
@@ -284,6 +386,11 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                       </span>
                       {s.designation && (
                         <span className="text-xs text-gray-500 italic">{s.designation}</span>
+                      )}
+                      {isAllBranches && s.branchId && getBranchName(String(s.branchId)) && (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">
+                          <Building2 size={10} /> {getBranchName(String(s.branchId))}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -555,6 +662,32 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
                     onChange={v => setForm(p => ({ ...p, name: v }))} required />
                   <FormField label="Phone" type="tel" placeholder="+1 415 555 0192 or 9876543210" value={form.phone}
                     onChange={v => setForm(p => ({ ...p, phone: v }))} required />
+                  {availableBranches.length > 0 && (
+                    <div>
+                      <label className="label">
+                        Branch
+                        {(form.role === 'WAITER' || form.role === 'KITCHEN_STAFF') && (
+                          <span className="text-red-500 ml-0.5">*</span>
+                        )}
+                      </label>
+                      <select
+                        className="input w-full"
+                        value={form.branchId}
+                        disabled={!canPickBranch || Boolean(editingStaffId)}
+                        onChange={e => setForm(p => ({ ...p, branchId: e.target.value }))}
+                      >
+                        <option value="">Select Branch…</option>
+                        {availableBranches.map((b: any) => (
+                          <option key={b._id || b.id} value={b._id || b.id}>{b.name}</option>
+                        ))}
+                      </select>
+                      {editingStaffId && (
+                        <p className="text-[11px] text-gray-400 mt-1">
+                          Use Transfer Branch to move existing staff to another outlet.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <FormField label="Email" type="email" placeholder="staff@restaurant.com" value={form.email}
                     onChange={v => setForm(p => ({ ...p, email: v }))} />
                   <FormField label="Password (for Email Login)" type="password" placeholder="Leave blank to keep unchanged" value={form.password}
@@ -654,6 +787,101 @@ export default function StaffDirectory({ staff, fetchStaff }: Props) {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Invite Staff Modal (POST /api/auth/invite-staff) */}
+      {showInvite && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-3 sm:p-4" onClick={() => setShowInvite(false)}>
+          <form
+            onSubmit={handleInviteStaff}
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col"
+          >
+            <div className="px-5 py-4 border-b bg-cream rounded-t-xl flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-maroon text-lg">Invite Staff Member</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Send an invite scoped to a specific branch</p>
+              </div>
+              <button type="button" onClick={() => setShowInvite(false)} className="text-gray-400 hover:text-gray-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <FormField
+                label="Full Name"
+                type="text"
+                placeholder="Ravi Sharma"
+                value={inviteForm.name}
+                onChange={v => setInviteForm(p => ({ ...p, name: v }))}
+                required
+              />
+              <FormField
+                label="Mobile Number"
+                type="tel"
+                placeholder="+919876543210 or 9876543210"
+                value={inviteForm.phoneNumber}
+                onChange={v => setInviteForm(p => ({ ...p, phoneNumber: v }))}
+                required
+              />
+              <div>
+                <label className="label">Role<span className="text-red-500 ml-0.5">*</span></label>
+                <select
+                  className="input w-full"
+                  value={inviteForm.role}
+                  onChange={e => setInviteForm(p => ({ ...p, role: e.target.value }))}
+                >
+                  <option value="WAITER">Waiter</option>
+                  <option value="KITCHEN_STAFF">Kitchen Staff</option>
+                  <option value="MANAGER">Manager</option>
+                  <option value="BRANCH_MANAGER">Branch Manager</option>
+                  <option value="ACCOUNTANT">Accountant</option>
+                </select>
+              </div>
+              {availableBranches.length > 0 && (
+                <div>
+                  <label className="label">
+                    Assigned Branch
+                    {(inviteForm.role === 'WAITER' || inviteForm.role === 'KITCHEN_STAFF') && (
+                      <span className="text-red-500 ml-0.5">*</span>
+                    )}
+                  </label>
+                  <select
+                    className="input w-full"
+                    value={inviteForm.branchId}
+                    disabled={!canPickBranch}
+                    onChange={e => setInviteForm(p => ({ ...p, branchId: e.target.value }))}
+                  >
+                    <option value="">Select Branch…</option>
+                    {availableBranches.map((b: any) => (
+                      <option key={b._id || b.id} value={b._id || b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    Waiters and kitchen staff are automatically scoped to this branch on mobile login.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-4 border-t bg-gray-50 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowInvite(false)}
+                className="px-4 py-2 border rounded-lg text-sm text-gray-700 hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={inviting || !inviteForm.name.trim() || !inviteForm.phoneNumber.trim()}
+                className="px-5 py-2 bg-maroon text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+              >
+                {inviting ? 'Sending Invite...' : 'Send Invite'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

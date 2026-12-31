@@ -251,3 +251,113 @@ export async function sendPushNotification(params: {
         });
     }
 }
+
+export async function dispatchKitchenReadyPush(params: {
+    restaurantId: string;
+    branchId?: string | null;
+    kotId: string;
+    orderId?: string | null;
+    tableId?: string | null;
+    tableNumber?: string | null;
+    itemName?: string | null;
+    waiterName?: string | null;
+    message: string;
+}): Promise<void> {
+    try {
+        const rule = await PushNotificationRule.findOne({ key: 'KITCHEN_READY' }).select('enabled').lean();
+        if (rule && rule.enabled === false) {
+            return;
+        }
+
+        const query: Record<string, unknown> = {
+            active: true,
+            restaurantId: String(params.restaurantId),
+            role: { $in: ['WAITER', 'BRANCH_MANAGER', 'MANAGER', 'OWNER', 'SUPER_OWNER'] },
+        };
+        if (params.branchId) {
+            query.$or = [
+                { branchId: String(params.branchId) },
+                { branchId: { $exists: false } },
+                { branchId: null },
+                { branchId: '' },
+            ];
+        }
+
+        const docs = await PushDeviceToken.find(query).select('token').lean();
+        const tokens = Array.from(new Set(docs.map((d) => d.token).filter(Boolean)));
+        if (tokens.length === 0) return;
+
+        const title = params.tableNumber
+            ? `Ready to Serve · ${params.tableNumber === 'TAKEAWAY' ? 'Takeaway' : `Table ${params.tableNumber}`}`
+            : 'Order Ready to Serve';
+        const payloadData: Record<string, string> = {
+            type: 'KOT_READY',
+            channelId: 'kitchen',
+            kotId: String(params.kotId),
+            orderId: params.orderId ? String(params.orderId) : '',
+            tableId: params.tableId ? String(params.tableId) : '',
+            tableNumber: params.tableNumber ? String(params.tableNumber) : '',
+            itemName: params.itemName ? String(params.itemName) : '',
+            waiterName: params.waiterName ? String(params.waiterName) : '',
+            branchId: params.branchId ? String(params.branchId) : '',
+            sentAt: new Date().toISOString(),
+        };
+
+        let sentCount = 0;
+        let failureCount = 0;
+        const invalidTokens: string[] = [];
+
+        for (let i = 0; i < tokens.length; i += 500) {
+            const batch = tokens.slice(i, i + 500);
+            const res = await firebaseMessaging.sendEachForMulticast({
+                tokens: batch,
+                notification: { title, body: params.message },
+                data: payloadData,
+                android: {
+                    priority: 'high',
+                    notification: { channelId: 'kitchen', sound: 'default' },
+                },
+                apns: {
+                    payload: { aps: { sound: 'default' } },
+                },
+            });
+
+            sentCount += res.successCount;
+            failureCount += res.failureCount;
+
+            res.responses.forEach((r, idx) => {
+                if (!r.success && r.error) {
+                    const code = r.error.code;
+                    if (
+                        code === 'messaging/registration-token-not-registered' ||
+                        code === 'messaging/invalid-registration-token'
+                    ) {
+                        invalidTokens.push(batch[idx]);
+                    }
+                }
+            });
+        }
+
+        if (invalidTokens.length > 0) {
+            await PushDeviceToken.updateMany(
+                { token: { $in: invalidTokens } },
+                { $set: { active: false } }
+            );
+        }
+
+        await PushNotificationLog.create({
+            title,
+            body: params.message,
+            channelId: 'kitchen',
+            targetType: 'restaurant',
+            targetValue: String(params.restaurantId),
+            data: payloadData,
+            sentCount,
+            failureCount,
+            status: sentCount > 0 ? (failureCount > 0 ? 'partial' : 'sent') : 'failed',
+            sentBy: 'kitchen-kds',
+        }).catch(() => {});
+    } catch (err: any) {
+        console.warn('[Push] dispatchKitchenReadyPush skipped:', err?.message || err);
+    }
+}

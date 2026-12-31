@@ -1,11 +1,15 @@
 import React from 'react';
 import { Image, ImageStyle, StyleProp } from 'react-native';
 import {
+    AlertCircle,
     Armchair,
+    ArrowLeftRight,
     ArrowRight,
     Award,
     BadgeCheck,
+    Ban,
     Banknote,
+    Bell,
     Bike,
     BookOpen,
     Bot,
@@ -13,6 +17,7 @@ import {
     CalendarDays,
     ChartColumn,
     Check,
+    CheckCircle2,
     ChefHat,
     ChevronDown,
     ChevronLeft,
@@ -21,26 +26,36 @@ import {
     ClipboardList,
     Clock,
     CreditCard,
+    FileText,
     Flame,
     Gift,
     Landmark,
     Laptop,
     LayoutGrid,
     Lock,
+    LogIn,
+    LogOut,
+    Mail,
     Menu,
+    Minus,
     Package,
+    Phone,
     Plug,
     Plus,
     Printer,
     QrCode,
     ReceiptText,
+    RefreshCw,
     ScanLine,
     Search,
+    Send,
     Settings,
     ShoppingBag,
+    SlidersHorizontal,
     Smartphone,
     Sparkles,
     Store,
+    Trash2,
     TrendingUp,
     User,
     Users,
@@ -102,7 +117,22 @@ export type AppIconName =
     | 'banknote'
     | 'card'
     | 'smartphone'
-    | 'plug';
+    | 'plug'
+    | 'bell'
+    | 'trash'
+    | 'minus'
+    | 'transfer'
+    | 'refresh'
+    | 'filter'
+    | 'check_circle'
+    | 'alert'
+    | 'phone'
+    | 'mail'
+    | 'clock_in'
+    | 'clock_out'
+    | 'send'
+    | 'cancel'
+    | 'note';
 
 const ICON_MAP: Record<AppIconName, React.ComponentType<any>> = {
     dashboard: ChartColumn,
@@ -154,6 +184,21 @@ const ICON_MAP: Record<AppIconName, React.ComponentType<any>> = {
     card: CreditCard,
     smartphone: Smartphone,
     plug: Plug,
+    bell: Bell,
+    trash: Trash2,
+    minus: Minus,
+    transfer: ArrowLeftRight,
+    refresh: RefreshCw,
+    filter: SlidersHorizontal,
+    check_circle: CheckCircle2,
+    alert: AlertCircle,
+    phone: Phone,
+    mail: Mail,
+    clock_in: LogIn,
+    clock_out: LogOut,
+    send: Send,
+    cancel: Ban,
+    note: FileText,
 };
 
 export function AppIcon({

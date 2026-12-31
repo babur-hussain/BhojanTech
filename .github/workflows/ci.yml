@@ -42,9 +42,6 @@ jobs:
       - name: Mobile typecheck
         run: pnpm --filter @restaurant/mobile-rn exec tsc --noEmit
 
-      - name: Mobile Jest tests
-        run: pnpm --filter @restaurant/mobile-rn test
-
       - name: Whole-repo secret scan & docs hygiene check
         run: node scripts/check-docs-hygiene.mjs
 

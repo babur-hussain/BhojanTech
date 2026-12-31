@@ -1,8 +1,10 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { RetailItem } from '../models/RetailItem';
+import { MenuItem } from '../models/MenuItem';
 import { StockLog } from '../models/StockLog';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { emitRetailCatalogSync } from '../utils/retailStock';
 import { runInTransaction } from '../utils/transaction';
 import mongoose from 'mongoose';
 
@@ -53,13 +55,13 @@ export const listRetailItems = async (req: AuthRequest, res: Response) => {
       return res.status(503).json({ error: 'Database temporarily unavailable' });
     }
 
-    const query: any = { restaurantId: req.user!.restaurantId };
+    const base = getBaseQuery(req);
+    const query: any = { restaurantId: base.restaurantId };
 
-    // Branch scoping: include items for the selected branch AND items with no branch
-    // (legacy items created before branch support, or global items)
-    if (req.user!.branchId) {
+    // Branch scoping: honor x-branch-id / branchId / accessibleBranches while keeping legacy unscoped items
+    if (base.branchId) {
       query.$or = [
-        { branchId: req.user!.branchId },
+        { branchId: base.branchId },
         { branchId: { $exists: false } },
         { branchId: null },
       ];
@@ -94,9 +96,39 @@ export const lookupByBarcode = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Valid barcode is required' });
     }
     const base = getBaseQuery(req);
-    const item = await RetailItem.findOne({ ...base, barcode, isActive: true }).lean();
-    if (!item) return res.status(404).json({ found: false });
-    return res.json({ found: true, item });
+    const retailQuery: any = {
+      restaurantId: base.restaurantId,
+      isActive: true,
+      $and: [
+        { $or: [{ barcode }, { sku: barcode }] },
+        ...(base.branchId
+          ? [{ $or: [{ branchId: base.branchId }, { branchId: { $exists: false } }, { branchId: null }] }]
+          : []),
+      ],
+    };
+
+    const item = await RetailItem.findOne(retailQuery).lean();
+    if (item) {
+      return res.json({ found: true, kind: 'retail', item });
+    }
+
+    // Fallback to MenuItem barcode / shortCode if entered on Web Menu Manager
+    const menuQuery: any = {
+      restaurantId: base.restaurantId,
+      isAvailable: true,
+      $and: [
+        { $or: [{ barcode }, { shortCode: barcode }] },
+        ...(base.branchId
+          ? [{ $or: [{ branchId: base.branchId }, { branchId: { $exists: false } }, { branchId: null }] }]
+          : []),
+      ],
+    };
+    const menuItem = await MenuItem.findOne(menuQuery).lean();
+    if (menuItem) {
+      return res.json({ found: true, kind: 'menu', menuItem });
+    }
+
+    return res.status(404).json({ found: false });
   } catch (err) {
     return res.status(500).json({ error: 'Server error' });
   }
@@ -195,6 +227,11 @@ export const createRetailItem = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    emitRetailCatalogSync(
+      item.restaurantId?.toString(),
+      item.branchId?.toString(),
+      'RETAIL_ITEM_CREATED'
+    );
     return res.status(201).json(item);
   } catch (err: any) {
     if (err.code === 11000) {
@@ -285,6 +322,11 @@ export const updateRetailItem = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    emitRetailCatalogSync(
+      item.restaurantId?.toString(),
+      item.branchId?.toString(),
+      'RETAIL_ITEM_UPDATED'
+    );
     return res.json(item);
   } catch (err) {
     console.error('[updateRetailItem]', err);
@@ -305,6 +347,11 @@ export const deleteRetailItem = async (req: AuthRequest, res: Response) => {
       { new: true }
     );
     if (!updated) return res.status(404).json({ error: 'Item not found' });
+    emitRetailCatalogSync(
+      updated.restaurantId?.toString(),
+      updated.branchId?.toString(),
+      'RETAIL_ITEM_DELETED'
+    );
     return res.json({ success: true });
   } catch (err) {
     return res.status(500).json({ error: 'Server error' });
@@ -359,6 +406,12 @@ export const adjustStock = async (req: AuthRequest, res: Response) => {
       quantityChanged: deltaNum,
       note,
     });
+
+    emitRetailCatalogSync(
+      updatedItem.restaurantId?.toString(),
+      updatedItem.branchId?.toString(),
+      'RETAIL_STOCK_ADJUSTED'
+    );
 
     return res.json({
       item: updatedItem,
@@ -422,6 +475,12 @@ export const receiveStockByBarcode = async (req: AuthRequest, res: Response) => 
       quantityChanged: qty,
       note: note || 'Stock received via barcode scan',
     });
+
+    emitRetailCatalogSync(
+      item.restaurantId?.toString(),
+      item.branchId?.toString(),
+      'RETAIL_GRN_RECEIVED'
+    );
 
     return res.json({
       success: true,

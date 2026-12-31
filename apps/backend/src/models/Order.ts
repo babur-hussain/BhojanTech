@@ -25,6 +25,10 @@ export interface IOrder extends Document {
   pickupTime?: Date;
   customerName?: string;
   customerPhone?: string;
+  guestCount?: number;
+  billRequested?: boolean;
+  billRequestedAt?: Date;
+  billRequestedBy?: string;
   paymentMode?: string;
   paymentStatus?: 'PENDING' | 'PAID' | 'FAILED';
   items: IOrderItem[];
@@ -58,6 +62,10 @@ const OrderSchema: Schema = new Schema(
     pickupTime: { type: Date },
     customerName: { type: String },
     customerPhone: { type: String },
+    guestCount: { type: Number, min: 1 },
+    billRequested: { type: Boolean, default: false },
+    billRequestedAt: { type: Date },
+    billRequestedBy: { type: String },
     paymentMode: { type: String },
     paymentStatus: { type: String, enum: ['PENDING', 'PAID', 'FAILED'] },
     items: [

@@ -11,6 +11,11 @@ const pinnedReactNativeDir = path.resolve(appNodeModules, 'react-native');
  *
  * @type {import('metro-config').MetroConfig}
  */
+const defaultConfig = getDefaultConfig(__dirname);
+const defaultBlockList = Array.isArray(defaultConfig.resolver.blockList)
+  ? defaultConfig.resolver.blockList
+  : [defaultConfig.resolver.blockList].filter(Boolean);
+
 const config = {
   watchFolders: [path.resolve(__dirname, '../../node_modules')],
   resolver: {
@@ -50,10 +55,18 @@ const config = {
       return context.resolveRequest(context, moduleName, platform);
     },
     blockList: [
+      ...defaultBlockList,
       /node_modules\/\.pnpm\/react-native@(?!0\.73\.6).*/,
       /node_modules\/\.pnpm\/react@(?!18\.2\.0).*/,
+      // Exclude native Android/iOS build & CMake scratch dirs so parallel Gradle/CMake runs
+      // cannot race with Metro's FSEventsWatcher (e.g. ENOENT on transient .o.tmp files).
+      /[\/\\]\.cxx(?:[\/\\]|$)/,
+      /[\/\\]\.gradle(?:[\/\\]|$)/,
+      /[\/\\]android[\/\\]build(?:[\/\\]|$)/,
+      /[\/\\]ios[\/\\](?:build|Pods)(?:[\/\\]|$)/,
+      /\.tmp$/,
     ],
   },
 };
 
-module.exports = mergeConfig(getDefaultConfig(__dirname), config);
+module.exports = mergeConfig(defaultConfig, config);

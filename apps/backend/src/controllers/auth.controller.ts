@@ -4,8 +4,18 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { firebaseAdmin } from '../config/firebase';
 import { User } from '../models/User';
+import { StaffMember } from '../models/StaffMember';
+import { Branch } from '../models/Branch';
 import { DeviceSession } from '../models/DeviceSession';
-import { UserRole } from '@restaurant/types';
+import { getCountryPreset, UserRole } from '@restaurant/types';
+import { resolveOutletContext } from '../utils/outletContext';
+import {
+  buildPhoneLookupCandidates,
+  getDefaultPermissionsForRole,
+  normalizePhoneInput,
+  phonesMatch,
+  phoneTail10,
+} from '../utils/staffIdentity';
 import { sendStaffInviteWA } from '../services/whatsappService';
 import { Customer } from '../models/Customer';
 import { applyReferralBonuses } from '../services/loyaltyService';
@@ -95,8 +105,27 @@ export const login = async (req: Request, res: Response) => {
     // Check if a user was pre-created via phone invite (pending_<uuid>)
     if (!user && phone_number) {
       user = await User.findOne({ phoneNumber: phone_number });
+      if (!user) {
+        const tail10 = phoneTail10(phone_number);
+        if (tail10.length === 10) {
+          const tailPattern = `${tail10.split('').join('[^0-9]*')}[^0-9]*$`;
+          const pendingCandidates = await User.find({
+            firebaseUid: { $regex: /^pending_/ },
+            phoneNumber: { $regex: tailPattern },
+          });
+          const exactTailMatches = pendingCandidates.filter(
+            (candidate) => phoneTail10(candidate.phoneNumber) === tail10
+          );
+          if (exactTailMatches.length === 1) {
+            user = exactTailMatches[0];
+          }
+        }
+      }
       if (user) {
         user.firebaseUid = uid;
+        if (user.phoneNumber !== phone_number) {
+          user.phoneNumber = phone_number;
+        }
         if (email && !user.email) user.email = email;
         await user.save();
       }
@@ -404,15 +433,15 @@ export const customerLogin = async (req: Request, res: Response) => {
 
 export const inviteStaff = async (req: Request, res: Response) => {
   try {
-    const phoneNumber = req.body.phoneNumber || req.body.phone;
-    const { role, name } = req.body;
+    const rawPhone = req.body.phoneNumber || req.body.phone;
+    const { role, name, branchId: requestedBranchId, email: rawEmail } = req.body;
     // @ts-ignore
     const inviter = req.user;
 
     if (!inviter.restaurantId) {
       return res.status(400).json({ error: 'You must set up a restaurant first' });
     }
-    if (typeof phoneNumber !== 'string' || !phoneNumber.trim()) {
+    if (typeof rawPhone !== 'string' || !rawPhone.trim()) {
       return res.status(400).json({ error: 'Valid phone number is required' });
     }
     const validRoles = new Set<string>(Object.values(UserRole));
@@ -426,18 +455,110 @@ export const inviteStaff = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden: Insufficient privileges to invite this role' });
     }
 
-    let user = await User.findOne({ phoneNumber });
-    if (user) {
-      return res.status(400).json({ error: 'User with this phone number already exists' });
+    let targetBranchId: string | undefined =
+      typeof requestedBranchId === 'string' && requestedBranchId.trim() && requestedBranchId !== 'all'
+        ? requestedBranchId.trim()
+        : inviter.branchId?.toString();
+
+    if (typeof requestedBranchId === 'string' && requestedBranchId.trim() && requestedBranchId !== 'all') {
+      if (!mongoose.Types.ObjectId.isValid(requestedBranchId.trim())) {
+        return res.status(400).json({ error: 'Invalid branchId' });
+      }
+      const ownedBranch = await Branch.exists({
+        _id: requestedBranchId.trim(),
+        restaurantId: inviter.restaurantId,
+      });
+      if (!ownedBranch) {
+        return res.status(403).json({ error: 'Forbidden: Branch does not belong to your restaurant' });
+      }
+      if (inviter.role === UserRole.BRANCH_MANAGER) {
+        const accessible = Array.isArray(inviter.accessibleBranches)
+          ? inviter.accessibleBranches.map((b: any) => String(b))
+          : [];
+        if (
+          !accessible.includes(requestedBranchId.trim()) &&
+          String(inviter.branchId || '') !== requestedBranchId.trim()
+        ) {
+          return res.status(403).json({ error: 'Forbidden: Access to branch denied' });
+        }
+      }
     }
 
-    user = await User.create({
+    if (!targetBranchId) {
+      const defaultBranch = await Branch.findOne({
+        restaurantId: inviter.restaurantId,
+        isActive: true,
+      })
+        .sort({ createdAt: 1 })
+        .select('_id')
+        .lean() as { _id?: mongoose.Types.ObjectId } | null;
+      targetBranchId = defaultBranch?._id?.toString();
+    }
+    if (!targetBranchId) {
+      return res.status(400).json({ error: 'Branch ID is required to invite staff' });
+    }
+
+    const outletCtx = await resolveOutletContext(inviter.restaurantId, targetBranchId);
+    const dialCode = getCountryPreset(outletCtx.countryCode).dialCode || '+91';
+    const normalizedPhone = normalizePhoneInput(rawPhone, dialCode);
+    const phoneCandidates = buildPhoneLookupCandidates(rawPhone, dialCode);
+    const cleanEmail =
+      typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim().toLowerCase() : undefined;
+
+    const existingUser = await User.findOne({ phoneNumber: { $in: phoneCandidates } });
+    if (existingUser) {
+      return res.status(400).json({ error: 'User with this phone number already exists' });
+    }
+    if (cleanEmail) {
+      const existingEmailUser = await User.findOne({ email: cleanEmail });
+      if (existingEmailUser) {
+        return res.status(400).json({ error: 'User with this email already exists' });
+      }
+    }
+
+    const resolvedRole = (role as UserRole) || UserRole.WAITER;
+    const defaultPerms = getDefaultPermissionsForRole(resolvedRole);
+
+    const user = await User.create({
       firebaseUid: `pending_${crypto.randomUUID()}`,
-      phoneNumber,
-      role,
-      name,
+      phoneNumber: normalizedPhone,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
+      role: resolvedRole,
+      name: typeof name === 'string' ? name.trim() : name,
       restaurantId: inviter.restaurantId,
+      branchId: targetBranchId,
+      permissions: defaultPerms,
     });
+
+    // Ensure a linked StaffMember record exists for this restaurant
+    const restaurantStaff = await StaffMember.find({ restaurantId: inviter.restaurantId });
+    const existingStaff = restaurantStaff.find(
+      (s) =>
+        phonesMatch(s.phone, normalizedPhone) ||
+        (cleanEmail && s.email && s.email.trim().toLowerCase() === cleanEmail)
+    );
+
+    if (existingStaff) {
+      existingStaff.userId = String(user._id);
+      if (!existingStaff.branchId) {
+        existingStaff.branchId = targetBranchId as any;
+      }
+      if (!existingStaff.permissions || existingStaff.permissions.length === 0) {
+        existingStaff.permissions = defaultPerms;
+      }
+      await existingStaff.save();
+    } else {
+      await StaffMember.create({
+        restaurantId: inviter.restaurantId,
+        branchId: targetBranchId,
+        userId: String(user._id),
+        name: (typeof name === 'string' && name.trim()) || 'Staff',
+        phone: normalizedPhone,
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        role: resolvedRole,
+        permissions: defaultPerms,
+      });
+    }
 
     const dynamicLink = `https://restaurantapp.page.link/?link=https://restaurantapp.com/invite&apn=com.restaurant.mobile&ibi=com.restaurant.ios`;
 
@@ -447,8 +568,8 @@ export const inviteStaff = async (req: Request, res: Response) => {
       .select('name')
       .lean();
     const restaurantName = (restaurant as any)?.name || 'your restaurant';
-    sendStaffInviteWA(phoneNumber, restaurantName, dynamicLink).catch((err) =>
-      console.error(`[Staff Invite WA] Failed for ${maskPhoneNumber(phoneNumber)}: ${err.message}`)
+    sendStaffInviteWA(normalizedPhone, restaurantName, dynamicLink).catch((err) =>
+      console.error(`[Staff Invite WA] Failed for ${maskPhoneNumber(normalizedPhone)}: ${err.message}`)
     );
 
     return res.status(201).json({ message: 'Staff invited successfully', dynamicLink });

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
+import { DEFAULT_ROLE_PERMISSIONS, UserRole } from '@restaurant/types';
 import { verifyToken, JwtPayload } from '../utils/jwt';
 import { Branch } from '../models/Branch';
 import { SessionAuthError, verifyActiveSession } from '../services/sessionService';
@@ -140,13 +141,13 @@ export const requirePermission = (permission: string | string[]) => {
     // Super owners and owners have all permissions implicitly
     if (req.user.role === 'SUPER_OWNER' || req.user.role === 'OWNER') return next();
 
-    // Check if user has the specific permission(s); grant default Accountant CA read access when uncustomized
+    // Check if user has the specific permission(s); fall back to role defaults when uncustomized
     const requiredPerms = Array.isArray(permission) ? permission : [permission];
     const explicitPerms = req.user.permissions || [];
     const effectivePerms =
-      req.user.role === 'ACCOUNTANT' && explicitPerms.length === 0
-        ? ['REPORTS_VIEW', 'ANALYTICS_VIEW', 'INVOICE_VIEW']
-        : explicitPerms;
+      explicitPerms.length > 0
+        ? explicitPerms
+        : DEFAULT_ROLE_PERMISSIONS[req.user.role as UserRole] || [];
 
     if (effectivePerms.length > 0) {
       const hasPermission = requiredPerms.some((p) => effectivePerms.includes(p as any));

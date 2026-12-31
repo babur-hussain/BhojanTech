@@ -2,6 +2,7 @@ import { Response } from 'express';
 import mongoose from 'mongoose';
 import { Table } from '../models/Table';
 import { Branch } from '../models/Branch';
+import { Order } from '../models/Order';
 import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
@@ -51,11 +52,30 @@ export const updateTableStatus = async (req: AuthRequest, res: Response) => {
     }
     const query = getBaseQuery(req);
     query._id = req.params.id;
-    const table = await Table.findOneAndUpdate(
-      query,
-      { status },
-      { new: true }
-    ).populate('currentOrderId');
+    const existingTable = await Table.findOne(query);
+    if (!existingTable) return res.status(404).json({ error: 'Not found' });
+
+    if (status === 'AVAILABLE' && existingTable.status === 'OCCUPIED' && existingTable.currentOrderId) {
+      const activeOrder = await Order.findOne({
+        _id: existingTable.currentOrderId,
+        restaurantId: req.user!.restaurantId,
+        status: { $in: ['OPEN', 'BILLED'] },
+      })
+        .select('_id status')
+        .lean();
+      if (activeOrder) {
+        return res.status(400).json({
+          error: 'Cannot mark table as AVAILABLE while an active order exists. Please settle or cancel the active order first.',
+        });
+      }
+    }
+
+    const updateOp =
+      status === 'AVAILABLE'
+        ? { $set: { status: 'AVAILABLE' }, $unset: { currentOrderId: '', seatedAt: '' } }
+        : { $set: { status } };
+
+    const table = await Table.findOneAndUpdate(query, updateOp, { new: true }).populate('currentOrderId');
 
     if (!table) return res.status(404).json({ error: 'Not found' });
 

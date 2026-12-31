@@ -44,6 +44,7 @@ export const Endpoints = {
     MENU_CATEGORY_BY_ID: (catId: string) => `/api/menu/categories/${catId}`,
     MENU_UPLOAD_URL: '/api/menu/upload-url',
     RETAIL_ITEMS: '/api/retail-items',
+    RETAIL_BARCODE: (barcode: string) => `/api/retail-items/barcode/${encodeURIComponent(barcode)}`,
     RETAIL_ITEM_BY_ID: (itemId: string) => `/api/retail-items/${itemId}`,
     RETAIL_ITEM_STOCK: (itemId: string) => `/api/retail-items/${itemId}/stock`,
 
@@ -60,7 +61,10 @@ export const Endpoints = {
     ORDER_TAKEAWAY: '/api/orders/takeaway',
     ORDER_DETAILS: (orderId: string) => `/api/orders/${orderId}/details`,
     ORDER_ITEMS: (orderId: string) => `/api/orders/${orderId}/items`,
+    ORDER_ITEM_BY_ID: (orderId: string, itemId: string) => `/api/orders/${orderId}/items/${itemId}`,
     ORDER_KOT: (orderId: string) => `/api/orders/${orderId}/kot`,
+    ORDER_REQUEST_BILL: (orderId: string) => `/api/orders/${orderId}/request-bill`,
+    ORDER_TRANSFER: (orderId: string) => `/api/orders/${orderId}/transfer`,
     ORDER_COMPLETE: (orderId: string) => `/api/orders/${orderId}/complete`,
     ORDER_CANCEL: (orderId: string) => `/api/orders/${orderId}/cancel`,
     ORDERS_ACTIVE: '/api/orders/active',
@@ -127,6 +131,7 @@ export const Endpoints = {
 
     // Staff
     STAFF: '/api/staff',
+    STAFF_ME: '/api/staff/me',
     STAFF_BY_ID: (staffId: string) => `/api/staff/${staffId}`,
     STAFF_DETAIL: (staffId: string) => `/api/staff/detail/${staffId}`,
     STAFF_CLOCK_IN: '/api/staff/attendance/clock-in',

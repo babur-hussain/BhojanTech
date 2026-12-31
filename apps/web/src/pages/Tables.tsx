@@ -19,12 +19,15 @@ import {
   ChevronDown,
   Pencil,
   Check,
+  UserCheck,
+  BellRing,
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { useBranchStore } from '../store/branchStore';
 import { useSocket } from '../hooks/useSocket';
 import { toast, confirmDialog } from '../utils/feedback';
-import TablePosDrawer, { TableWithOrder } from '../components/tables/TablePosDrawer';
+import TablePosDrawer from '../components/tables/TablePosDrawer';
+import type { OrderUpdatePayload, TableWithOrder, WaiterNotificationPayload, WebOrder } from '../types/order';
 import { formatMoney } from '../utils/format';
 
 const SECTION_PRESETS = [
@@ -133,9 +136,63 @@ export default function Tables() {
         fetchTables();
       }, 250);
     };
+
+    const handleOrderUpdate = (payload: OrderUpdatePayload) => {
+      const updatedOrder = payload?.order;
+      if (updatedOrder && (payload.type === 'BILL_REQUESTED' || payload.type === 'ITEMS_UPDATED')) {
+        const updatedId = String(updatedOrder._id || updatedOrder.id || '');
+        if (updatedId) {
+          setTables((prev) =>
+            prev.map((t) => {
+              const cur =
+                t.currentOrderId && typeof t.currentOrderId === 'object' ? t.currentOrderId : null;
+              const curId = cur ? String(cur._id || cur.id || '') : String(t.currentOrderId || '');
+              if (curId && curId === updatedId) {
+                return { ...t, currentOrderId: updatedOrder };
+              }
+              return t;
+            })
+          );
+        }
+      }
+      scheduleRefresh();
+    };
+
+    const handleWaiterNotification = (payload: WaiterNotificationPayload) => {
+      if (payload?.type !== 'BILL_REQUESTED') return;
+      const targetOrderId = payload.orderId ? String(payload.orderId) : '';
+      const targetTableId = payload.tableId ? String(payload.tableId) : '';
+      if (targetOrderId || targetTableId) {
+        setTables((prev) =>
+          prev.map((t) => {
+            const tId = String(t._id || t.id || '');
+            const cur =
+              t.currentOrderId && typeof t.currentOrderId === 'object' ? t.currentOrderId : null;
+            const curId = cur ? String(cur._id || cur.id || '') : String(t.currentOrderId || '');
+            if ((targetOrderId && curId === targetOrderId) || (targetTableId && tId === targetTableId)) {
+              if (cur) {
+                return {
+                  ...t,
+                  currentOrderId: {
+                    ...cur,
+                    billRequested: true,
+                    billRequestedAt: new Date().toISOString(),
+                    billRequestedBy: payload.waiterName || cur.billRequestedBy,
+                  },
+                };
+              }
+            }
+            return t;
+          })
+        );
+      }
+      scheduleRefresh();
+    };
+
     const unsubs = [
       subscribe('table_update', scheduleRefresh),
-      subscribe('order_update', scheduleRefresh),
+      subscribe('order_update', handleOrderUpdate),
+      subscribe('waiter_notification', handleWaiterNotification),
       subscribe('kot_created', scheduleRefresh),
       subscribe('kot_update', scheduleRefresh),
     ];
@@ -315,7 +372,7 @@ export default function Tables() {
       }
 
       const ordId =
-        typeof moveSourceTable.currentOrderId === 'object'
+        moveSourceTable.currentOrderId && typeof moveSourceTable.currentOrderId === 'object'
           ? moveSourceTable.currentOrderId._id || moveSourceTable.currentOrderId.id
           : moveSourceTable.currentOrderId;
       if (!ordId) {
@@ -865,10 +922,12 @@ export default function Tables() {
                     const tId = table._id || table.id;
                     const label = formatTableLabel(table.number);
                     const state = getVisualState(table);
-                    const ord =
+                    const ord: WebOrder | null =
                       table.currentOrderId && typeof table.currentOrderId === 'object'
                         ? table.currentOrderId
                         : null;
+                    const ordId = ord ? String(ord._id || ord.id || '') : '';
+                    const isBillRequested = Boolean(ord?.billRequested);
                     const orderItems: any[] = Array.isArray(ord?.items) ? ord.items : [];
                     const unsentCount = orderItems.filter((i) => !i.sentToKitchen).length;
                     const runningTotal = Number(ord?.totalAmountINR || 0);
@@ -876,6 +935,8 @@ export default function Tables() {
 
                     const cardClasses = isMoveSource
                       ? 'bg-amber-50/90 border-amber-500 ring-2 ring-amber-400/40 shadow-apple-card'
+                      : isBillRequested
+                      ? 'bg-rose-50/80 border-rose-300 ring-1 ring-rose-300/60 hover:border-rose-500 shadow-apple-sm hover:shadow-apple-card hover:-translate-y-0.5'
                       : state === 'BILLED'
                       ? 'bg-[#ECFDF5] border-emerald-300/80 hover:border-emerald-500 shadow-apple-sm hover:shadow-apple-card hover:-translate-y-0.5'
                       : state === 'RUNNING'
@@ -886,6 +947,8 @@ export default function Tables() {
 
                     const topAccentClass = isMoveSource
                       ? 'bg-amber-500'
+                      : isBillRequested
+                      ? 'bg-rose-500'
                       : state === 'BILLED'
                       ? 'bg-emerald-500'
                       : state === 'RUNNING'
@@ -927,16 +990,29 @@ export default function Tables() {
                           </button>
                         </div>
 
+                        {/* Bill Requested prominent badge */}
+                        {isBillRequested && (
+                          <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold tracking-tight shadow-xs animate-pulse w-fit max-w-full">
+                            <BellRing size={10} className="shrink-0" />
+                            <span className="truncate">Bill Requested · {label}</span>
+                          </div>
+                        )}
+
                         {/* Middle status / running total */}
                         {ord ? (
-                          <div className="my-2.5">
+                          <div className="my-2.5 space-y-1.5">
                             <div className="text-xl font-bold text-[#1D1D1F] tabular-nums tracking-tight leading-none">
                               {formatMoney(runningTotal)}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[11px] font-medium text-[#6E6E73]">
                                 {orderItems.length} item{orderItems.length !== 1 ? 's' : ''}
                               </span>
+                              {typeof ord.guestCount === 'number' && ord.guestCount > 0 && (
+                                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#1D1D1F]">
+                                  · <Users size={10} className="text-gray-500" /> {ord.guestCount} guest{ord.guestCount !== 1 ? 's' : ''}
+                                </span>
+                              )}
                               {ord.customerName && (
                                 <span className="text-[11px] text-[#6E6E73] truncate max-w-[90px]">
                                   · {ord.customerName}
@@ -948,6 +1024,25 @@ export default function Tables() {
                                 </span>
                               )}
                             </div>
+                            {ord.waiterName && (
+                              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6E6E73] truncate max-w-full">
+                                <UserCheck size={10} className="shrink-0 text-sky-600" />
+                                <span className="truncate">{ord.waiterName}</span>
+                              </div>
+                            )}
+                            {isBillRequested && ordId && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(`/bill/${ordId}`);
+                                }}
+                                className="w-full mt-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-maroon hover:bg-maroon/90 text-white text-[11px] font-bold shadow-xs transition-colors"
+                              >
+                                <Receipt size={11} />
+                                Generate / Print Bill
+                              </button>
+                            )}
                           </div>
                         ) : state === 'RESERVED' ? (
                           <div className="my-2.5">
@@ -998,9 +1093,13 @@ export default function Tables() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleTableCardClick(table, 'bill');
+                                    if (ordId) {
+                                      navigate(`/bill/${ordId}`);
+                                    } else {
+                                      handleTableCardClick(table, 'bill');
+                                    }
                                   }}
-                                  title="Create invoice / collect payment"
+                                  title="Generate / Print Bill"
                                   className="w-6 h-6 flex items-center justify-center rounded-lg bg-white/90 hover:bg-white text-maroon border border-black/[0.08] shadow-xs transition-colors"
                                 >
                                   <Receipt size={12} />

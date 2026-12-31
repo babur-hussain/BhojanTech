@@ -22,6 +22,7 @@ export const inviteStaffSchema = z.object({
     name: z.string().min(1, 'Name is required').max(100),
     role: z.enum(['WAITER', 'KITCHEN_STAFF', 'BRANCH_MANAGER', 'MANAGER', 'ACCOUNTANT']),
     branchId: z.string().optional(),
+    email: z.string().email().optional().or(z.literal('')),
   }).refine((b) => Boolean(b.phoneNumber || b.phone), {
     message: 'Phone number is required',
     path: ['phoneNumber'],
@@ -44,6 +45,9 @@ export const createOrderSchema = z.object({
   body: z.object({
     tableId: z.string().min(1, 'Table ID is required'),
     items: z.array(orderItemSchema).min(1, 'At least one item required'),
+    guestCount: z.number().int().min(1).max(50).optional(),
+    customerName: z.string().trim().max(100).optional(),
+    customerPhone: z.string().trim().regex(GLOBAL_PHONE_REGEX, 'Invalid phone number').optional().or(z.literal('')),
     sendToKitchen: z.boolean().optional(),
   }),
 });
@@ -63,7 +67,19 @@ export const createTakeawaySchema = z.object({
 export const addItemsSchema = z.object({
   body: z.object({
     items: z.array(orderItemSchema).min(1),
+    guestCount: z.number().int().min(1).max(50).optional(),
+    customerName: z.string().trim().max(100).optional(),
+    customerPhone: z.string().trim().regex(GLOBAL_PHONE_REGEX, 'Invalid phone number').optional().or(z.literal('')),
     sendToKitchen: z.boolean().optional(),
+  }),
+});
+
+export const updateOrderItemSchema = z.object({
+  body: z.object({
+    quantity: z.number().int().min(1).max(100).optional(),
+    notes: z.string().max(500).optional(),
+  }).refine((b) => b.quantity !== undefined || b.notes !== undefined, {
+    message: 'Provide quantity or notes to update',
   }),
 });
 
@@ -799,6 +815,8 @@ export const createStaffSchema = z.object({
     name: z.string().min(1).max(200),
     phone: z.string().regex(GLOBAL_PHONE_REGEX),
     role: z.enum(['WAITER', 'KITCHEN_STAFF', 'BRANCH_MANAGER', 'ACCOUNTANT']),
+    branchId: z.string().optional(),
+    password: z.string().optional(),
     designation: z.string().max(100).optional(),
     salaryType: z.enum(['MONTHLY', 'DAILY']).optional(),
     salaryAmount: z.number().min(0).optional(),

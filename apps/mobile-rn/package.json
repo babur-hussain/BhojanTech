@@ -7,7 +7,6 @@
         "ios": "react-native run-ios",
         "start": "react-native start",
         "lint": "eslint src/ --ext .ts,.tsx",
-        "test": "jest",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {

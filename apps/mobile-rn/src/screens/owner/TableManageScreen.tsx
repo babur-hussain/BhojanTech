@@ -10,10 +10,11 @@ import { useBranchStore } from '../../store/branchStore';
 import { Table } from '../../types';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
-const STATUS_CONFIG = {
+const STATUS_CONFIG: Record<string, { dot: string; bg: string; pillBg: string; label: string }> = {
     AVAILABLE: { dot: Colors.tableAvailable, bg: Colors.white, pillBg: Colors.tableAvailable + '18', label: 'Open' },
     OCCUPIED: { dot: Colors.tableOccupied, bg: '#FFF7F6', pillBg: Colors.tableOccupied + '18', label: 'Active' },
     RESERVED: { dot: Colors.tableReserved, bg: '#FFFBEB', pillBg: Colors.tableReserved + '18', label: 'Reserved' },
+    CLEANING: { dot: AppleColors.blueVibrant, bg: AppleColors.skyBg, pillBg: AppleColors.blueVibrant + '18', label: 'Cleaning' },
 };
 
 export default function TableManageScreen() {

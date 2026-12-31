@@ -7,6 +7,7 @@ import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery } from '../utils/queryHelpers';
 import { sweepRestaurantOpenOrders } from '../services/autoCloseOrders.service';
+import { dispatchKitchenReadyPush } from '../services/pushNotificationService';
 
 export const getActiveKOTs = async (req: AuthRequest, res: Response) => {
   try {
@@ -117,6 +118,7 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
     const item = kot.items.find((i: any) => i._id.toString() === itemId);
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
+    const prevStatus = item.status;
     item.status = status as 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
 
     // Check if all items are ready
@@ -134,6 +136,35 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
       ? `restaurant_${req.user!.restaurantId}_branch_${branchId}`
       : `restaurant_${req.user!.restaurantId}`;
     getIO()?.to(room).emit('kot_update', { type: 'ITEM_STATUS_CHANGED', kot });
+
+    if (status === 'READY' && prevStatus !== 'READY') {
+      const parentOrder = kot.orderId
+        ? await Order.findById(kot.orderId).select('tableId').lean().catch(() => null)
+        : null;
+      const readyMessage = `${item.name} is ready for Table ${kot.tableNumber || 'Online'}`;
+      getIO()?.to(room).emit('waiter_notification', {
+        type: 'KOT_READY',
+        kotId: kot._id,
+        orderId: kot.orderId,
+        tableId: (parentOrder as any)?.tableId,
+        tableNumber: kot.tableNumber,
+        itemName: item.name,
+        waiterName: kot.waiterName,
+        branchId: kot.branchId,
+        message: readyMessage,
+      });
+      dispatchKitchenReadyPush({
+        restaurantId: String(req.user!.restaurantId),
+        branchId: branchId?.toString() || null,
+        kotId: String(kot._id),
+        orderId: kot.orderId ? String(kot.orderId) : null,
+        tableId: (parentOrder as any)?.tableId ? String((parentOrder as any).tableId) : null,
+        tableNumber: kot.tableNumber || null,
+        itemName: item.name,
+        waiterName: kot.waiterName || null,
+        message: readyMessage,
+      }).catch(() => {});
+    }
 
     return res.json(kot);
   } catch (error) {
@@ -157,16 +188,37 @@ export const notifyWaiter = async (req: AuthRequest, res: Response) => {
     });
     await kot.save();
 
-    // Real implementation: trigger FCM push notification to the waiter's device using firebase-admin
     const branchId = kot.branchId?.toString() || req.user!.branchId;
     const room = branchId
       ? `restaurant_${req.user!.restaurantId}_branch_${branchId}`
       : `restaurant_${req.user!.restaurantId}`;
 
+    const parentOrder = kot.orderId
+      ? await Order.findById(kot.orderId).select('tableId').lean().catch(() => null)
+      : null;
+    const readyMessage = `Table ${kot.tableNumber || 'Online'} order is ready to serve`;
+
     getIO()?.to(room).emit('waiter_notification', {
       type: 'KOT_READY',
-      kotId
+      kotId: kot._id,
+      orderId: kot.orderId,
+      tableId: (parentOrder as any)?.tableId,
+      tableNumber: kot.tableNumber,
+      waiterName: kot.waiterName,
+      branchId: kot.branchId,
+      message: readyMessage,
     });
+
+    dispatchKitchenReadyPush({
+      restaurantId: String(req.user!.restaurantId),
+      branchId: branchId?.toString() || null,
+      kotId: String(kot._id),
+      orderId: kot.orderId ? String(kot.orderId) : null,
+      tableId: (parentOrder as any)?.tableId ? String((parentOrder as any).tableId) : null,
+      tableNumber: kot.tableNumber || null,
+      waiterName: kot.waiterName || null,
+      message: readyMessage,
+    }).catch(() => {});
     
     getIO()?.to(room).emit('kot_update', {
       type: 'KOT_COMPLETED',

@@ -94,10 +94,17 @@ export async function unregisterDeviceTokenFromBackend(token: string): Promise<v
     }
 }
 
-export function setupForegroundHandler() {
+export function setupForegroundHandler(
+    onWaiterPush?: (data: Record<string, string | object>, title: string, body: string) => void,
+) {
     return onMessage(getMessaging(), async (remoteMessage) => {
         const title = remoteMessage.notification?.title || 'Notification';
         const body = remoteMessage.notification?.body || '';
+        const pushType = String(remoteMessage.data?.type || '');
+        if ((pushType === 'KOT_READY' || pushType === 'BILL_REQUESTED') && onWaiterPush && remoteMessage.data) {
+            onWaiterPush(remoteMessage.data, title, body);
+            return;
+        }
         Alert.alert(title, body);
     });
 }

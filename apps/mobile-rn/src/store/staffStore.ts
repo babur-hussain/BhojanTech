@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { StaffMember, AttendanceRecord, StaffPerformance } from '../types';
 import { api } from '../services/api';
 import { Endpoints } from '../constants/api';
+import { useBranchStore } from './branchStore';
 
 interface TodayAttendanceSummary {
     date: string;
@@ -12,6 +13,19 @@ interface TodayAttendanceSummary {
     halfDay: number;
     unmarked: number;
     records: AttendanceRecord[];
+}
+
+export interface StaffAttendanceStatus {
+    isClockedIn: boolean;
+    clockInTime?: string | Date | null;
+    clockOutTime?: string | Date | null;
+    status?: string | null;
+}
+
+export interface StaffMeResponse {
+    staff: StaffMember | null;
+    attendance: StaffAttendanceStatus | null;
+    todayStats: { ordersHandled: number; revenueGenerated: number } | null;
 }
 
 interface AllOrdersResponse {
@@ -26,21 +40,28 @@ interface AllOrdersResponse {
 
 interface StaffState {
     staff: StaffMember[];
+    myStaff: StaffMember | null;
     isLoading: boolean;
     isClockedIn: boolean;
     myStaffId: string | null;
+    attendanceStatus: StaffAttendanceStatus | null;
     todayStats: { ordersHandled: number; revenueGenerated: number } | null;
     attendanceRecords: AttendanceRecord[];
     attendanceSummary: Omit<TodayAttendanceSummary, 'records'> | null;
     performanceData: StaffPerformance[];
 
     fetchStaff: () => Promise<StaffMember[]>;
+    fetchMe: () => Promise<StaffMeResponse | null>;
     inviteStaff: (name: string, phone: string, role: string) => Promise<void>;
     toggleStaffActive: (staffId: string, nextActive: boolean) => Promise<void>;
-    resolveMyStaffRecord: (opts: { phoneNumber?: string; email?: string; name?: string }) => Promise<StaffMember | null>;
+    resolveMyStaffRecord: (opts?: {
+        phoneNumber?: string;
+        email?: string;
+        name?: string;
+    }) => Promise<StaffMember | null>;
     clockIn: (staffId: string, shift?: string) => Promise<void>;
     clockOut: (staffId: string) => Promise<void>;
-    fetchMyStats: (waiterId: string) => Promise<void>;
+    fetchMyStats: (waiterId?: string) => Promise<void>;
     fetchAttendanceHistory: (staffId: string, month?: string) => Promise<void>;
     fetchTodayAttendance: () => Promise<void>;
     fetchPerformance: (month: string) => Promise<void>;
@@ -53,9 +74,11 @@ function getCurrentMonth(): string {
 
 export const useStaffStore = create<StaffState>((set, get) => ({
     staff: [],
+    myStaff: null,
     isLoading: false,
     isClockedIn: false,
     myStaffId: null,
+    attendanceStatus: null,
     todayStats: null,
     attendanceRecords: [],
     attendanceSummary: null,
@@ -73,10 +96,34 @@ export const useStaffStore = create<StaffState>((set, get) => ({
         }
     },
 
+    fetchMe: async () => {
+        try {
+            const data = await api<StaffMeResponse>(Endpoints.STAFF_ME);
+            if (!data) return null;
+            const staffMember = data.staff
+                ? { ...data.staff, id: data.staff.id || (data.staff as any)._id }
+                : null;
+            const isClockedIn = data.attendance
+                ? !!data.attendance.isClockedIn
+                : !!staffMember?.isOnDuty;
+            set((s) => ({
+                myStaff: staffMember || s.myStaff,
+                myStaffId: staffMember?.id || s.myStaffId,
+                isClockedIn,
+                attendanceStatus: data.attendance ?? s.attendanceStatus,
+                todayStats: data.todayStats ?? s.todayStats,
+            }));
+            return { ...data, staff: staffMember };
+        } catch {
+            return null;
+        }
+    },
+
     inviteStaff: async (name, phone, role) => {
+        const branchId = useBranchStore.getState().getActiveBranchId();
         await api(Endpoints.AUTH_INVITE_STAFF, {
             method: 'POST',
-            body: { name, phone, role },
+            body: { name, phone, role, ...(branchId ? { branchId } : {}) },
         });
         await get().fetchStaff();
     },
@@ -93,7 +140,13 @@ export const useStaffStore = create<StaffState>((set, get) => ({
         }));
     },
 
-    resolveMyStaffRecord: async ({ phoneNumber, email, name }) => {
+    resolveMyStaffRecord: async (opts) => {
+        const me = await get().fetchMe();
+        if (me?.staff) {
+            return me.staff;
+        }
+        // Fallback for older backends if user has STAFF_VIEW permission
+        const { phoneNumber, email, name } = opts || {};
         const list = get().staff.length > 0 ? get().staff : await get().fetchStaff();
         const cleanPhone = (p?: string) => (p || '').replace(/\D/g, '').slice(-10);
         const myPhone = cleanPhone(phoneNumber);
@@ -105,7 +158,7 @@ export const useStaffStore = create<StaffState>((set, get) => ({
             null;
 
         if (match) {
-            set({ myStaffId: match.id, isClockedIn: !!match.isOnDuty });
+            set({ myStaff: match, myStaffId: match.id, isClockedIn: !!match.isOnDuty });
         }
         return match;
     },
@@ -113,12 +166,22 @@ export const useStaffStore = create<StaffState>((set, get) => ({
     clockIn: async (staffId, shift) => {
         const hour = new Date().getHours();
         const resolvedShift =
-            shift || (hour < 12 ? 'MORNING' : hour < 17 ? 'AFTERNOON' : hour < 21 ? 'EVENING' : 'NIGHT');
+            shift ||
+            (hour < 12 ? 'MORNING' : hour < 17 ? 'AFTERNOON' : hour < 21 ? 'EVENING' : 'NIGHT');
         await api(Endpoints.STAFF_CLOCK_IN, {
             method: 'POST',
             body: { staffId, shift: resolvedShift },
         });
-        set({ isClockedIn: true });
+        set((s) => ({
+            isClockedIn: true,
+            attendanceStatus: {
+                ...(s.attendanceStatus || {}),
+                isClockedIn: true,
+                clockInTime: new Date().toISOString(),
+                clockOutTime: null,
+                status: 'PRESENT',
+            },
+        }));
     },
 
     clockOut: async (staffId) => {
@@ -126,10 +189,21 @@ export const useStaffStore = create<StaffState>((set, get) => ({
             method: 'POST',
             body: { staffId },
         });
-        set({ isClockedIn: false });
+        set((s) => ({
+            isClockedIn: false,
+            attendanceStatus: {
+                ...(s.attendanceStatus || {}),
+                isClockedIn: false,
+                clockOutTime: new Date().toISOString(),
+            },
+        }));
     },
 
     fetchMyStats: async (waiterId) => {
+        const me = await get().fetchMe();
+        if (me?.todayStats) {
+            return;
+        }
         try {
             const todayStr = new Date().toISOString().split('T')[0];
             const data = await api<AllOrdersResponse>(
@@ -156,7 +230,7 @@ export const useStaffStore = create<StaffState>((set, get) => ({
                 Endpoints.STAFF_ATTENDANCE_MONTH(staffId, month),
             );
             set({ attendanceRecords: records || [] });
-        } catch { }
+        } catch {}
     },
 
     fetchTodayAttendance: async () => {
@@ -185,6 +259,6 @@ export const useStaffStore = create<StaffState>((set, get) => ({
         try {
             const data = await api<StaffPerformance[]>(Endpoints.STAFF_PERFORMANCE(month));
             set({ performanceData: data || [] });
-        } catch { }
+        } catch {}
     },
 }));

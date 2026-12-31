@@ -1,18 +1,32 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Alert,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
+import { Spacing } from '../../constants/theme';
+import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleTheme';
+import { AppIcon } from '../../components/AppIcon';
 import { useAuthStore } from '../../store/authStore';
 import { useStaffStore } from '../../store/staffStore';
 import { useAuth } from '../../hooks/useAuth';
-import { inrFormat } from '../../utils/formatters';
-import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
+import { formatOutletTime, inrFormat } from '../../utils/formatters';
 
 export default function ProfileScreen() {
     const user = useAuthStore((s) => s.user);
     const { logout } = useAuth();
     const {
+        myStaff,
         isClockedIn,
         myStaffId,
+        attendanceStatus,
         todayStats,
         resolveMyStaffRecord,
         clockIn,
@@ -20,21 +34,43 @@ export default function ProfileScreen() {
         fetchMyStats,
     } = useStaffStore();
     const [clockLoading, setClockLoading] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+
+    const loadProfile = useCallback(async () => {
+        if (!user?.id) return;
+        await resolveMyStaffRecord({
+            phoneNumber: user.phoneNumber,
+            email: user.email,
+            name: user.name,
+        });
+        await fetchMyStats(user.id);
+    }, [user?.id, user?.phoneNumber, user?.email, user?.name, resolveMyStaffRecord, fetchMyStats]);
 
     useEffect(() => {
-        if (user?.id) {
-            fetchMyStats(user.id);
-            resolveMyStaffRecord({
-                phoneNumber: user.phoneNumber,
-                email: user.email,
-                name: user.name,
-            });
+        loadProfile();
+    }, [loadProfile]);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadProfile();
+        }, [loadProfile]),
+    );
+
+    const onRefresh = async () => {
+        setRefreshing(true);
+        try {
+            await loadProfile();
+        } finally {
+            setRefreshing(false);
         }
-    }, [user?.id]);
+    };
 
     const handleClockToggle = async () => {
         if (!myStaffId) {
-            Alert.alert('Staff Profile Missing', 'Ask your manager to link your phone number in Staff Management.');
+            Alert.alert(
+                'Staff Profile Missing',
+                'Ask your manager to link your phone number in Staff Management.',
+            );
             return;
         }
         setClockLoading(true);
@@ -48,6 +84,7 @@ export default function ProfileScreen() {
                 ReactNativeHapticFeedback.trigger('notificationSuccess');
                 Alert.alert('Clocked In', 'Your shift has started.');
             }
+            await loadProfile();
         } catch (e: any) {
             Alert.alert('Error', e?.message || 'Could not update shift status');
         } finally {
@@ -55,45 +92,112 @@ export default function ProfileScreen() {
         }
     };
 
-    const displayName = user?.name || user?.email || 'Staff Member';
+    const displayName = myStaff?.name || user?.name || user?.email || 'Staff Member';
+    const roleLabel = (myStaff?.designation || user?.role || '').replace('_', ' ');
 
     return (
-        <View style={styles.container}>
+        <ScrollView
+            style={styles.container}
+            contentContainerStyle={styles.content}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
             <View style={styles.avatarSection}>
                 <View style={styles.avatar}>
                     <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
                 </View>
                 <Text style={styles.name}>{displayName}</Text>
                 <View style={styles.roleBadge}>
-                    <Text style={styles.role}>{user?.role?.replace('_', ' ') || ''}</Text>
+                    <Text style={styles.role}>{roleLabel}</Text>
                 </View>
             </View>
 
             <View style={styles.card}>
                 <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Contact</Text>
-                    <Text style={styles.infoValue}>{user?.phoneNumber || user?.email || '—'}</Text>
-                </View>
-                <View style={[styles.infoRow, styles.lastRow]}>
-                    <Text style={styles.infoLabel}>Duty Status</Text>
-                    <Text style={[styles.infoValue, { color: isClockedIn ? Colors.success : Colors.textMuted }]}>
-                        {isClockedIn ? '● On Duty' : '○ Off Duty'}
+                    <View style={styles.labelWithIcon}>
+                        <AppIcon
+                            name={user?.phoneNumber ? 'phone' : 'mail'}
+                            size={15}
+                            color={AppleColors.labelSecondary}
+                            strokeWidth={2}
+                        />
+                        <Text style={styles.infoLabel}>Contact</Text>
+                    </View>
+                    <Text style={styles.infoValue}>
+                        {myStaff?.phone || user?.phoneNumber || user?.email || '—'}
                     </Text>
                 </View>
+
+                <View style={[styles.infoRow, !attendanceStatus?.clockInTime && styles.lastRow]}>
+                    <View style={styles.labelWithIcon}>
+                        <AppIcon
+                            name="attendance"
+                            size={15}
+                            color={AppleColors.labelSecondary}
+                            strokeWidth={2}
+                        />
+                        <Text style={styles.infoLabel}>Duty Status</Text>
+                    </View>
+                    <View
+                        style={[
+                            styles.dutyPill,
+                            { backgroundColor: isClockedIn ? AppleColors.mintBg : AppleColors.slateBg },
+                        ]}
+                    >
+                        <View
+                            style={[
+                                styles.dutyDot,
+                                {
+                                    backgroundColor: isClockedIn
+                                        ? AppleColors.green
+                                        : AppleColors.labelTertiary,
+                                },
+                            ]}
+                        />
+                        <Text
+                            style={[
+                                styles.dutyText,
+                                {
+                                    color: isClockedIn
+                                        ? AppleColors.mintInk
+                                        : AppleColors.labelSecondary,
+                                },
+                            ]}
+                        >
+                            {isClockedIn ? 'On Duty' : 'Off Duty'}
+                        </Text>
+                    </View>
+                </View>
+
+                {attendanceStatus?.clockInTime ? (
+                    <View style={[styles.infoRow, styles.lastRow]}>
+                        <View style={styles.labelWithIcon}>
+                            <AppIcon
+                                name="clock_in"
+                                size={15}
+                                color={AppleColors.labelSecondary}
+                                strokeWidth={2}
+                            />
+                            <Text style={styles.infoLabel}>Clocked In</Text>
+                        </View>
+                        <Text style={styles.infoValue}>
+                            {formatOutletTime(attendanceStatus.clockInTime)}
+                        </Text>
+                    </View>
+                ) : null}
             </View>
 
             <View style={styles.card}>
-                <Text style={styles.statsTitle}>Today's Performance</Text>
+                <Text style={styles.statsTitle}>Today's Shift Summary</Text>
                 <View style={styles.statsRow}>
                     <View style={styles.statBox}>
                         <Text style={styles.statValue}>{todayStats?.ordersHandled ?? 0}</Text>
-                        <Text style={styles.statLabel}>Orders</Text>
+                        <Text style={styles.statLabel}>Orders Handled</Text>
                     </View>
                     <View style={styles.statBox}>
                         <Text style={styles.statValue}>
                             {inrFormat(todayStats?.revenueGenerated || 0)}
                         </Text>
-                        <Text style={styles.statLabel}>Revenue</Text>
+                        <Text style={styles.statLabel}>Revenue Generated</Text>
                     </View>
                 </View>
             </View>
@@ -102,52 +206,151 @@ export default function ProfileScreen() {
                 style={[styles.clockBtn, isClockedIn && styles.clockBtnOut]}
                 onPress={handleClockToggle}
                 disabled={clockLoading}
+                activeOpacity={0.85}
             >
                 {clockLoading ? (
-                    <ActivityIndicator color={Colors.white} />
+                    <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                    <Text style={styles.clockBtnText}>
-                        {isClockedIn ? 'Clock Out' : 'Clock In'}
-                    </Text>
+                    <>
+                        <AppIcon
+                            name={isClockedIn ? 'clock_out' : 'clock_in'}
+                            size={18}
+                            color="#FFFFFF"
+                            strokeWidth={2.2}
+                        />
+                        <Text style={styles.clockBtnText}>
+                            {isClockedIn ? 'Clock Out' : 'Clock In'}
+                        </Text>
+                    </>
                 )}
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
+            <TouchableOpacity style={styles.logoutBtn} onPress={logout} activeOpacity={0.8}>
+                <AppIcon name="clock_out" size={16} color={AppleColors.red} strokeWidth={2.1} />
                 <Text style={styles.logoutText}>Sign Out</Text>
             </TouchableOpacity>
-        </View>
+        </ScrollView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream, padding: Spacing.lg },
-    avatarSection: { alignItems: 'center', marginTop: Spacing.xl, marginBottom: Spacing.xl },
-    avatar: { width: 80, height: 80, borderRadius: 40, backgroundColor: Colors.saffronTint, justifyContent: 'center', alignItems: 'center', marginBottom: Spacing.md, ...Shadows.sm },
-    avatarText: { fontSize: FontSize.xxxl, fontWeight: '800', color: Colors.saffronDark },
-    name: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.textPrimary },
-    roleBadge: { marginTop: 6, backgroundColor: Colors.maroon + '14', borderRadius: Radius.full, paddingHorizontal: 12, paddingVertical: 4 },
-    role: { fontSize: 11, color: Colors.maroon, fontWeight: '700' },
-    card: {
-        backgroundColor: Colors.white,
-        borderRadius: Radius.xl,
-        padding: Spacing.lg,
-        marginBottom: Spacing.md,
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
+    content: { padding: Spacing.lg, paddingBottom: 40 },
+    avatarSection: { alignItems: 'center', marginTop: 12, marginBottom: 20 },
+    avatar: {
+        width: 80,
+        height: 80,
+        borderRadius: 40,
+        backgroundColor: AppleColors.skyBg,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 12,
         borderWidth: 1,
-        borderColor: Colors.borderLight,
-        ...Shadows.card,
+        borderColor: 'rgba(22, 119, 255, 0.2)',
+        ...AppleShadows.card,
     },
-    infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.borderLight },
+    avatarText: { fontSize: 32, fontWeight: '800', color: AppleColors.blueVibrant },
+    name: {
+        fontSize: 22,
+        fontWeight: '800',
+        color: AppleColors.label,
+        letterSpacing: -0.4,
+    },
+    roleBadge: {
+        marginTop: 6,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.pill,
+        paddingHorizontal: 12,
+        paddingVertical: 4,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
+    },
+    role: { fontSize: 11, color: AppleColors.labelSecondary, fontWeight: '700' },
+    card: {
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.card,
+        padding: 16,
+        marginBottom: 14,
+        borderWidth: 1,
+        borderColor: AppleColors.borderSoft,
+        ...AppleShadows.card,
+    },
+    infoRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 11,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: AppleColors.hairline,
+    },
     lastRow: { borderBottomWidth: 0 },
-    infoLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-    infoValue: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textPrimary },
-    statsTitle: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: Spacing.md },
-    statsRow: { flexDirection: 'row', gap: Spacing.sm },
-    statBox: { flex: 1, alignItems: 'center', backgroundColor: Colors.cream, borderRadius: Radius.lg, padding: Spacing.md },
-    statValue: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.maroon, fontVariant: ['tabular-nums'] },
-    statLabel: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
-    clockBtn: { backgroundColor: Colors.saffron, borderRadius: Radius.lg, paddingVertical: Spacing.lg, alignItems: 'center', marginBottom: Spacing.md, ...Shadows.sm },
-    clockBtnOut: { backgroundColor: Colors.warning },
-    clockBtnText: { color: Colors.white, fontSize: FontSize.md, fontWeight: '700' },
-    logoutBtn: { backgroundColor: Colors.white, borderRadius: Radius.lg, paddingVertical: Spacing.lg, alignItems: 'center', borderWidth: 1, borderColor: Colors.error + '40' },
-    logoutText: { color: Colors.error, fontSize: FontSize.md, fontWeight: '700' },
+    labelWithIcon: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    infoLabel: { fontSize: 14, color: AppleColors.labelSecondary, fontWeight: '500' },
+    infoValue: { fontSize: 14, fontWeight: '700', color: AppleColors.label },
+    dutyPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        borderRadius: AppleRadius.pill,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    dutyDot: { width: 7, height: 7, borderRadius: 3.5 },
+    dutyText: { fontSize: 12, fontWeight: '700' },
+    statsTitle: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: AppleColors.labelSecondary,
+        textTransform: 'uppercase',
+        letterSpacing: 0.6,
+        marginBottom: 12,
+    },
+    statsRow: { flexDirection: 'row', gap: 10 },
+    statBox: {
+        flex: 1,
+        alignItems: 'center',
+        backgroundColor: AppleColors.surfaceSecondary,
+        borderRadius: AppleRadius.squircle,
+        padding: 14,
+    },
+    statValue: {
+        fontSize: 22,
+        fontWeight: '800',
+        color: AppleColors.label,
+        fontVariant: ['tabular-nums'],
+    },
+    statLabel: {
+        fontSize: 11,
+        color: AppleColors.labelSecondary,
+        marginTop: 3,
+        fontWeight: '600',
+    },
+    clockBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        backgroundColor: AppleColors.blueVibrant,
+        borderRadius: AppleRadius.squircle,
+        paddingVertical: 15,
+        marginBottom: 12,
+        ...AppleShadows.heroBlue,
+    },
+    clockBtnOut: {
+        backgroundColor: AppleColors.amber,
+        shadowColor: AppleColors.amber,
+    },
+    clockBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+    logoutBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        backgroundColor: AppleColors.surface,
+        borderRadius: AppleRadius.squircle,
+        paddingVertical: 15,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 59, 48, 0.25)',
+    },
+    logoutText: { color: AppleColors.red, fontSize: 15, fontWeight: '700' },
 });

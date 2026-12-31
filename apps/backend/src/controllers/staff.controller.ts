@@ -7,6 +7,8 @@ import { WeeklySchedule } from '../models/WeeklySchedule';
 import { SalaryRecord } from '../models/SalaryRecord';
 import { AdvancePayment } from '../models/AdvancePayment';
 import { Invoice } from '../models/Invoice';
+import { Order } from '../models/Order';
+import { Branch } from '../models/Branch';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { firebaseAdmin } from '../config/firebase';
 import { runInTransaction } from '../utils/transaction';
@@ -14,6 +16,15 @@ import { getCountryPreset, Permission } from '@restaurant/types';
 import { revokeAllUserSessions } from '../services/sessionService';
 import { writeAdminAuditLog } from '../utils/audit';
 import { resolveOutletContext } from '../utils/outletContext';
+import { getZonedDateISO, getZonedDayRange } from '../utils/timezoneDate';
+import {
+  buildPhoneLookupCandidates,
+  doesStaffMemberBelongToUser,
+  findStaffMemberForUser,
+  getActorIdentity,
+  getDefaultPermissionsForRole,
+  normalizePhoneInput,
+} from '../utils/staffIdentity';
 
 const VALID_PERMISSIONS = new Set<string>(Object.values(Permission));
 const PRIVILEGED_ROLES = new Set(['OWNER', 'SUPER_OWNER']);
@@ -26,6 +37,95 @@ function canAssignStaffRole(actorRole: string | undefined, targetRole: string | 
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+function canActorManageAnyStaff(req: AuthRequest): boolean {
+  const role = req.user?.role;
+  if (role === 'OWNER' || role === 'SUPER_OWNER' || role === 'BRANCH_MANAGER') {
+    return true;
+  }
+  return Array.isArray(req.user?.permissions) && req.user!.permissions.includes(Permission.STAFF_MANAGE);
+}
+
+// ─── Self Staff Profile ───────────────────────────────────────────────────────
+
+export const getMyStaffProfile = async (req: AuthRequest, res: Response) => {
+  try {
+    const restaurantId = req.user?.restaurantId;
+    if (!restaurantId) {
+      return res.status(400).json({ error: 'Restaurant context required' });
+    }
+
+    const { staff } = await findStaffMemberForUser({
+      restaurantId,
+      branchId: req.user?.branchId || null,
+      userId: req.user!.userId,
+    });
+
+    if (!staff) {
+      return res.status(404).json({ error: 'Staff profile not found' });
+    }
+
+    const todayStr = today();
+    const outletCtx = await resolveOutletContext(
+      restaurantId,
+      staff.branchId?.toString() || req.user?.branchId || null
+    );
+    const localTodayISO = getZonedDateISO(new Date(), outletCtx.timezone);
+    const { start: dayStart, end: dayEnd } = getZonedDayRange(localTodayISO, outletCtx.timezone);
+
+    const [attendanceDoc, ordersByWaiterId] = await Promise.all([
+      Attendance.findOne({
+        staffId: staff._id,
+        restaurantId,
+        date: todayStr,
+      }).lean(),
+      Order.find({
+        restaurantId,
+        ...(req.user?.branchId ? { branchId: req.user.branchId } : {}),
+        createdAt: { $gte: dayStart, $lte: dayEnd },
+        status: { $ne: 'CANCELLED' },
+        waiterId: req.user!.userId,
+      })
+        .select('totalAmountINR')
+        .lean(),
+    ]);
+
+    let todayOrders = ordersByWaiterId;
+    if (todayOrders.length === 0 && staff.name) {
+      todayOrders = await Order.find({
+        restaurantId,
+        ...(req.user?.branchId ? { branchId: req.user.branchId } : {}),
+        createdAt: { $gte: dayStart, $lte: dayEnd },
+        status: { $ne: 'CANCELLED' },
+        waiterName: staff.name,
+      })
+        .select('totalAmountINR')
+        .lean();
+    }
+
+    const ordersHandled = todayOrders.length;
+    const revenueGenerated = +todayOrders
+      .reduce((sum, o) => sum + Number(o.totalAmountINR || 0), 0)
+      .toFixed(2);
+
+    return res.json({
+      staff: staff.toObject(),
+      attendance: {
+        isClockedIn: Boolean(attendanceDoc?.clockInTime && !attendanceDoc?.clockOutTime),
+        clockInTime: attendanceDoc?.clockInTime || null,
+        clockOutTime: attendanceDoc?.clockOutTime || null,
+        status: attendanceDoc?.status || null,
+      },
+      todayStats: {
+        ordersHandled,
+        revenueGenerated,
+      },
+    });
+  } catch (err) {
+    console.error('getMyStaffProfile error:', err);
+    return res.status(500).json({ error: 'Server error' });
+  }
+};
 
 // ─── Staff Directory ──────────────────────────────────────────────────────────
 
@@ -40,7 +140,7 @@ export const getStaff = async (req: AuthRequest, res: Response) => {
 
 export const createStaff = async (req: AuthRequest, res: Response) => {
   try {
-    const branchId = getCreateBranchId(req);
+    let branchId = getCreateBranchId(req);
     const {
       name, phone, role, designation, salaryType, salaryAmount, shift, joiningDate,
       email, address, emergencyContact, bankDetails, password
@@ -53,24 +153,55 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'salaryAmount must be a non-negative number' });
     }
 
-    // First check if phone exists in User collection
-    const existingUser = await mongoose.model('User').findOne({ phoneNumber: phone });
+    const restaurantId = req.user!.restaurantId!;
+    if (branchId) {
+      if (!mongoose.Types.ObjectId.isValid(String(branchId))) {
+        return res.status(400).json({ error: 'Invalid branchId' });
+      }
+      const ownedBranch = await Branch.exists({ _id: branchId, restaurantId });
+      if (!ownedBranch) {
+        return res.status(403).json({ error: 'Forbidden: Branch does not belong to your restaurant' });
+      }
+    } else {
+      const primaryBranch = await Branch.findOne({ restaurantId, isActive: true })
+        .sort({ createdAt: 1 })
+        .select('_id')
+        .lean() as { _id?: mongoose.Types.ObjectId } | null;
+      if (!primaryBranch?._id) {
+        return res.status(400).json({ error: 'Branch ID is required' });
+      }
+      branchId = primaryBranch._id.toString();
+    }
+
+    const outletCtx = await resolveOutletContext(restaurantId, branchId?.toString() || null);
+    const dial = getCountryPreset(outletCtx.countryCode).dialCode || '+91';
+    const normalizedPhone = normalizePhoneInput(phone, dial);
+    const phoneCandidates = buildPhoneLookupCandidates(phone, dial);
+    const cleanEmail = typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : undefined;
+
+    // Check if normalized phone/tail or email already exists in User collection
+    const existingUser = await mongoose.model('User').findOne({
+      phoneNumber: { $in: phoneCandidates },
+    });
     if (existingUser) {
       return res.status(400).json({ error: 'User with this phone number already exists' });
+    }
+    if (cleanEmail) {
+      const existingEmailUser = await mongoose.model('User').findOne({ email: cleanEmail });
+      if (existingEmailUser) {
+        return res.status(400).json({ error: 'User with this email already exists' });
+      }
     }
 
     let firebaseUid = `pending_${require('crypto').randomUUID()}`;
 
     // Optionally create a real Firebase Auth user if password is provided
-    if (email && password) {
+    if (cleanEmail && password) {
       try {
-        const outletCtx = await resolveOutletContext(req.user!.restaurantId!, branchId?.toString() || null);
-        const dial = getCountryPreset(outletCtx.countryCode).dialCode || '+91';
-        const formattedPhone = phone.startsWith('+') ? phone : `${dial}${String(phone).replace(/\D/g, '')}`;
         const firebaseUser = await firebaseAdmin.auth().createUser({
-          email,
+          email: cleanEmail,
           password,
-          phoneNumber: formattedPhone,
+          phoneNumber: normalizedPhone,
           displayName: name,
         });
         firebaseUid = firebaseUser.uid;
@@ -80,27 +211,45 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const member = await StaffMember.create({
-      name, phone, role, designation, salaryType, salaryAmount, shift, email, address,
-      emergencyContact, bankDetails,
-      joiningDate: joiningDate || new Date(),
-      userId: `staff_${Date.now()}`,
-      restaurantId: req.user!.restaurantId,
-      branchId,
-    });
+    const effectiveRole = role || 'WAITER';
+    const defaultPerms = getDefaultPermissionsForRole(effectiveRole);
 
-    // Create the User record so they can login via phone auth or email/password
-    await mongoose.model('User').create({
+    // Create the User record first so we can link StaffMember.userId = String(createdUser._id)
+    const createdUser = await mongoose.model('User').create({
       firebaseUid,
-      phoneNumber: phone,
-      email,
-      role: role || 'STAFF',
+      phoneNumber: normalizedPhone,
+      email: cleanEmail,
+      role: effectiveRole,
       name,
-      restaurantId: req.user!.restaurantId,
-      branchId: branchId || undefined,
+      restaurantId,
+      branchId,
+      permissions: defaultPerms,
     });
 
-    return res.status(201).json(member);
+    try {
+      const member = await StaffMember.create({
+        name,
+        phone: normalizedPhone,
+        role: effectiveRole,
+        designation,
+        salaryType,
+        salaryAmount,
+        shift,
+        email: cleanEmail,
+        address,
+        emergencyContact,
+        bankDetails,
+        joiningDate: joiningDate || new Date(),
+        userId: String(createdUser._id),
+        restaurantId,
+        branchId,
+        permissions: defaultPerms,
+      });
+      return res.status(201).json(member);
+    } catch (memberErr) {
+      await mongoose.model('User').deleteOne({ _id: createdUser._id }).catch(() => {});
+      throw memberErr;
+    }
   } catch (err: any) {
     console.error('Failed to create staff:', err);
     return res.status(500).json({ error: 'Failed to create staff member' });
@@ -480,6 +629,13 @@ export const clockIn = async (req: AuthRequest, res: Response) => {
     const staff = await StaffMember.findOne({ _id: staffId, restaurantId: req.user!.restaurantId });
     if (!staff) return res.status(404).json({ error: 'Staff not found' });
 
+    if (!canActorManageAnyStaff(req)) {
+      const identity = await getActorIdentity(req.user!.userId);
+      if (!doesStaffMemberBelongToUser(staff, identity)) {
+        return res.status(403).json({ error: 'Forbidden: You can only clock yourself in' });
+      }
+    }
+
     const now   = new Date();
     const shiftStartHours: Record<string, number> = { MORNING: 7, AFTERNOON: 12, EVENING: 17, NIGHT: 21 };
     const expectedStart = shiftStartHours[shift] || 9;
@@ -512,7 +668,20 @@ export const clockIn = async (req: AuthRequest, res: Response) => {
 export const clockOut = async (req: AuthRequest, res: Response) => {
   try {
     const { staffId } = req.body;
+    if (!staffId || typeof staffId !== 'string' || !mongoose.Types.ObjectId.isValid(staffId)) {
+      return res.status(400).json({ error: 'Valid staffId is required' });
+    }
     const restaurantId = req.user!.restaurantId;
+    const staff = await StaffMember.findOne({ _id: staffId, restaurantId });
+    if (!staff) return res.status(404).json({ error: 'Staff not found' });
+
+    if (!canActorManageAnyStaff(req)) {
+      const identity = await getActorIdentity(req.user!.userId);
+      if (!doesStaffMemberBelongToUser(staff, identity)) {
+        return res.status(403).json({ error: 'Forbidden: You can only clock yourself out' });
+      }
+    }
+
     const attendance = await Attendance.findOneAndUpdate(
       { staffId, restaurantId, date: today() },
       { $set: { clockOutTime: new Date() } },

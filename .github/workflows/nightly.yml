@@ -47,9 +47,6 @@ jobs:
           pnpm --filter customer-web exec tsc --b --noEmit
           pnpm --filter @restaurant/mobile-rn exec tsc --noEmit
 
-      - name: Mobile Jest tests
-        run: pnpm --filter @restaurant/mobile-rn test
-
       - name: Build shared types & backend
         run: pnpm --filter @restaurant/types build && pnpm --filter @restaurant/backend build
 

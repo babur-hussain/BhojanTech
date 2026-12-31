@@ -1,10 +1,21 @@
 export type ToastVariant = 'success' | 'error' | 'info' | 'warning';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  durationMs?: number;
+  action?: ToastAction;
+}
+
 export interface ToastItem {
   id: string;
   variant: ToastVariant;
   message: string;
   durationMs?: number;
+  action?: ToastAction;
 }
 
 export interface ConfirmOptions {
@@ -47,12 +58,19 @@ export function registerFeedbackListener(listener: Listener): () => void {
   };
 }
 
-function emitToast(variant: ToastVariant, message: string, durationMs = 4000) {
+function emitToast(
+  variant: ToastVariant,
+  message: string,
+  durationOrOptions: number | ToastOptions = 4000
+) {
+  const opts: ToastOptions =
+    typeof durationOrOptions === 'number' ? { durationMs: durationOrOptions } : durationOrOptions;
   const item: ToastItem = {
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     variant,
     message,
-    durationMs,
+    durationMs: opts.durationMs ?? 4000,
+    action: opts.action,
   };
   if (listeners.size === 0) {
     console.warn(`[toast:${variant}]`, message);
@@ -62,10 +80,14 @@ function emitToast(variant: ToastVariant, message: string, durationMs = 4000) {
 }
 
 export const toast = {
-  success: (message: string, durationMs?: number) => emitToast('success', message, durationMs),
-  error: (message: string, durationMs = 5000) => emitToast('error', message, durationMs),
-  info: (message: string, durationMs?: number) => emitToast('info', message, durationMs),
-  warning: (message: string, durationMs?: number) => emitToast('warning', message, durationMs),
+  success: (message: string, durationOrOptions?: number | ToastOptions) =>
+    emitToast('success', message, durationOrOptions),
+  error: (message: string, durationOrOptions: number | ToastOptions = 5000) =>
+    emitToast('error', message, durationOrOptions),
+  info: (message: string, durationOrOptions?: number | ToastOptions) =>
+    emitToast('info', message, durationOrOptions),
+  warning: (message: string, durationOrOptions?: number | ToastOptions) =>
+    emitToast('warning', message, durationOrOptions),
 };
 
 export function confirmDialog(message: string, options: ConfirmOptions = {}): Promise<boolean> {

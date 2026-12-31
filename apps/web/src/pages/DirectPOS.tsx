@@ -35,6 +35,7 @@ import { useWalletBilling } from '../components/wallet/useWalletBilling';
 import { WalletPanel } from '../components/wallet/WalletPanel';
 import { WalletTopupDialog } from '../components/wallet/WalletTopupDialog';
 import { api, getMediaUrl } from '../utils/api';
+import { useSocket } from '../hooks/useSocket';
 import PageLoader from '../components/PageLoader';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
@@ -325,26 +326,36 @@ export default function DirectPOS() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { selectedBranchId } = useBranchStore();
 
-  useEffect(() => {
-    (async () => {
-      try {
-        setLoading(true);
-        const [catRes, itemRes, retailRes] = await Promise.all([
-          api.get('/menu/categories'),
-          api.get('/menu/items'),
-          api.get('/retail-items'),
-        ]);
-        setCategories(catRes.data);
-        setMenuItems(itemRes.data.filter((i: any) => i.isAvailable));
-        setRetailItems(retailRes.data.filter((i: any) => i.isActive));
-      } catch (err) {
-        console.error('Failed to load POS data', err);
-        toast.error('Failed to load menu & retail catalog');
-      } finally {
-        setLoading(false);
-      }
-    })();
+  const fetchCatalogData = useCallback(async (showLoader = false) => {
+    try {
+      if (showLoader) setLoading(true);
+      const [catRes, itemRes, retailRes] = await Promise.all([
+        api.get('/menu/categories'),
+        api.get('/menu/items'),
+        api.get('/retail-items'),
+      ]);
+      setCategories(catRes.data);
+      setMenuItems(itemRes.data.filter((i: any) => i.isAvailable));
+      setRetailItems(retailRes.data.filter((i: any) => i.isActive));
+    } catch (err) {
+      console.error('Failed to load POS data', err);
+      if (showLoader) toast.error('Failed to load menu & retail catalog');
+    } finally {
+      if (showLoader) setLoading(false);
+    }
   }, [selectedBranchId]);
+
+  useEffect(() => {
+    void fetchCatalogData(true);
+  }, [fetchCatalogData]);
+
+  // Real-time Web <-> App stock & catalog sync
+  const { subscribe } = useSocket();
+  useEffect(() => {
+    return subscribe('menu_update', () => {
+      void fetchCatalogData(false);
+    });
+  }, [subscribe, fetchCatalogData]);
 
   useEffect(() => {
     if (editInvoiceId && !loading) {
@@ -457,7 +468,20 @@ export default function DirectPOS() {
   );
 
   const addRetailToCart = useCallback(
-    (item: any) => {
+    (item: any): boolean => {
+      const liveStock = Number(item.stock ?? 0);
+      if (liveStock <= 0) {
+        toast.error(`${item.name} is out of stock (0 left)`);
+        return false;
+      }
+      const totalAcrossTabs = tabs.reduce((sum, tab) => {
+        const match = tab.cart.find((c) => c.id === item._id && c.type === 'retail');
+        return sum + (match ? match.quantity : 0);
+      }, 0);
+      if (totalAcrossTabs >= liveStock) {
+        toast.error(`Stock limit reached: only ${liveStock} ${item.unit || 'pcs'} available`);
+        return false;
+      }
       setCart((prev) => {
         const ex = prev.find((c) => c.id === item._id && c.type === 'retail');
         if (ex) {
@@ -479,23 +503,68 @@ export default function DirectPOS() {
           },
         ];
       });
+      return true;
     },
-    [activeTab?.id]
+    [activeTab?.id, tabs]
   );
 
   const handleBarcodeScan = useCallback(
-    (barcode: string) => {
-      const found = retailItems.find((i) => i.barcode === barcode);
-      if (found) {
-        addRetailToCart(found);
-        setScanFeedback({ text: `✓ ${found.name} added`, ok: true });
+    async (rawBarcode: string) => {
+      const barcode = String(rawBarcode || '').trim();
+      if (!barcode) return;
+      const lower = barcode.toLowerCase();
+
+      // 1. Check live backend lookup first so stock reflects concurrent mobile/web sales
+      let foundRetail: any = null;
+      let foundMenu: any = null;
+      try {
+        const res = await api.get(`/retail-items/barcode/${encodeURIComponent(barcode)}`);
+        if (res.data?.found && res.data?.item) {
+          foundRetail = res.data.item;
+        } else if (res.data?.found && res.data?.kind === 'menu' && res.data?.menuItem) {
+          foundMenu = res.data.menuItem;
+        }
+      } catch {
+        // Fallback to local catalogs
+      }
+
+      if (!foundRetail && !foundMenu) {
+        foundRetail = retailItems.find(
+          (i) =>
+            (i.barcode && i.barcode.trim().toLowerCase() === lower) ||
+            (i.sku && i.sku.trim().toLowerCase() === lower)
+        );
+        if (!foundRetail) {
+          foundMenu = menuItems.find(
+            (m: any) =>
+              (m.barcode && m.barcode.trim().toLowerCase() === lower) ||
+              (m.shortCode && m.shortCode.trim().toLowerCase() === lower)
+          );
+        }
+      }
+
+      if (foundRetail) {
+        setRetailItems((prev) =>
+          prev.some((r) => r._id === foundRetail._id)
+            ? prev.map((r) => (r._id === foundRetail._id ? foundRetail : r))
+            : [foundRetail, ...prev]
+        );
+        const ok = addRetailToCart(foundRetail);
+        setScanFeedback(
+          ok
+            ? { text: `✓ ${foundRetail.name} added`, ok: true }
+            : { text: `${foundRetail.name} — insufficient stock (${foundRetail.stock ?? 0} left)`, ok: false }
+        );
         if (!showRetailTab) setShowRetailTab(true);
+      } else if (foundMenu) {
+        addMenuToCart(foundMenu, 0);
+        setScanFeedback({ text: `✓ ${foundMenu.name} added`, ok: true });
       } else {
-        setScanFeedback({ text: `Barcode ${barcode} not found in retail catalog`, ok: false });
+        setScanFeedback({ text: `Barcode ${barcode} not found in catalog`, ok: false });
       }
       setTimeout(() => setScanFeedback(null), 3000);
     },
-    [retailItems, showRetailTab, addRetailToCart]
+    [retailItems, menuItems, showRetailTab, addRetailToCart, addMenuToCart]
   );
 
   useBarcodeScanner(handleBarcodeScan);

@@ -194,6 +194,7 @@ export default function AnalyticsDashboard() {
       subscribe('table_update', scheduleRefresh),
       subscribe('kot_created', scheduleRefresh),
       subscribe('bill_requested', scheduleRefresh),
+      subscribe('waiter_notification', scheduleRefresh),
       subscribe('delivery_order_placed', scheduleRefresh),
     ];
 
@@ -364,17 +365,30 @@ export default function AnalyticsDashboard() {
                     {order.tableNumber || 'TK'}
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-[#1D1D1F]">
-                      {order.isOnlineOrder ? 'Delivery Order' : `Table ${order.tableNumber}`}
-                    </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-bold text-[#1D1D1F]">
+                        {order.isOnlineOrder ? 'Delivery Order' : `Table ${order.tableNumber}`}
+                      </p>
+                      {order.billRequested && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white animate-pulse">
+                          Bill Requested · Table {order.tableNumber}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[13px] font-medium text-gray-500">
-                      {order.waiterName || 'Staff'} · {order.items?.length || 0} item{(order.items?.length || 0) !== 1 ? 's' : ''} · {timeAgo(order.createdAt)}
+                      {order.waiterName || 'Staff'}
+                      {typeof order.guestCount === 'number' && order.guestCount > 0 ? ` · ${order.guestCount} guest${order.guestCount !== 1 ? 's' : ''}` : ''}
+                      {` · ${order.items?.length || 0} item${(order.items?.length || 0) !== 1 ? 's' : ''} · ${timeAgo(order.createdAt)}`}
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-[#1D1D1F] text-[15px] tabular-nums">{inrFormat(order.totalAmountINR || 0)}</p>
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700">OPEN</span>
+                  <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
+                    order.billRequested ? 'bg-maroon text-white' : 'bg-emerald-50 text-emerald-700'
+                  }`}>
+                    {order.billRequested ? 'Generate / Print Bill' : 'OPEN'}
+                  </span>
                 </div>
               </div>
             </Link>

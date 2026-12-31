@@ -8,6 +8,9 @@ import * as staff from '../controllers/staff.controller';
 const router: Router = express.Router();
 router.use(requireAuth);
 
+// Self-service profile (available to all authenticated staff including WAITER & KITCHEN_STAFF)
+router.get('/me', staff.getMyStaffProfile);
+
 // Directory
 router.get('/', requirePermission(Permission.STAFF_VIEW), staff.getStaff);
 router.post('/', requirePermission(Permission.STAFF_MANAGE), validate(createStaffSchema), staff.createStaff);

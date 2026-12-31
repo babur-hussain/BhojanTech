@@ -240,8 +240,16 @@ export default function OrderDetailsPanel({
           <p className="mt-1 text-xs text-gray-500">
             {tableObj?.name || (detailedOrder.tableNumber === 'TAKEAWAY' ? 'Counter / Takeaway' : `Table ${detailedOrder.tableNumber || '—'}`)}
             {tableObj?.section ? ` • ${tableObj.section}` : ''}
+            {typeof detailedOrder.guestCount === 'number' && detailedOrder.guestCount > 0
+              ? ` • ${detailedOrder.guestCount} guest${detailedOrder.guestCount !== 1 ? 's' : ''}`
+              : ''}
             {invoice?.orderType ? ` (${invoice.orderType.replace('_', ' ')})` : ''}
           </p>
+          {detailedOrder.billRequested && (
+            <span className="mt-1.5 inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+              Bill Requested · Table {detailedOrder.tableNumber}
+            </span>
+          )}
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200/80 p-3.5 shadow-sm">

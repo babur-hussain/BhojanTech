@@ -5,7 +5,6 @@ import {
   MenuItem,
   PaymentMode,
   PaymentSplit,
-  Table,
 } from '@restaurant/types';
 import {
   X,
@@ -25,15 +24,16 @@ import {
   Printer,
   PauseCircle,
   Ban,
+  Users,
+  BellRing,
 } from 'lucide-react';
 import { api } from '../../utils/api';
 import { toast, confirmDialog } from '../../utils/feedback';
 import { useCurrency } from '../../context/CurrencyContext';
+import { useSocket } from '../../hooks/useSocket';
+import type { OrderUpdatePayload, TableWithOrder, WaiterNotificationPayload, WebOrder } from '../../types/order';
 
-export interface TableWithOrder extends Table {
-  _id?: string;
-  currentOrderId?: any; // Populated Order object or string
-}
+export type { TableWithOrder };
 
 interface DraftItem {
   localId: string;
@@ -72,6 +72,7 @@ export default function TablePosDrawer({
 }: TablePosDrawerProps) {
   const navigate = useNavigate();
   const { currencySymbol, formatMoney, taxConfig, computeTaxPreview } = useCurrency();
+  const { subscribe } = useSocket();
   const tableId = (table as any)._id || table.id;
 
   const [activeTab, setActiveTab] = useState<DrawerTab>(initialTab);
@@ -81,7 +82,7 @@ export default function TablePosDrawer({
   const [vegOnly, setVegOnly] = useState(false);
 
   // Live order state for this table
-  const [activeOrder, setActiveOrder] = useState<any>(
+  const [activeOrder, setActiveOrder] = useState<WebOrder | null>(
     table.currentOrderId && typeof table.currentOrderId === 'object' ? table.currentOrderId : null
   );
   const [kots, setKots] = useState<any[]>([]);
@@ -144,6 +145,60 @@ export default function TablePosDrawer({
       setKots([]);
     }
   }, [tableId]);
+
+  useEffect(() => {
+    const unsubOrder = subscribe('order_update', (payload: OrderUpdatePayload) => {
+      const incoming = payload?.order;
+      const incomingOrderId = String(incoming?._id || incoming?.id || payload?.orderId || '');
+      const incomingTableId = incoming?.tableId ? String(incoming.tableId) : '';
+      const matchesOrder = Boolean(orderId && incomingOrderId === String(orderId));
+      const matchesTable = Boolean(incomingTableId && incomingTableId === String(tableId));
+
+      if (!matchesOrder && !matchesTable) return;
+
+      if (payload?.type === 'ORDER_COMPLETED' || payload?.type === 'ORDER_CANCELLED') {
+        setActiveOrder(null);
+        setKots([]);
+        return;
+      }
+
+      if (payload?.type === 'ORDER_TRANSFERRED' && incoming && incomingTableId !== String(tableId)) {
+        setActiveOrder(null);
+        setKots([]);
+        return;
+      }
+
+      if (incoming) {
+        setActiveOrder(incoming);
+        loadOrderAndKots(String(incoming._id || incoming.id || orderId));
+      } else if (orderId) {
+        loadOrderAndKots(String(orderId));
+      }
+    });
+
+    const unsubWaiter = subscribe('waiter_notification', (payload: WaiterNotificationPayload) => {
+      if (payload?.type !== 'BILL_REQUESTED') return;
+      const matchesOrder = Boolean(orderId && payload.orderId && String(payload.orderId) === String(orderId));
+      const matchesTable = Boolean(payload.tableId && String(payload.tableId) === String(tableId));
+      if (!matchesOrder && !matchesTable) return;
+
+      setActiveOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              billRequested: true,
+              billRequestedAt: new Date().toISOString(),
+              billRequestedBy: payload.waiterName || prev.billRequestedBy,
+            }
+          : prev
+      );
+    });
+
+    return () => {
+      unsubOrder();
+      unsubWaiter();
+    };
+  }, [subscribe, orderId, tableId, loadOrderAndKots]);
 
   const loadBillPreview = useCallback(async (targetOrderId: string) => {
     setLoadingPreview(true);
@@ -507,13 +562,19 @@ export default function TablePosDrawer({
               T{table.number}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-bold text-[#1D1D1F] truncate">
                   Table {table.number}
                 </h2>
                 <span className="text-xs text-gray-500">
                   {table.section || 'Main Hall'} · {table.capacity} seats
                 </span>
+                {activeOrder?.billRequested && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-600 text-white animate-pulse">
+                    <BellRing size={11} />
+                    Bill Requested · Table {table.number}
+                  </span>
+                )}
                 {isBilled ? (
                   <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800">
                     Bill Printed (Unpaid)
@@ -532,9 +593,18 @@ export default function TablePosDrawer({
                   </span>
                 )}
               </div>
-              {activeOrder?.waiterName && (
-                <div className="text-xs text-gray-500 flex items-center gap-2 mt-0.5">
-                  <span>Staff: {activeOrder.waiterName}</span>
+              {(activeOrder?.waiterName || activeOrder?.guestCount || table.seatedAt) && (
+                <div className="text-xs text-gray-500 flex items-center gap-2 flex-wrap mt-0.5">
+                  {typeof activeOrder?.guestCount === 'number' && activeOrder.guestCount > 0 && (
+                    <span className="inline-flex items-center gap-1 font-medium text-gray-700">
+                      <Users size={11} /> {activeOrder.guestCount} guest{activeOrder.guestCount !== 1 ? 's' : ''}
+                    </span>
+                  )}
+                  {activeOrder?.waiterName && (
+                    <span>
+                      {activeOrder?.guestCount ? '· ' : ''}Staff: {activeOrder.waiterName}
+                    </span>
+                  )}
                   {table.seatedAt && (
                     <span className="inline-flex items-center gap-1">
                       · <Clock size={11} /> Seated {new Date(table.seatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -546,6 +616,16 @@ export default function TablePosDrawer({
           </div>
 
           <div className="flex items-center gap-2">
+            {orderId && activeOrder?.billRequested && (
+              <button
+                type="button"
+                onClick={() => navigate(`/bill/${orderId}`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-maroon hover:bg-maroon/90 rounded-lg shadow-xs transition-colors"
+              >
+                <Receipt size={13} />
+                Generate / Print Bill
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate(`/order/${tableId}`)}
