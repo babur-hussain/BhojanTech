@@ -18,8 +18,32 @@ import { useAuth } from '../../hooks/useAuth';
 const WEB_SETUP_URL = 'https://restaurantsos.lfvs.in/setup';
 
 export default function SetupRestaurantScreen() {
-    const { logout } = useAuth();
+    const { logout, releaseUnlinkedAccount } = useAuth();
     const [checking, setChecking] = useState(false);
+
+    const handleReleaseForStaff = () => {
+        Alert.alert(
+            'Switch to Staff / Waiter Login',
+            'If you are a waiter or staff member who signed in before your owner added your number, this will cancel restaurant setup and free your mobile number immediately.',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Free Number & Sign Out',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setChecking(true);
+                        try {
+                            await releaseUnlinkedAccount();
+                        } catch (err: any) {
+                            Alert.alert('Error', err?.message || 'Could not release account');
+                        } finally {
+                            setChecking(false);
+                        }
+                    },
+                },
+            ],
+        );
+    };
 
     const handleOpenWeb = async () => {
         try {
@@ -88,6 +112,22 @@ export default function SetupRestaurantScreen() {
                         ) : (
                             <Text style={styles.secondaryBtnText}>I&apos;ve Completed Setup — Continue</Text>
                         )}
+                    </TouchableOpacity>
+                </View>
+
+                <View style={[styles.card, { marginTop: Spacing.lg, padding: Spacing.xl }]}>
+                    <Text style={styles.stepHeader}>Waiter or Restaurant Staff?</Text>
+                    <Text style={styles.stepItem}>
+                        If your Restaurant Owner already added your mobile number, tap &ldquo;I&apos;ve Completed Setup — Continue&rdquo; above to enter your Waiter workspace. If you signed in early by mistake, release this number first so you don&apos;t create a new restaurant:
+                    </Text>
+                    <TouchableOpacity
+                        style={[styles.secondaryBtn, { borderColor: Colors.error + '40' }, checking && styles.disabled]}
+                        onPress={handleReleaseForStaff}
+                        disabled={checking}
+                    >
+                        <Text style={[styles.secondaryBtnText, { color: Colors.error }]}>
+                            Cancel Setup &amp; Switch to Staff Login
+                        </Text>
                     </TouchableOpacity>
                 </View>
             </ScrollView>

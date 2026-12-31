@@ -260,6 +260,7 @@ export async function dispatchKitchenReadyPush(params: {
     tableId?: string | null;
     tableNumber?: string | null;
     itemName?: string | null;
+    waiterId?: string | null;
     waiterName?: string | null;
     message: string;
 }): Promise<void> {
@@ -269,19 +270,32 @@ export async function dispatchKitchenReadyPush(params: {
             return;
         }
 
+        const andClauses: Record<string, unknown>[] = [];
+        if (params.branchId) {
+            andClauses.push({
+                $or: [
+                    { branchId: String(params.branchId) },
+                    { branchId: { $exists: false } },
+                    { branchId: null },
+                    { branchId: '' },
+                ],
+            });
+        }
+        if (params.waiterId) {
+            andClauses.push({
+                $or: [
+                    { userId: String(params.waiterId) },
+                    { role: { $in: ['BRANCH_MANAGER', 'MANAGER', 'OWNER', 'SUPER_OWNER'] } },
+                ],
+            });
+        }
+
         const query: Record<string, unknown> = {
             active: true,
             restaurantId: String(params.restaurantId),
             role: { $in: ['WAITER', 'BRANCH_MANAGER', 'MANAGER', 'OWNER', 'SUPER_OWNER'] },
+            ...(andClauses.length > 0 ? { $and: andClauses } : {}),
         };
-        if (params.branchId) {
-            query.$or = [
-                { branchId: String(params.branchId) },
-                { branchId: { $exists: false } },
-                { branchId: null },
-                { branchId: '' },
-            ];
-        }
 
         const docs = await PushDeviceToken.find(query).select('token').lean();
         const tokens = Array.from(new Set(docs.map((d) => d.token).filter(Boolean)));

@@ -10,6 +10,7 @@ import {
   inviteStaff,
   customerLogin,
   refreshAccessToken,
+  releaseUnlinkedAccount,
   getPreferences,
   updatePreferences,
 } from '../controllers/auth.controller';
@@ -37,6 +38,7 @@ router.post('/customer-login', loginRateLimiter, validate(loginSchema), customer
 router.post('/refresh', verifyCookieCsrf, refreshAccessToken);
 router.post('/logout', verifyCookieCsrf, requireAuth, logout);
 router.post('/logout-all', verifyCookieCsrf, requireAuth, logoutAll);
+router.post('/release-unlinked', requireAuth, releaseUnlinkedAccount);
 router.get('/sessions', requireAuth, getSessions);
 router.delete('/sessions/:sessionId', requireAuth, revokeSession);
 router.post(

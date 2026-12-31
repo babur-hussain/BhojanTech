@@ -27,6 +27,7 @@ import { COUNTRY_DIAL_OPTIONS } from '../../utils/formatters';
 import { isValidEmail, isValidGlobalPhone, isValidOTP } from '../../utils/validators';
 
 type Step = 'PHONE' | 'OTP' | 'EMAIL' | 'EMAIL_SIGNUP';
+type AccountMode = 'owner' | 'staff';
 type AuthAction = 'otp' | 'email' | 'google' | null;
 type FocusField = 'phone' | 'email' | 'password' | null;
 
@@ -115,6 +116,7 @@ function MicroLockIcon() {
 export default function LoginScreen() {
     const insets = useSafeAreaInsets();
 
+    const [accountMode, setAccountMode] = useState<AccountMode>('staff');
     const [step, setStep] = useState<Step>('PHONE');
     const [countryDial, setCountryDial] = useState('+91');
     const [showDialPicker, setShowDialPicker] = useState(false);
@@ -267,7 +269,10 @@ export default function LoginScreen() {
         setOtpPhase('checking');
         setOtpError(null);
         try {
-            const { commit } = await verifyOTP(confirmResult, code, { deferCommit: true });
+            const { commit } = await verifyOTP(confirmResult, code, {
+                deferCommit: true,
+                accountMode,
+            });
             pendingCommitRef.current = commit;
             haptic('notificationSuccess');
             setOtpPhase('verified');
@@ -275,6 +280,17 @@ export default function LoginScreen() {
                 commitVerifiedSession();
             }, 1800);
         } catch (err: any) {
+            const isStaffUninvited = err?.code === 'STAFF_NOT_INVITED';
+            if (isStaffUninvited) {
+                clearOtpTimers();
+                setOtp('');
+                setOtpPhase('typing');
+                setOtpError(null);
+                setConfirmResult(null);
+                setStep('PHONE');
+                setBanner({ kind: 'error', text: err.message });
+                return;
+            }
             const isMismatch = err?.code === 'auth/invalid-verification-code';
             const nextAttempts = isMismatch ? Math.max(0, attemptsLeft - 1) : attemptsLeft;
             if (isMismatch) {
@@ -308,10 +324,10 @@ export default function LoginScreen() {
         }
         setActiveAction('email');
         try {
-            if (step === 'EMAIL_SIGNUP') {
+            if (step === 'EMAIL_SIGNUP' && accountMode === 'owner') {
                 await signUpWithEmail(email, password);
             } else {
-                await loginWithEmail(email, password);
+                await loginWithEmail(email, password, accountMode);
             }
             haptic('notificationSuccess');
         } catch (err: any) {
@@ -368,16 +384,30 @@ export default function LoginScreen() {
     const cardTitle =
         step === 'OTP'
             ? 'Verify mobile number'
-            : step === 'EMAIL_SIGNUP'
-              ? 'Create workspace account'
-              : 'Sign in to workspace';
+            : accountMode === 'staff'
+              ? 'Staff & Waiter Sign In'
+              : step === 'EMAIL_SIGNUP'
+                ? 'Create owner workspace'
+                : 'Owner & Manager Sign In';
 
     const cardSubtitle =
         step === 'OTP'
             ? `Enter the 6-digit code sent to ${countryDial} ${phone}`
-            : step === 'EMAIL_SIGNUP'
-              ? 'Set up an email & password for counter and dashboard access.'
-              : 'Use mobile OTP, email, or Google to access POS & live orders.';
+            : accountMode === 'staff'
+              ? 'Use the mobile number or email added by your Restaurant Owner.'
+              : step === 'EMAIL_SIGNUP'
+                ? 'Set up an email & password for counter and dashboard access.'
+                : 'Use mobile OTP, email, or Google to access POS & live orders.';
+
+    const switchAccountMode = (nextMode: AccountMode) => {
+        if (nextMode === accountMode) return;
+        haptic('selection');
+        setBanner(null);
+        setAccountMode(nextMode);
+        if (nextMode === 'staff' && step === 'EMAIL_SIGNUP') {
+            setStep('EMAIL');
+        }
+    };
 
     return (
         <KeyboardAvoidingView
@@ -423,6 +453,44 @@ export default function LoginScreen() {
                 <View style={styles.card}>
                     {step !== 'OTP' && (
                         <>
+                            <View style={styles.roleSwitchTrack}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.roleSwitchPill,
+                                        accountMode === 'staff' && styles.roleSwitchPillActive,
+                                    ]}
+                                    onPress={() => switchAccountMode('staff')}
+                                    disabled={isLoading}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.roleSwitchText,
+                                            accountMode === 'staff' && styles.roleSwitchTextActive,
+                                        ]}
+                                    >
+                                        Staff / Waiter
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.roleSwitchPill,
+                                        accountMode === 'owner' && styles.roleSwitchPillActive,
+                                    ]}
+                                    onPress={() => switchAccountMode('owner')}
+                                    disabled={isLoading}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.roleSwitchText,
+                                            accountMode === 'owner' && styles.roleSwitchTextActive,
+                                        ]}
+                                    >
+                                        Owner / Manager
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
                             <Text style={styles.cardTitle}>{cardTitle}</Text>
                             <Text style={styles.cardSubtitle}>{cardSubtitle}</Text>
                         </>
@@ -626,7 +694,8 @@ export default function LoginScreen() {
                     {/* ── STEP 3: EMAIL SIGN IN / SIGN UP ────────────────── */}
                     {isEmailFlow && (
                         <View>
-                            {/* Clean Sign In / Sign Up inline mode switch */}
+                            {/* Clean Sign In / Sign Up inline mode switch (Owner mode only) */}
+                            {accountMode === 'owner' && (
                             <View style={styles.authModeRow}>
                                 <TouchableOpacity
                                     style={[
@@ -663,6 +732,7 @@ export default function LoginScreen() {
                                     </Text>
                                 </TouchableOpacity>
                             </View>
+                            )}
 
                             <Text style={styles.fieldLabel}>Work Email</Text>
                             <View
@@ -768,8 +838,8 @@ export default function LoginScreen() {
                         </View>
                     )}
 
-                    {/* ── Google Sign-In Section ─────────────────────────── */}
-                    {step !== 'OTP' && (
+                    {/* ── Google Sign-In Section (Owner/Manager signup & sign-in) ──────── */}
+                    {step !== 'OTP' && accountMode === 'owner' && (
                         <>
                             <View style={styles.dividerRow}>
                                 <View style={styles.dividerLine} />
@@ -943,6 +1013,31 @@ const styles = StyleSheet.create({
     },
 
     // Segmented Switcher
+    roleSwitchTrack: {
+        flexDirection: 'row',
+        backgroundColor: '#161618',
+        borderRadius: 14,
+        padding: 4,
+        marginBottom: 16,
+    },
+    roleSwitchPill: {
+        flex: 1,
+        paddingVertical: 8,
+        borderRadius: 11,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    roleSwitchPillActive: {
+        backgroundColor: '#EA580C',
+    },
+    roleSwitchText: {
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: '#9CA3AF',
+    },
+    roleSwitchTextActive: {
+        color: '#FFFFFF',
+    },
     segmentTrack: {
         flexDirection: 'row',
         backgroundColor: '#F3F4F6',

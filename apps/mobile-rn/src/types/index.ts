@@ -108,8 +108,9 @@ export interface Order {
     billRequestedAt?: Date | string;
     billRequestedBy?: string;
     items: OrderItem[];
-    status: 'OPEN' | 'BILLED' | 'PAID' | 'CANCELLED';
+    status: 'OPEN' | 'BILLED' | 'PAID' | 'CANCELLED' | 'COMPLETED';
     totalAmountINR: number;
+    isLockedByOtherWaiter?: boolean;
     createdAt: Date | string;
     updatedAt: Date | string;
 }

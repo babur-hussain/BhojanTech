@@ -11,7 +11,9 @@ import { getCountryPreset, UserRole } from '@restaurant/types';
 import { resolveOutletContext } from '../utils/outletContext';
 import {
   buildPhoneLookupCandidates,
+  claimUnlinkedOwnerForStaff,
   getDefaultPermissionsForRole,
+  isUnlinkedOrphanOwner,
   normalizePhoneInput,
   phonesMatch,
   phoneTail10,
@@ -80,7 +82,7 @@ export const getCsrfToken = (req: Request, res: Response) => {
 
 export const login = async (req: Request, res: Response) => {
   try {
-    const { firebaseToken } = req.body;
+    const { firebaseToken, accountMode } = req.body;
     if (!firebaseToken) {
       return res.status(400).json({ error: 'Firebase token is required' });
     }
@@ -148,6 +150,13 @@ export const login = async (req: Request, res: Response) => {
     }
 
     if (!user) {
+      if (accountMode === 'staff') {
+        return res.status(403).json({
+          error:
+            'This number or email is not added as staff yet. Ask your Owner to add you in Staff Directory — or switch to Owner / Manager to register a new restaurant.',
+          code: 'STAFF_NOT_INVITED',
+        });
+      }
       try {
         // Create new user, default to OWNER for new signups
         user = await User.create({
@@ -506,29 +515,57 @@ export const inviteStaff = async (req: Request, res: Response) => {
       typeof rawEmail === 'string' && rawEmail.trim() ? rawEmail.trim().toLowerCase() : undefined;
 
     const existingUser = await User.findOne({ phoneNumber: { $in: phoneCandidates } });
+    let reclaimedUser = null;
     if (existingUser) {
-      return res.status(400).json({ error: 'User with this phone number already exists' });
+      if (await isUnlinkedOrphanOwner(existingUser)) {
+        reclaimedUser = existingUser;
+      } else {
+        return res.status(400).json({ error: 'This mobile number is already registered with a restaurant' });
+      }
     }
     if (cleanEmail) {
       const existingEmailUser = await User.findOne({ email: cleanEmail });
       if (existingEmailUser) {
-        return res.status(400).json({ error: 'User with this email already exists' });
+        if (
+          reclaimedUser &&
+          String(existingEmailUser._id) !== String(reclaimedUser._id)
+        ) {
+          return res.status(400).json({ error: 'User with this email already exists' });
+        }
+        if (!reclaimedUser) {
+          if (await isUnlinkedOrphanOwner(existingEmailUser)) {
+            reclaimedUser = existingEmailUser;
+          } else {
+            return res.status(400).json({ error: 'User with this email already exists' });
+          }
+        }
       }
     }
 
     const resolvedRole = (role as UserRole) || UserRole.WAITER;
     const defaultPerms = getDefaultPermissionsForRole(resolvedRole);
 
-    const user = await User.create({
-      firebaseUid: `pending_${crypto.randomUUID()}`,
-      phoneNumber: normalizedPhone,
-      ...(cleanEmail ? { email: cleanEmail } : {}),
-      role: resolvedRole,
-      name: typeof name === 'string' ? name.trim() : name,
-      restaurantId: inviter.restaurantId,
-      branchId: targetBranchId,
-      permissions: defaultPerms,
-    });
+    const user = reclaimedUser
+      ? await claimUnlinkedOwnerForStaff({
+          existingUser: reclaimedUser,
+          role: resolvedRole,
+          restaurantId: String(inviter.restaurantId),
+          branchId: targetBranchId,
+          permissions: defaultPerms,
+          name: typeof name === 'string' ? name.trim() : name,
+          phoneNumber: normalizedPhone,
+          email: cleanEmail,
+        })
+      : await User.create({
+          firebaseUid: `pending_${crypto.randomUUID()}`,
+          phoneNumber: normalizedPhone,
+          ...(cleanEmail ? { email: cleanEmail } : {}),
+          role: resolvedRole,
+          name: typeof name === 'string' ? name.trim() : name,
+          restaurantId: inviter.restaurantId,
+          branchId: targetBranchId,
+          permissions: defaultPerms,
+        });
 
     // Ensure a linked StaffMember record exists for this restaurant
     const restaurantStaff = await StaffMember.find({ restaurantId: inviter.restaurantId });
@@ -629,6 +666,37 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
     }
     console.error('[refreshAccessToken] Unexpected error:', error?.message || error);
     return res.status(500).json({ error: 'Server error during token refresh' });
+  }
+};
+
+export const releaseUnlinkedAccount = async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const userDoc = await User.findById(userId);
+    if (!userDoc) {
+      return res.json({ success: true });
+    }
+    if (!(await isUnlinkedOrphanOwner(userDoc))) {
+      return res.status(403).json({
+        error: 'Cannot release an account that is already linked to a restaurant or staff role',
+      });
+    }
+
+    await revokeAllUserSessions({
+      userId: String(userDoc._id),
+      reason: 'release_unlinked_account',
+      revokeFirebase: true,
+    });
+    await User.deleteOne({ _id: userDoc._id });
+    clearAuthCookies(res);
+
+    return res.json({ success: true, message: 'Unlinked account released' });
+  } catch (error) {
+    console.error('releaseUnlinkedAccount error:', error);
+    return res.status(500).json({ error: 'Failed to release unlinked account' });
   }
 };
 

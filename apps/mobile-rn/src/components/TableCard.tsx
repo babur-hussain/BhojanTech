@@ -9,6 +9,7 @@ interface TableCardProps {
     table: Table;
     order?: Order | null;
     currentUserId?: string;
+    currentUserRole?: string;
     hasReadyKot?: boolean;
     onPress: (table: Table) => void;
     onLongPress?: (table: Table) => void;
@@ -74,6 +75,7 @@ function TableCard({
     table,
     order,
     currentUserId,
+    currentUserRole,
     hasReadyKot = false,
     onPress,
     onLongPress,
@@ -93,17 +95,28 @@ function TableCard({
         return () => clearInterval(interval);
     }, [table.status, seatedSince]);
 
+    const isLockedByOtherWaiter =
+        table.status === 'OCCUPIED' &&
+        currentUserRole === 'WAITER' &&
+        Boolean(
+            resolvedOrder?.isLockedByOtherWaiter ||
+                (resolvedOrder?.waiterId &&
+                    currentUserId &&
+                    String(resolvedOrder.waiterId) !== String(currentUserId)),
+        );
+
     const elapsed = table.status === 'OCCUPIED' ? formatElapsedMinutes(seatedSince) : null;
     const runningTotal =
-        table.status === 'OCCUPIED' && resolvedOrder
+        table.status === 'OCCUPIED' && resolvedOrder && !isLockedByOtherWaiter
             ? resolvedOrder.totalAmountINR
             : null;
     const isBillRequested =
         table.status === 'OCCUPIED' &&
+        !isLockedByOtherWaiter &&
         Boolean(resolvedOrder?.billRequested || resolvedOrder?.status === 'BILLED');
     const waiterLabel =
         table.status === 'OCCUPIED' && resolvedOrder?.waiterName
-            ? currentUserId && resolvedOrder.waiterId === currentUserId
+            ? currentUserId && String(resolvedOrder.waiterId) === String(currentUserId)
                 ? 'You'
                 : resolvedOrder.waiterName
             : null;
@@ -117,7 +130,8 @@ function TableCard({
             style={[
                 styles.card,
                 { backgroundColor: config.bg, borderColor: config.border },
-                hasReadyKot && table.status === 'OCCUPIED' && styles.cardReady,
+                hasReadyKot && table.status === 'OCCUPIED' && !isLockedByOtherWaiter && styles.cardReady,
+                isLockedByOtherWaiter && styles.cardLocked,
             ]}
             onPress={() => onPress(table)}
             onLongPress={() => onLongPress?.(table)}
@@ -136,11 +150,18 @@ function TableCard({
                 </View>
 
                 <View style={styles.indicatorRow}>
-                    {hasReadyKot && table.status === 'OCCUPIED' ? (
+                    {hasReadyKot && table.status === 'OCCUPIED' && !isLockedByOtherWaiter ? (
                         <View style={styles.readyBadge}>
                             <View style={styles.readyDot} />
                             <Text style={styles.readyText}>Ready</Text>
                         </View>
+                    ) : isLockedByOtherWaiter ? (
+                        <AppIcon
+                            name="lock"
+                            size={13}
+                            color={AppleColors.labelTertiary}
+                            strokeWidth={2.2}
+                        />
                     ) : (
                         <View style={[styles.dot, { backgroundColor: config.dot }]} />
                     )}
@@ -164,14 +185,26 @@ function TableCard({
                 ) : null}
             </View>
 
-            {runningTotal !== null ? (
+            {isLockedByOtherWaiter ? (
+                <Text style={styles.lockedText}>In service</Text>
+            ) : runningTotal !== null ? (
                 <Text style={styles.runningTotal}>{inrFormat(runningTotal)}</Text>
             ) : (
                 <View style={styles.totalSpacer} />
             )}
 
             <View style={styles.bottomRow}>
-                {isBillRequested ? (
+                {isLockedByOtherWaiter ? (
+                    <View style={styles.lockedPill}>
+                        <AppIcon
+                            name="lock"
+                            size={10}
+                            color={AppleColors.slateInk}
+                            strokeWidth={2.3}
+                        />
+                        <Text style={styles.lockedPillText}>Locked</Text>
+                    </View>
+                ) : isBillRequested ? (
                     <View style={styles.billReqPill}>
                         <AppIcon
                             name="eod"
@@ -211,6 +244,31 @@ const styles = StyleSheet.create({
     cardReady: {
         borderColor: 'rgba(52, 199, 89, 0.55)',
         borderWidth: 1.5,
+    },
+    cardLocked: {
+        opacity: 0.72,
+        borderColor: AppleColors.borderSoft,
+    },
+    lockedText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: AppleColors.labelTertiary,
+        marginTop: 12,
+        height: 20,
+    },
+    lockedPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: AppleColors.slateBg,
+        borderRadius: AppleRadius.pill,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+    },
+    lockedPillText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: AppleColors.slateInk,
     },
     topRow: {
         flexDirection: 'row',

@@ -19,6 +19,7 @@ import { getZonedDateISO, getZonedDayRange } from '../utils/timezoneDate';
 import { amountInWords } from '../utils/numberToWords';
 import { emitToRoom } from '../utils/socket';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import { assertWaiterCanAccessOrder } from '../utils/orderAccess';
 import { getISTDateISO, getISTDateParts, getISTDayRange } from '../utils/istDate';
 import { clearAnalyticsCache } from './analytics.controller';
 import { Customer } from '../models/Customer';
@@ -819,6 +820,12 @@ export const previewBill = async (req: AuthRequest, res: Response) => {
     const { orderId } = req.params;
     const order = await Order.findOne({ _id: orderId, restaurantId: req.user!.restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    try {
+      assertWaiterCanAccessOrder(req, order, { restrictCompletedForOtherWaiter: true });
+    } catch (err) {
+      if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message, code: err.errorCode });
+      throw err;
+    }
 
     const menuItemIds = order.items
       .map((i) => i.menuItemId)
@@ -1207,6 +1214,12 @@ export const generateBill = async (req: AuthRequest, res: Response) => {
 
     const order = await Order.findOne({ _id: orderId, restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    try {
+      assertWaiterCanAccessOrder(req, order);
+    } catch (err) {
+      if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message, code: err.errorCode });
+      throw err;
+    }
     if (order.status !== 'OPEN' && order.status !== 'BILLED') {
       return res.status(400).json({ error: 'Order is not open' });
     }
@@ -1307,6 +1320,12 @@ export const processPayment = async (req: AuthRequest, res: Response) => {
     ]);
 
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    try {
+      assertWaiterCanAccessOrder(req, order);
+    } catch (err) {
+      if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message, code: err.errorCode });
+      throw err;
+    }
     // Allow CANCELLED but nothing else outside the normal flow
     if (order.status === 'CANCELLED') return res.status(400).json({ error: 'Order is cancelled' });
 
@@ -3203,6 +3222,12 @@ export const resendWhatsApp = async (req: AuthRequest, res: Response) => {
     
     const order = await Order.findOne({ _id: orderId, restaurantId: req.user!.restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    try {
+      assertWaiterCanAccessOrder(req, order, { restrictCompletedForOtherWaiter: true });
+    } catch (err) {
+      if (err instanceof AppError) return res.status(err.statusCode).json({ error: err.message, code: err.errorCode });
+      throw err;
+    }
     
     const invoice = await Invoice.findOne({ orderId: order._id });
     if (!invoice) return res.status(404).json({ error: 'Invoice not found' });

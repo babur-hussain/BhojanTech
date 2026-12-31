@@ -1,6 +1,8 @@
 import { DEFAULT_ROLE_PERMISSIONS, Permission, UserRole } from '@restaurant/types';
 import { StaffMember, IStaffMember } from '../models/StaffMember';
-import { User } from '../models/User';
+import { User, IUser } from '../models/User';
+import { Restaurant } from '../models/Restaurant';
+import { revokeAllUserSessions } from '../services/sessionService';
 
 export function phoneDigits(phone?: string | null): string {
   return String(phone || '').replace(/\D/g, '');
@@ -164,4 +166,57 @@ export async function findStaffMemberForUser(params: {
   }
 
   return { staff: bestStaff, identity };
+}
+
+/**
+ * Checks whether a User record is an unconfigured self-signup placeholder
+ * (OWNER with no restaurantId and owning no Restaurant document).
+ */
+export async function isUnlinkedOrphanOwner(userDoc: IUser | null | undefined): Promise<boolean> {
+  if (!userDoc || userDoc.role !== UserRole.OWNER || userDoc.restaurantId) {
+    return false;
+  }
+  const ownsRestaurant = await Restaurant.exists({ ownerId: userDoc._id });
+  return !ownsRestaurant;
+}
+
+/**
+ * Converts an unconfigured orphan OWNER signup into a restaurant-scoped staff User
+ * so a waiter whose SIM signed up before being invited is never locked out permanently.
+ */
+export async function claimUnlinkedOwnerForStaff(params: {
+  existingUser: IUser;
+  role: UserRole;
+  restaurantId: string;
+  branchId: string;
+  permissions: Permission[];
+  name?: string;
+  phoneNumber?: string;
+  email?: string;
+  firebaseUid?: string;
+}): Promise<IUser> {
+  const { existingUser } = params;
+  existingUser.role = params.role;
+  existingUser.restaurantId = params.restaurantId as any;
+  existingUser.branchId = params.branchId as any;
+  existingUser.permissions = params.permissions;
+  existingUser.isActive = true;
+  if (params.name && params.name.trim()) {
+    existingUser.name = params.name.trim();
+  }
+  if (params.phoneNumber) {
+    existingUser.phoneNumber = params.phoneNumber;
+  }
+  if (params.email && !existingUser.email) {
+    existingUser.email = params.email;
+  }
+  if (params.firebaseUid && !params.firebaseUid.startsWith('pending_')) {
+    existingUser.firebaseUid = params.firebaseUid;
+  }
+  await existingUser.save();
+  await revokeAllUserSessions({
+    userId: String(existingUser._id),
+    reason: 'reclaim_orphan_owner_for_staff',
+  }).catch(() => {});
+  return existingUser;
 }

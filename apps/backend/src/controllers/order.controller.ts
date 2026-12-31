@@ -17,6 +17,11 @@ import { getZonedDayRange } from '../utils/timezoneDate';
 import { resolveOutletContext } from '../utils/outletContext';
 import { AuditLog } from '../models/AuditLog';
 import { reverseOrderLoyaltyAndOffers } from '../services/razorpayDisputeService';
+import {
+  ACTIVE_TABLE_LOCK_STATUSES,
+  assertWaiterCanAccessOrder,
+} from '../utils/orderAccess';
+import { UserRole } from '@restaurant/types';
 import mongoose from 'mongoose';
 
 // Escape special regex characters to prevent ReDoS
@@ -33,6 +38,9 @@ export const getActiveOrders = async (req: AuthRequest, res: Response) => {
 
     const query = getBaseQuery(req);
     query.status = { $in: ['OPEN', 'BILLED', 'PAID'] };
+    if (req.user?.role === UserRole.WAITER) {
+      query.waiterId = req.user.userId;
+    }
 
     const orders = await Order.find(query).sort({ createdAt: -1 }).limit(500).lean();
     return res.json(orders);
@@ -46,6 +54,9 @@ export const getAllOrders = async (req: AuthRequest, res: Response) => {
     const { status, type, dateFrom, dateTo, search, page = '1', limit = '50' } = req.query as any;
 
     const query: any = getBaseQuery(req);
+    if (req.user?.role === UserRole.WAITER) {
+      query.waiterId = req.user.userId;
+    }
 
     if (typeof status === 'string' && status.trim() && status !== 'all') query.status = status.trim();
     if (type === 'online') query.isOnlineOrder = true;
@@ -117,6 +128,8 @@ export const getOrderDetails = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Order not found' });
     }
 
+    assertWaiterCanAccessOrder(req, order, { restrictCompletedForOtherWaiter: true });
+
     const [invoice, kots] = await Promise.all([
       Invoice.findOne({ orderId: order._id, restaurantId }).lean(),
       KOT.find({ orderId: order._id, restaurantId }).sort({ createdAt: 1 }).lean(),
@@ -124,6 +137,9 @@ export const getOrderDetails = async (req: AuthRequest, res: Response) => {
 
     return res.json({ order, invoice, kots });
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
+    }
     console.error('getOrderDetails error:', error);
     return res.status(500).json({ error: 'Server error' });
   }
@@ -187,20 +203,35 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     const table = await Table.findOne({ _id: tableId, restaurantId, branchId });
     if (!table) return res.status(404).json({ error: 'Table not found' });
 
-    if (table.status === 'OCCUPIED' && table.currentOrderId) {
-      const existingActiveOrder = await Order.findOne({
-        _id: table.currentOrderId,
-        restaurantId,
-        status: { $in: ['OPEN', 'BILLED'] },
-      })
-        .select('_id status')
-        .lean();
-      if (existingActiveOrder) {
+    const existingActiveOrder = await Order.findOne({
+      tableId,
+      restaurantId,
+      status: { $in: ACTIVE_TABLE_LOCK_STATUSES },
+    })
+      .select('_id status waiterId waiterName')
+      .lean();
+    if (existingActiveOrder) {
+      if (
+        req.user?.role === UserRole.WAITER &&
+        existingActiveOrder.waiterId &&
+        String(existingActiveOrder.waiterId) !== String(req.user.userId)
+      ) {
         return res.status(409).json({
-          error: 'Table already has an active order; add items to it instead',
-          existingOrderId: existingActiveOrder._id,
+          error: `Table ${table.number} is currently locked by ${existingActiveOrder.waiterName || 'another waiter'}. Wait until that order is completed.`,
+          code: 'TABLE_LOCKED_BY_OTHER_WAITER',
         });
       }
+      return res.status(409).json({
+        error: 'Table already has an active order; add items to it instead',
+        existingOrderId: existingActiveOrder._id,
+      });
+    }
+
+    if (table.status === 'OCCUPIED') {
+      return res.status(409).json({
+        error: `Table ${table.number} is currently occupied.`,
+        code: 'TABLE_OCCUPIED',
+      });
     }
 
     const shouldSendKOT = sendToKitchen === true;
@@ -222,24 +253,76 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
     const cleanCustomerPhone =
       typeof customerPhone === 'string' && customerPhone.trim() ? customerPhone.trim() : undefined;
 
-    const order = await Order.create({
-      restaurantId,
-      branchId,
-      tableId,
-      tableNumber: table.number,
-      waiterId: req.user!.userId,
-      waiterName: req.user!.name || 'Waiter',
-      ...(guestCount !== undefined ? { guestCount } : {}),
-      ...(cleanCustomerName ? { customerName: cleanCustomerName } : {}),
-      ...(cleanCustomerPhone ? { customerPhone: cleanCustomerPhone } : {}),
-      items: validatedItems,
-      totalAmountINR,
-    });
+    // Atomically lock the table before creating the order so two concurrent waiters cannot double-book it
+    const claimedPrevTable = await Table.findOneAndUpdate(
+      {
+        _id: tableId,
+        restaurantId,
+        branchId,
+        status: { $in: ['AVAILABLE', 'RESERVED'] },
+        $or: [{ currentOrderId: null }, { currentOrderId: { $exists: false } }],
+      },
+      { $set: { status: 'OCCUPIED', seatedAt: new Date() } },
+      { new: false }
+    );
 
-    table.status = 'OCCUPIED';
-    table.currentOrderId = order.id as any;
-    table.seatedAt = new Date();
-    await table.save();
+    if (!claimedPrevTable) {
+      const raceOrder = await Order.findOne({
+        tableId,
+        restaurantId,
+        status: { $in: ACTIVE_TABLE_LOCK_STATUSES },
+      })
+        .select('_id waiterId waiterName')
+        .lean();
+      if (
+        raceOrder &&
+        req.user?.role === UserRole.WAITER &&
+        raceOrder.waiterId &&
+        String(raceOrder.waiterId) !== String(req.user.userId)
+      ) {
+        return res.status(409).json({
+          error: `Table ${table.number} was just taken by ${raceOrder.waiterName || 'another waiter'}.`,
+          code: 'TABLE_LOCKED_BY_OTHER_WAITER',
+        });
+      }
+      return res.status(409).json({
+        error: `Table ${table.number} is no longer available`,
+        existingOrderId: raceOrder?._id,
+      });
+    }
+
+    let order;
+    try {
+      order = await Order.create({
+        restaurantId,
+        branchId,
+        tableId,
+        tableNumber: table.number,
+        waiterId: req.user!.userId,
+        waiterName: req.user!.name || 'Waiter',
+        ...(guestCount !== undefined ? { guestCount } : {}),
+        ...(cleanCustomerName ? { customerName: cleanCustomerName } : {}),
+        ...(cleanCustomerPhone ? { customerPhone: cleanCustomerPhone } : {}),
+        items: validatedItems,
+        totalAmountINR,
+      });
+
+      await Table.updateOne(
+        { _id: tableId, restaurantId },
+        { $set: { status: 'OCCUPIED', currentOrderId: order._id } }
+      );
+    } catch (createErr) {
+      await Table.updateOne(
+        { _id: tableId, restaurantId },
+        {
+          $set: { status: claimedPrevTable.status },
+          $unset: { currentOrderId: '', seatedAt: '' },
+        }
+      ).catch(() => {});
+      throw createErr;
+    }
+
+    const updatedTable = await Table.findById(tableId).lean();
 
     if (shouldSendKOT) {
       await dispatchKOTForOrderItems(restaurantId, order, order.items);
@@ -247,12 +330,15 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
 
     await clearAnalyticsCache(restaurantId);
 
-    emitToRoom(`restaurant_${restaurantId}_branch_${branchId}`, 'table_update', { type: 'ORDER_STARTED', table });
+    emitToRoom(`restaurant_${restaurantId}_branch_${branchId}`, 'table_update', {
+      type: 'ORDER_STARTED',
+      table: updatedTable || table,
+    });
     emitToRoom(`restaurant_${restaurantId}_branch_${branchId}`, 'order_update', { type: 'NEW_ORDER', order });
 
     return res.status(201).json(order);
   } catch (error) {
-    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message });
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -268,6 +354,7 @@ export const addItemsToOrder = async (req: AuthRequest, res: Response) => {
     const order = await Order.findOne(query);
     
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    assertWaiterCanAccessOrder(req, order);
     if (order.status === 'CANCELLED' || order.status === 'COMPLETED' || order.status === 'PAID') {
       return res.status(400).json({ error: `Cannot add items to a ${order.status.toLowerCase()} order` });
     }
@@ -341,6 +428,7 @@ async function loadMutableUnsentOrderItem(req: AuthRequest) {
   if (!order) {
     throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
   }
+  assertWaiterCanAccessOrder(req, order);
   if (order.status !== 'OPEN' && order.status !== 'BILLED') {
     throw new AppError(`Cannot modify items of a ${order.status.toLowerCase()} order`, 400, 'INVALID_ORDER_STATUS');
   }
@@ -421,6 +509,7 @@ export const requestBill = async (req: AuthRequest, res: Response) => {
     query._id = req.params.id;
     const order = await Order.findOne(query);
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    assertWaiterCanAccessOrder(req, order);
     if (order.status !== 'OPEN') {
       return res.status(400).json({ error: `Cannot request bill for an order with status ${order.status}` });
     }
@@ -437,6 +526,7 @@ export const requestBill = async (req: AuthRequest, res: Response) => {
       orderId: order._id,
       tableId: order.tableId,
       tableNumber: order.tableNumber,
+      waiterId: order.waiterId,
       waiterName: order.billRequestedBy,
       branchId: order.branchId,
       message: `Bill requested for Table ${order.tableNumber}`,
@@ -444,6 +534,7 @@ export const requestBill = async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, order });
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
     console.error('requestBill error:', error);
     return res.status(500).json({ error: 'Server error' });
   }
@@ -463,18 +554,39 @@ export const transferOrderTable = async (req: AuthRequest, res: Response) => {
     query._id = req.params.id;
     const order = await Order.findOne(query);
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    assertWaiterCanAccessOrder(req, order);
     if (order.status === 'CANCELLED' || order.status === 'COMPLETED' || order.status === 'PAID') {
       return res.status(400).json({ error: `Cannot transfer a ${order.status.toLowerCase()} order` });
     }
 
-    const targetTable = await Table.findOne({
-      _id: targetTableId,
+    const activeOrderOnTarget = await Order.exists({
+      tableId: targetTableId,
       restaurantId: req.user!.restaurantId,
-      ...(order.branchId ? { branchId: order.branchId } : {}),
+      status: { $in: ACTIVE_TABLE_LOCK_STATUSES },
     });
-    if (!targetTable) return res.status(404).json({ error: 'Target table not found' });
-    if (targetTable.status === 'OCCUPIED') {
-      return res.status(400).json({ error: `Table ${targetTable.number} is already occupied` });
+    if (activeOrderOnTarget) {
+      return res.status(409).json({ error: 'Target table already has an active order' });
+    }
+
+    const targetTable = await Table.findOneAndUpdate(
+      {
+        _id: targetTableId,
+        restaurantId: req.user!.restaurantId,
+        ...(order.branchId ? { branchId: order.branchId } : {}),
+        status: { $in: ['AVAILABLE', 'RESERVED'] },
+        $or: [{ currentOrderId: null }, { currentOrderId: { $exists: false } }],
+      },
+      {
+        $set: {
+          status: 'OCCUPIED',
+          currentOrderId: order._id as any,
+          seatedAt: (order as any).createdAt || new Date(),
+        },
+      },
+      { new: true }
+    );
+    if (!targetTable) {
+      return res.status(409).json({ error: 'Target table is unavailable or already occupied' });
     }
 
     const previousTableId = order.tableId;
@@ -494,11 +606,6 @@ export const transferOrderTable = async (req: AuthRequest, res: Response) => {
       );
     }
 
-    targetTable.status = 'OCCUPIED';
-    targetTable.currentOrderId = order._id as any;
-    targetTable.seatedAt = targetTable.seatedAt || (order as any).createdAt || new Date();
-    await targetTable.save();
-
     const room = order.branchId
       ? `restaurant_${req.user!.restaurantId}_branch_${order.branchId}`
       : `restaurant_${req.user!.restaurantId}`;
@@ -508,6 +615,7 @@ export const transferOrderTable = async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, order, targetTable });
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
     console.error('transferOrderTable error:', error);
     return res.status(500).json({ error: 'Server error' });
   }
@@ -522,6 +630,7 @@ export const completeOrder = async (req: AuthRequest, res: Response) => {
     query._id = req.params.id;
     const order = await Order.findOne(query);
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    assertWaiterCanAccessOrder(req, order);
     if (order.status === 'CANCELLED') {
       return res.status(400).json({ error: 'Cannot complete a cancelled order' });
     }
@@ -538,6 +647,7 @@ export const completeOrder = async (req: AuthRequest, res: Response) => {
     
     return res.json(order);
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -551,6 +661,7 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
     query._id = req.params.id;
     const order = await Order.findOne(query);
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    assertWaiterCanAccessOrder(req, order);
     if (order.status === 'PAID' || order.status === 'COMPLETED') {
       return res.status(400).json({ error: 'Cannot cancel a paid or completed order' });
     }
@@ -588,6 +699,7 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, order });
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -761,6 +873,7 @@ export const generateKOT = async (req: AuthRequest, res: Response) => {
     const order = await Order.findOne(query);
     
     if (!order) return res.status(404).json({ error: 'Order not found' });
+    assertWaiterCanAccessOrder(req, order);
 
     const itemsToSend = order.items.filter(i => itemIds.includes(i._id.toString()) && !i.sentToKitchen && !(i as any).isRetailItem);
     if (itemsToSend.length === 0) return res.status(400).json({ error: 'No valid items to send to kitchen (retail items are excluded)' });
@@ -810,6 +923,7 @@ export const generateKOT = async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json(kot);
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
     console.error(error);
     return res.status(500).json({ error: 'Server error' });
   }

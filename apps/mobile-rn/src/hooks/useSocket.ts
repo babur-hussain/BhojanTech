@@ -6,7 +6,51 @@ import { useTablesStore } from '../store/tablesStore';
 import { useNotificationsStore } from '../store/notificationsStore';
 import { useMenuStore } from '../store/menuStore';
 import { usePrintBridgeStore } from '../store/printBridgeStore';
+import { useAuthStore } from '../store/authStore';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
+
+function isForeignWaiterOrder(orderLike: { waiterId?: unknown; isOnlineOrder?: boolean } | null | undefined): boolean {
+    const user = useAuthStore.getState().user;
+    if (!user || user.role !== 'WAITER') return false;
+    if (!orderLike || orderLike.isOnlineOrder || !orderLike.waiterId) return false;
+    return String(orderLike.waiterId) !== String(user.id);
+}
+
+function redactOrderForOtherWaiter(order: any) {
+    return {
+        ...order,
+        items: [],
+        customerName: undefined,
+        customerPhone: undefined,
+        totalAmountINR: 0,
+        isLockedByOtherWaiter: true,
+    };
+}
+
+function isForeignWaiterNotification(payload: { waiterId?: unknown; waiterName?: unknown; orderId?: unknown } | null | undefined): boolean {
+    const user = useAuthStore.getState().user;
+    if (!user || user.role !== 'WAITER' || !payload) return false;
+    if (payload.waiterId) {
+        return String(payload.waiterId) !== String(user.id);
+    }
+    if (payload.orderId) {
+        const knownOrder = useOrdersStore.getState().orders.find((o) => o.id === String(payload.orderId));
+        if (knownOrder && knownOrder.waiterId && String(knownOrder.waiterId) !== String(user.id)) {
+            return true;
+        }
+        const tableWithOrder = useTablesStore.getState().tables.find((t) => t.currentOrderId === String(payload.orderId));
+        if (
+            tableWithOrder?.currentOrder?.waiterId &&
+            String(tableWithOrder.currentOrder.waiterId) !== String(user.id)
+        ) {
+            return true;
+        }
+    }
+    if (payload.waiterName && user.name) {
+        return String(payload.waiterName).trim().toLowerCase() !== user.name.trim().toLowerCase();
+    }
+    return false;
+}
 
 function resolveTableLabel(tableNumber?: string): string {
     if (!tableNumber) return 'Table';
@@ -29,10 +73,18 @@ export function useSocket() {
         let menuDebounceTimer: ReturnType<typeof setTimeout> | null = null;
         const unsubs = [
             onSocketEvent(SocketEvents.ORDER_UPDATE, (data: any) => {
+                let foreignOrder = false;
                 if (data?.order) {
                     const normalized = { ...data.order, id: data.order.id || data.order._id };
-                    upsertOrder(normalized);
-                    syncOrderOnTable(normalized);
+                    foreignOrder = isForeignWaiterOrder(normalized);
+                    if (foreignOrder) {
+                        const redacted = redactOrderForOtherWaiter(normalized);
+                        syncOrderOnTable(redacted);
+                        removeOrder(normalized.id);
+                    } else {
+                        upsertOrder(normalized);
+                        syncOrderOnTable(normalized);
+                    }
                 } else if (data?.type === 'ORDER_COMPLETED' && data?.orderId) {
                     removeOrder(String(data.orderId));
                     clearReadyForTarget({ orderId: String(data.orderId) });
@@ -62,6 +114,9 @@ export function useSocket() {
                 }
 
                 if (data?.type === 'BILL_REQUESTED') {
+                    if (foreignOrder || isForeignWaiterNotification(data)) {
+                        return;
+                    }
                     const tableNum = data?.order?.tableNumber || data?.tableNumber;
                     const orderId = data?.order?.id || data?.order?._id || data?.orderId;
                     const tableId = data?.order?.tableId || data?.tableId;
@@ -74,7 +129,7 @@ export function useSocket() {
                         orderId: orderId ? String(orderId) : undefined,
                     });
                     ReactNativeHapticFeedback.trigger('notificationSuccess');
-                } else if (data?.type === 'NEW_ORDER') {
+                } else if (data?.type === 'NEW_ORDER' && !foreignOrder) {
                     incrementUnread();
                     ReactNativeHapticFeedback.trigger('notificationSuccess');
                 }
@@ -94,6 +149,9 @@ export function useSocket() {
             }),
             onSocketEvent(SocketEvents.KOT_UPDATE, (data: any) => {
                 const kot = data?.kot || data;
+                if (isForeignWaiterNotification({ waiterName: kot?.waiterName || data?.waiterName, orderId: kot?.orderId || data?.orderId })) {
+                    return;
+                }
                 const status = kot?.status || data?.status;
                 const tableNum = kot?.tableNumber || data?.tableNumber;
                 const orderId = kot?.orderId || data?.orderId;
@@ -123,6 +181,15 @@ export function useSocket() {
             onSocketEvent(SocketEvents.WAITER_NOTIFICATION, (data: any) => {
                 const tableNum = data?.tableNumber || data?.kot?.tableNumber || data?.order?.tableNumber;
                 const orderId = data?.orderId || data?.kot?.orderId || data?.order?.id || data?.order?._id;
+                if (
+                    isForeignWaiterNotification({
+                        waiterId: data?.waiterId || data?.order?.waiterId,
+                        waiterName: data?.waiterName || data?.kot?.waiterName || data?.order?.waiterName,
+                        orderId,
+                    })
+                ) {
+                    return;
+                }
                 const tableId = data?.tableId || data?.order?.tableId;
                 const kotId = data?.kotId || data?.kot?.id || data?.kot?._id;
                 const isBillRequested = data?.type === 'BILL_REQUESTED';

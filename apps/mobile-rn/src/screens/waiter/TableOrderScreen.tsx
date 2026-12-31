@@ -91,10 +91,32 @@ export default function TableOrderScreen() {
             if (isPull) setRefreshing(true);
             try {
                 const res = await fetchOrderDetails(orderId);
-                if (res?.order) setOrder(res.order);
+                if (res?.order) {
+                    if (
+                        user?.role === 'WAITER' &&
+                        res.order.waiterId &&
+                        user.id &&
+                        String(res.order.waiterId) !== String(user.id)
+                    ) {
+                        Alert.alert(
+                            'Table Locked',
+                            `Table ${res.order.tableNumber} is active with ${res.order.waiterName || 'another waiter'}.`,
+                            [{ text: 'OK', onPress: () => navigation.goBack() }],
+                        );
+                        return;
+                    }
+                    setOrder(res.order);
+                }
                 setKots(Array.isArray(res?.kots) ? res.kots : []);
-            } catch {
-                // Keep cached storeOrder if transient failure
+            } catch (err: any) {
+                if (err?.status === 403 || err?.code === 'TABLE_LOCKED_BY_OTHER_WAITER') {
+                    Alert.alert(
+                        'Table Locked',
+                        err?.message || 'This table is active with another waiter.',
+                        [{ text: 'OK', onPress: () => navigation.goBack() }],
+                    );
+                    return;
+                }
             } finally {
                 setLoading(false);
                 setRefreshing(false);

@@ -8,6 +8,7 @@ const GLOBAL_PHONE_REGEX = /^(?:\+?[1-9]\d{6,14}|[6-9]\d{9})$/;
 export const loginSchema = z.object({
   body: z.object({
     firebaseToken: z.string().min(1, 'Firebase token is required'),
+    accountMode: z.enum(['owner', 'staff']).optional(),
     clientType: z.enum(['web', 'android', 'ios']).optional(),
     deviceType: z.enum(['web', 'android', 'ios']).optional(),
     deviceName: z.string().max(120).optional(),

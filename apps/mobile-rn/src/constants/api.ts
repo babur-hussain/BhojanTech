@@ -20,6 +20,7 @@ export const Endpoints = {
     AUTH_LOGIN: '/api/auth/login',
     AUTH_LOGOUT: '/api/auth/logout',
     AUTH_LOGOUT_ALL: '/api/auth/logout-all',
+    AUTH_RELEASE_UNLINKED: '/api/auth/release-unlinked',
     AUTH_REFRESH: '/api/auth/refresh',
     AUTH_SESSIONS: '/api/auth/sessions',
     AUTH_REVOKE_SESSION: (sessionId: string) => `/api/auth/sessions/${encodeURIComponent(sessionId)}`,

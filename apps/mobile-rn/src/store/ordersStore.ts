@@ -51,8 +51,8 @@ export const useOrdersStore = create<OrdersState>((set) => ({
         try {
             const data = await api<AllOrdersResponse>(`${Endpoints.ORDERS_ALL}?limit=100`);
             const all = data.orders || [];
-            const mine = waiterId ? all.filter((o) => o.waiterId === waiterId) : all;
-            set({ orders: mine.length > 0 ? mine : all, isLoading: false });
+            const mine = waiterId ? all.filter((o) => String(o.waiterId) === String(waiterId)) : all;
+            set({ orders: mine, isLoading: false });
         } catch (err: any) {
             set({ isLoading: false, error: err?.message || 'Failed to load orders' });
         }

@@ -139,8 +139,9 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
 
     if (status === 'READY' && prevStatus !== 'READY') {
       const parentOrder = kot.orderId
-        ? await Order.findById(kot.orderId).select('tableId').lean().catch(() => null)
+        ? await Order.findById(kot.orderId).select('tableId waiterId').lean().catch(() => null)
         : null;
+      const waiterId = (parentOrder as any)?.waiterId ? String((parentOrder as any).waiterId) : null;
       const readyMessage = `${item.name} is ready for Table ${kot.tableNumber || 'Online'}`;
       getIO()?.to(room).emit('waiter_notification', {
         type: 'KOT_READY',
@@ -149,6 +150,7 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
         tableId: (parentOrder as any)?.tableId,
         tableNumber: kot.tableNumber,
         itemName: item.name,
+        waiterId,
         waiterName: kot.waiterName,
         branchId: kot.branchId,
         message: readyMessage,
@@ -161,6 +163,7 @@ export const updateKOTItemStatus = async (req: AuthRequest, res: Response) => {
         tableId: (parentOrder as any)?.tableId ? String((parentOrder as any).tableId) : null,
         tableNumber: kot.tableNumber || null,
         itemName: item.name,
+        waiterId,
         waiterName: kot.waiterName || null,
         message: readyMessage,
       }).catch(() => {});
@@ -194,8 +197,9 @@ export const notifyWaiter = async (req: AuthRequest, res: Response) => {
       : `restaurant_${req.user!.restaurantId}`;
 
     const parentOrder = kot.orderId
-      ? await Order.findById(kot.orderId).select('tableId').lean().catch(() => null)
+      ? await Order.findById(kot.orderId).select('tableId waiterId').lean().catch(() => null)
       : null;
+    const waiterId = (parentOrder as any)?.waiterId ? String((parentOrder as any).waiterId) : null;
     const readyMessage = `Table ${kot.tableNumber || 'Online'} order is ready to serve`;
 
     getIO()?.to(room).emit('waiter_notification', {
@@ -204,6 +208,7 @@ export const notifyWaiter = async (req: AuthRequest, res: Response) => {
       orderId: kot.orderId,
       tableId: (parentOrder as any)?.tableId,
       tableNumber: kot.tableNumber,
+      waiterId,
       waiterName: kot.waiterName,
       branchId: kot.branchId,
       message: readyMessage,
@@ -216,6 +221,7 @@ export const notifyWaiter = async (req: AuthRequest, res: Response) => {
       orderId: kot.orderId ? String(kot.orderId) : null,
       tableId: (parentOrder as any)?.tableId ? String((parentOrder as any).tableId) : null,
       tableNumber: kot.tableNumber || null,
+      waiterId,
       waiterName: kot.waiterName || null,
       message: readyMessage,
     }).catch(() => {});

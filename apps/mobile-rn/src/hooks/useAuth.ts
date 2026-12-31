@@ -48,34 +48,50 @@ let _activeAuthFlow = false;
  */
 async function exchangeFirebaseUserForSession(
     firebaseUser: FirebaseAuthTypes.User,
+    accountMode: 'owner' | 'staff' = 'owner',
 ): Promise<() => void> {
     const idToken = await getIdToken(firebaseUser);
     const deviceType = Platform?.OS === 'ios' ? 'ios' : 'android';
-    const result = await api<LoginResponse>(Endpoints.AUTH_LOGIN, {
-        method: 'POST',
-        body: {
-            firebaseToken: idToken,
-            deviceType,
-            deviceName: deviceType === 'ios' ? 'iOS Device' : 'Android Device',
-        },
-    });
-    const enrichedUser: AuthUser = {
-        ...result.user,
-        email: result.user.email || firebaseUser.email || undefined,
-        phoneNumber: result.user.phoneNumber || firebaseUser.phoneNumber || undefined,
-        name: result.user.name || firebaseUser.displayName || undefined,
-    };
-    return () => {
-        const { setAuth } = useAuthStore.getState();
-        setAuth(enrichedUser, result.accessToken, result.refreshToken);
-    };
+    try {
+        const result = await api<LoginResponse>(Endpoints.AUTH_LOGIN, {
+            method: 'POST',
+            body: {
+                firebaseToken: idToken,
+                accountMode,
+                deviceType,
+                deviceName: deviceType === 'ios' ? 'iOS Device' : 'Android Device',
+            },
+        });
+        const enrichedUser: AuthUser = {
+            ...result.user,
+            email: result.user.email || firebaseUser.email || undefined,
+            phoneNumber: result.user.phoneNumber || firebaseUser.phoneNumber || undefined,
+            name: result.user.name || firebaseUser.displayName || undefined,
+        };
+        return () => {
+            const { setAuth } = useAuthStore.getState();
+            setAuth(enrichedUser, result.accessToken, result.refreshToken);
+        };
+    } catch (err) {
+        if (err instanceof ApiError && err.code === 'STAFF_NOT_INVITED') {
+            try {
+                await signOut(getAuth());
+            } catch {
+                // Ignore Firebase cleanup error
+            }
+        }
+        throw err;
+    }
 }
 
 /**
  * Sends the Firebase ID token to the backend and immediately stores the resulting session.
  */
-async function authenticateWithBackend(firebaseUser: FirebaseAuthTypes.User) {
-    const commitSession = await exchangeFirebaseUserForSession(firebaseUser);
+async function authenticateWithBackend(
+    firebaseUser: FirebaseAuthTypes.User,
+    accountMode: 'owner' | 'staff' = 'owner',
+) {
+    const commitSession = await exchangeFirebaseUserForSession(firebaseUser, accountMode);
     commitSession();
 }
 
@@ -160,7 +176,7 @@ export function useAuth() {
     const verifyOTP = async (
         confirmation: FirebaseAuthTypes.ConfirmationResult,
         otp: string,
-        options?: { deferCommit?: boolean },
+        options?: { deferCommit?: boolean; accountMode?: 'owner' | 'staff' },
     ): Promise<{ commit: () => void }> => {
         setLoading(true);
         _activeAuthFlow = true;
@@ -168,7 +184,10 @@ export function useAuth() {
         try {
             const credential = await confirmation.confirm(otp.trim());
             if (!credential?.user) throw new Error('OTP verification failed');
-            const commitSession = await exchangeFirebaseUserForSession(credential.user);
+            const commitSession = await exchangeFirebaseUserForSession(
+                credential.user,
+                options?.accountMode || 'owner',
+            );
             if (options?.deferCommit) {
                 deferred = true;
                 setLoading(false);
@@ -193,12 +212,16 @@ export function useAuth() {
     };
 
     // ─── Email / Password ───────────────────────────────────────────────────
-    const loginWithEmail = async (email: string, password: string) => {
+    const loginWithEmail = async (
+        email: string,
+        password: string,
+        accountMode: 'owner' | 'staff' = 'owner',
+    ) => {
         setLoading(true);
         _activeAuthFlow = true;
         try {
             const credential = await signInWithEmailAndPassword(getAuth(), email.trim(), password);
-            await authenticateWithBackend(credential.user);
+            await authenticateWithBackend(credential.user, accountMode);
         } finally {
             _activeAuthFlow = false;
             setLoading(false);
@@ -287,6 +310,26 @@ export function useAuth() {
     const handleLogout = () => performLogout(Endpoints.AUTH_LOGOUT);
     const handleLogoutAll = () => performLogout(Endpoints.AUTH_LOGOUT_ALL);
 
+    const releaseUnlinkedAccount = async () => {
+        setLoading(true);
+        try {
+            await api(Endpoints.AUTH_RELEASE_UNLINKED, { method: 'POST' });
+            try {
+                await signOut(getAuth());
+            } catch {
+                // Non-fatal
+            }
+            try {
+                await GoogleSignin.signOut();
+            } catch {
+                // Non-fatal
+            }
+            storeLogout();
+        } finally {
+            setLoading(false);
+        }
+    };
+
     return {
         user,
         token,
@@ -300,5 +343,6 @@ export function useAuth() {
         loginWithGoogle,
         logout: handleLogout,
         logoutAll: handleLogoutAll,
+        releaseUnlinkedAccount,
     };
 }

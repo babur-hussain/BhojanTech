@@ -141,9 +141,34 @@ export default function TablesScreen() {
         setCustomerPhone('');
     };
 
+    const getLockedOwner = useCallback(
+        (table: Table, activeOrder: Order | null): string | null => {
+            if (user?.role !== 'WAITER' || table.status !== 'OCCUPIED') return null;
+            const resolved = activeOrder || table.currentOrder || null;
+            if (!resolved) return 'another waiter';
+            if (resolved.isLockedByOtherWaiter) {
+                return resolved.waiterName || 'another waiter';
+            }
+            if (resolved.waiterId && user.id && String(resolved.waiterId) !== String(user.id)) {
+                return resolved.waiterName || 'another waiter';
+            }
+            return null;
+        },
+        [user?.id, user?.role],
+    );
+
     const handleTablePress = (table: Table) => {
         ReactNativeHapticFeedback.trigger('selection');
         const activeOrder = getOrderForTable(table);
+        const lockedBy = getLockedOwner(table, activeOrder);
+        if (lockedBy) {
+            ReactNativeHapticFeedback.trigger('notificationWarning');
+            Alert.alert(
+                'Table Locked',
+                `Table ${table.number} is currently active with ${lockedBy}. No other waiter can view or edit this table until the order is completed.`,
+            );
+            return;
+        }
         const resolvedOrderId = table.currentOrderId || activeOrder?.id;
 
         if (table.status === 'OCCUPIED' && resolvedOrderId) {
@@ -173,6 +198,14 @@ export default function TablesScreen() {
     const handleLongPress = (table: Table) => {
         ReactNativeHapticFeedback.trigger('impactMedium');
         const activeOrder = getOrderForTable(table);
+        const lockedBy = getLockedOwner(table, activeOrder);
+        if (lockedBy) {
+            Alert.alert(
+                'Table Locked',
+                `Table ${table.number} is currently active with ${lockedBy}. Wait until their order is completed.`,
+            );
+            return;
+        }
         const resolvedOrderId = table.currentOrderId || activeOrder?.id;
         const actions: any[] = [];
 
@@ -381,6 +414,7 @@ export default function TablesScreen() {
                                 table={item}
                                 order={activeOrder}
                                 currentUserId={user?.id}
+                                currentUserRole={user?.role}
                                 hasReadyKot={hasReadyKot}
                                 onPress={handleTablePress}
                                 onLongPress={handleLongPress}

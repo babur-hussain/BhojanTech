@@ -12,17 +12,19 @@ import { Branch } from '../models/Branch';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
 import { firebaseAdmin } from '../config/firebase';
 import { runInTransaction } from '../utils/transaction';
-import { getCountryPreset, Permission } from '@restaurant/types';
+import { getCountryPreset, Permission, UserRole } from '@restaurant/types';
 import { revokeAllUserSessions } from '../services/sessionService';
 import { writeAdminAuditLog } from '../utils/audit';
 import { resolveOutletContext } from '../utils/outletContext';
 import { getZonedDateISO, getZonedDayRange } from '../utils/timezoneDate';
 import {
   buildPhoneLookupCandidates,
+  claimUnlinkedOwnerForStaff,
   doesStaffMemberBelongToUser,
   findStaffMemberForUser,
   getActorIdentity,
   getDefaultPermissionsForRole,
+  isUnlinkedOrphanOwner,
   normalizePhoneInput,
 } from '../utils/staffIdentity';
 
@@ -180,51 +182,88 @@ export const createStaff = async (req: AuthRequest, res: Response) => {
     const cleanEmail = typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : undefined;
 
     // Check if normalized phone/tail or email already exists in User collection
-    const existingUser = await mongoose.model('User').findOne({
+    const UserModel = mongoose.model('User');
+    const existingUser = await UserModel.findOne({
       phoneNumber: { $in: phoneCandidates },
     });
+    let reclaimedUser: any = null;
     if (existingUser) {
-      return res.status(400).json({ error: 'User with this phone number already exists' });
+      if (await isUnlinkedOrphanOwner(existingUser as any)) {
+        reclaimedUser = existingUser;
+      } else {
+        return res.status(400).json({ error: 'This mobile number is already registered with a restaurant' });
+      }
     }
     if (cleanEmail) {
-      const existingEmailUser = await mongoose.model('User').findOne({ email: cleanEmail });
+      const existingEmailUser = await UserModel.findOne({ email: cleanEmail });
       if (existingEmailUser) {
-        return res.status(400).json({ error: 'User with this email already exists' });
+        if (reclaimedUser && String(existingEmailUser._id) !== String(reclaimedUser._id)) {
+          return res.status(400).json({ error: 'User with this email already exists' });
+        }
+        if (!reclaimedUser) {
+          if (await isUnlinkedOrphanOwner(existingEmailUser as any)) {
+            reclaimedUser = existingEmailUser;
+          } else {
+            return res.status(400).json({ error: 'User with this email already exists' });
+          }
+        }
       }
     }
 
-    let firebaseUid = `pending_${require('crypto').randomUUID()}`;
+    let firebaseUid =
+      reclaimedUser?.firebaseUid || `pending_${require('crypto').randomUUID()}`;
 
-    // Optionally create a real Firebase Auth user if password is provided
+    // Optionally create or update a real Firebase Auth user if password is provided
     if (cleanEmail && password) {
       try {
-        const firebaseUser = await firebaseAdmin.auth().createUser({
-          email: cleanEmail,
-          password,
-          phoneNumber: normalizedPhone,
-          displayName: name,
-        });
-        firebaseUid = firebaseUser.uid;
+        if (reclaimedUser?.firebaseUid && !reclaimedUser.firebaseUid.startsWith('pending_')) {
+          await firebaseAdmin.auth().updateUser(reclaimedUser.firebaseUid, {
+            email: cleanEmail,
+            password,
+            displayName: name,
+          });
+          firebaseUid = reclaimedUser.firebaseUid;
+        } else {
+          const firebaseUser = await firebaseAdmin.auth().createUser({
+            email: cleanEmail,
+            password,
+            phoneNumber: normalizedPhone,
+            displayName: name,
+          });
+          firebaseUid = firebaseUser.uid;
+        }
       } catch (firebaseErr: any) {
         console.error('Failed to create Firebase user:', firebaseErr);
         return res.status(400).json({ error: 'Failed to create login credentials' });
       }
     }
 
-    const effectiveRole = role || 'WAITER';
+    const effectiveRole = (role as UserRole) || UserRole.WAITER;
     const defaultPerms = getDefaultPermissionsForRole(effectiveRole);
 
-    // Create the User record first so we can link StaffMember.userId = String(createdUser._id)
-    const createdUser = await mongoose.model('User').create({
-      firebaseUid,
-      phoneNumber: normalizedPhone,
-      email: cleanEmail,
-      role: effectiveRole,
-      name,
-      restaurantId,
-      branchId,
-      permissions: defaultPerms,
-    });
+    // Create or reclaim the User record first so we can link StaffMember.userId = String(createdUser._id)
+    const createdUser = reclaimedUser
+      ? await claimUnlinkedOwnerForStaff({
+          existingUser: reclaimedUser,
+          role: effectiveRole,
+          restaurantId: String(restaurantId),
+          branchId: String(branchId),
+          permissions: defaultPerms,
+          name,
+          phoneNumber: normalizedPhone,
+          email: cleanEmail,
+          firebaseUid,
+        })
+      : await UserModel.create({
+          firebaseUid,
+          phoneNumber: normalizedPhone,
+          email: cleanEmail,
+          role: effectiveRole,
+          name,
+          restaurantId,
+          branchId,
+          permissions: defaultPerms,
+        });
 
     try {
       const member = await StaffMember.create({

@@ -16,6 +16,7 @@ import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleThe
 import { BackCircleButton } from '../../components/BackCircleButton';
 import { AppIcon } from '../../components/AppIcon';
 import { useOrders } from '../../hooks/useOrders';
+import { useTablesStore } from '../../store/tablesStore';
 import { OrderItem } from '../../types';
 import { inrFormat } from '../../utils/formatters';
 
@@ -97,6 +98,9 @@ export default function OrderSummaryScreen() {
             ReactNativeHapticFeedback.trigger('notificationSuccess');
             navigateToTableOrder(order.id);
         } catch (err: any) {
+            if (err?.status === 409 || err?.status === 403 || err?.code === 'TABLE_LOCKED_BY_OTHER_WAITER') {
+                useTablesStore.getState().fetchTables().catch(() => {});
+            }
             Alert.alert('Error', err?.message || 'Could not send KOT');
         }
     };

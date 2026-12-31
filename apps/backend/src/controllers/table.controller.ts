@@ -6,6 +6,12 @@ import { Order } from '../models/Order';
 import { getIO } from '../utils/socket';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getBaseQuery, getCreateBranchId } from '../utils/queryHelpers';
+import {
+  ACTIVE_TABLE_LOCK_STATUSES,
+  assertWaiterCanAccessOrder,
+  sanitizePopulatedOrderForTable,
+} from '../utils/orderAccess';
+import { AppError } from '../utils/AppError';
 
 const ALLOWED_TABLE_STATUSES = new Set(['AVAILABLE', 'OCCUPIED', 'RESERVED', 'CLEANING']);
 
@@ -13,7 +19,11 @@ export const getTables = async (req: AuthRequest, res: Response) => {
   try {
     const query = getBaseQuery(req);
     const tables = await Table.find(query).populate('currentOrderId').lean();
-    return res.json(tables);
+    const safeTables = tables.map((t: any) => ({
+      ...t,
+      currentOrderId: sanitizePopulatedOrderForTable(t.currentOrderId, req.user),
+    }));
+    return res.json(safeTables);
   } catch (error) {
     return res.status(500).json({ error: 'Server error' });
   }
@@ -55,18 +65,21 @@ export const updateTableStatus = async (req: AuthRequest, res: Response) => {
     const existingTable = await Table.findOne(query);
     if (!existingTable) return res.status(404).json({ error: 'Not found' });
 
-    if (status === 'AVAILABLE' && existingTable.status === 'OCCUPIED' && existingTable.currentOrderId) {
+    if (existingTable.status === 'OCCUPIED' && existingTable.currentOrderId) {
       const activeOrder = await Order.findOne({
         _id: existingTable.currentOrderId,
         restaurantId: req.user!.restaurantId,
-        status: { $in: ['OPEN', 'BILLED'] },
+        status: { $in: ACTIVE_TABLE_LOCK_STATUSES },
       })
-        .select('_id status')
+        .select('_id status waiterId waiterName tableNumber isOnlineOrder')
         .lean();
       if (activeOrder) {
-        return res.status(400).json({
-          error: 'Cannot mark table as AVAILABLE while an active order exists. Please settle or cancel the active order first.',
-        });
+        assertWaiterCanAccessOrder(req, activeOrder);
+        if (status === 'AVAILABLE') {
+          return res.status(400).json({
+            error: 'Cannot mark table as AVAILABLE while an active order exists. Please settle or cancel the active order first.',
+          });
+        }
       }
     }
 
@@ -82,6 +95,9 @@ export const updateTableStatus = async (req: AuthRequest, res: Response) => {
     getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'STATUS_CHANGED', table });
     return res.json(table);
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
+    }
     return res.status(500).json({ error: 'Server error' });
   }
 };
@@ -122,6 +138,9 @@ export const updateTable = async (req: AuthRequest, res: Response) => {
     getIO()?.to(`restaurant_${req.user!.restaurantId}_branch_${table.branchId}`).emit('table_update', { type: 'TABLE_UPDATED', table });
     return res.json(table);
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({ error: error.message, code: error.errorCode });
+    }
     return res.status(500).json({ error: 'Server error' });
   }
 };
