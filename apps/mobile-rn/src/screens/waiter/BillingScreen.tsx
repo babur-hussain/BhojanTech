@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
 import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleTheme';
+import { AppIcon } from '../../components/AppIcon';
 import { api } from '../../services/api';
 import { Endpoints } from '../../constants/api';
 import { inrFormat } from '../../utils/formatters';
@@ -263,10 +264,10 @@ export default function BillingScreen() {
         }
     };
 
-    const MODES: Array<{ key: 'CASH' | 'CARD' | 'UPI'; label: string; emoji: string }> = [
-        { key: 'CASH', label: 'Cash', emoji: '💵' },
-        { key: 'CARD', label: 'Card', emoji: '💳' },
-        { key: 'UPI', label: 'UPI', emoji: '📱' },
+    const MODES: Array<{ key: 'CASH' | 'CARD' | 'UPI'; label: string; icon: 'banknote' | 'card' | 'smartphone' }> = [
+        { key: 'CASH', label: 'Cash', icon: 'banknote' },
+        { key: 'CARD', label: 'Card', icon: 'card' },
+        { key: 'UPI', label: 'UPI', icon: 'smartphone' },
     ];
 
     return (
@@ -278,7 +279,7 @@ export default function BillingScreen() {
                     activeOpacity={0.72}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                    <Text style={styles.back}>‹</Text>
+                    <AppIcon name="chevron_left" size={20} color={AppleColors.label} strokeWidth={2.2} />
                 </TouchableOpacity>
                 <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>
                     Bill{preview?.order?.tableNumber ? ` · Table ${preview.order.tableNumber}` : ''}
@@ -433,18 +434,28 @@ export default function BillingScreen() {
                     {/* Payment Mode */}
                     <Text style={styles.modeHeading}>Payment Mode</Text>
                     <View style={styles.modeRow}>
-                        {MODES.map((m) => (
-                            <TouchableOpacity
-                                key={m.key}
-                                style={[styles.modeBtn, paymentMode === m.key && styles.modeBtnActive]}
-                                onPress={() => setPaymentMode(m.key)}
-                            >
-                                <Text style={styles.modeEmoji}>{m.emoji}</Text>
-                                <Text style={[styles.modeLabel, paymentMode === m.key && styles.modeLabelActive]}>
-                                    {m.label}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
+                        {MODES.map((m) => {
+                            const isActive = paymentMode === m.key;
+                            return (
+                                <TouchableOpacity
+                                    key={m.key}
+                                    style={[styles.modeBtn, isActive && styles.modeBtnActive]}
+                                    onPress={() => setPaymentMode(m.key)}
+                                >
+                                    <View style={styles.modeIconWrap}>
+                                        <AppIcon
+                                            name={m.icon}
+                                            size={22}
+                                            color={isActive ? AppleColors.blueVibrant : AppleColors.labelSecondary}
+                                            strokeWidth={2}
+                                        />
+                                    </View>
+                                    <Text style={[styles.modeLabel, isActive && styles.modeLabelActive]}>
+                                        {m.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
                     </View>
 
                     <PrintViaWebToggle disabled={loading} />
@@ -568,6 +579,7 @@ const styles = StyleSheet.create({
         ...AppleShadows.card,
     },
     modeBtnActive: { borderColor: AppleColors.blueVibrant, backgroundColor: AppleColors.skyBg },
+    modeIconWrap: { marginBottom: 6 },
     modeEmoji: { fontSize: 24, marginBottom: 4 },
     modeLabel: { fontSize: FontSize.sm, fontWeight: '600', color: AppleColors.labelSecondary },
     modeLabelActive: { color: AppleColors.blueVibrant, fontWeight: '700' },

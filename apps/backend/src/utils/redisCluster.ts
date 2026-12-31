@@ -1,62 +1,45 @@
 import crypto from 'crypto';
 import type { Server } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
 import type { IncrementResponse, Options, Store } from 'express-rate-limit';
 import { redis } from '../config/redis';
 
 const WORKER_ID = crypto.randomUUID();
-const SOCKET_CHANNEL = 'bhojantech:socket:broadcast';
+let socketPubClient: ReturnType<typeof redis.duplicate> | null = null;
+let socketSubClient: ReturnType<typeof redis.duplicate> | null = null;
 
 /**
- * Lightweight Socket.IO Redis Pub/Sub bridge using the existing ioredis client.
- * Hooks the root namespace adapter so room/broadcast events propagate across all PM2 workers.
+ * Official @socket.io/redis-adapter backed by dedicated ioredis pub/sub clients.
+ * Enables cross-node room broadcasts, fetchSockets(), and disconnectSockets().
  */
 export function attachSocketRedisPubSub(io: Server): void {
-  const pubClient = redis.duplicate();
-  const subClient = redis.duplicate();
-  pubClient.on('error', (err) => console.warn('[SocketRedisBridge Pub]', err.message));
-  subClient.on('error', (err) => console.warn('[SocketRedisBridge Sub]', err.message));
+  if (socketPubClient || socketSubClient) return;
+  socketPubClient = redis.duplicate();
+  socketSubClient = redis.duplicate();
+  socketPubClient.on('error', (err) => console.warn('[SocketRedisAdapter Pub]', err.message));
+  socketSubClient.on('error', (err) => console.warn('[SocketRedisAdapter Sub]', err.message));
+  io.adapter(createAdapter(socketPubClient, socketSubClient));
+}
 
-  const adapter = io.of('/').adapter;
-  const origBroadcast = adapter.broadcast.bind(adapter);
-
-  subClient.subscribe(SOCKET_CHANNEL).catch((err) => {
-    console.warn('[SocketRedisBridge] Subscribe failed:', err.message);
-  });
-
-  subClient.on('message', (channel, raw) => {
-    if (channel !== SOCKET_CHANNEL) return;
-    try {
-      const msg = JSON.parse(raw);
-      if (msg.origin === WORKER_ID) return;
-      origBroadcast(msg.packet, {
-        rooms: new Set(msg.rooms || []),
-        except: new Set(msg.except || []),
-        flags: msg.flags || {},
-      });
-    } catch (err) {
-      console.warn('[SocketRedisBridge] Message parse error:', (err as Error).message);
-    }
-  });
-
-  adapter.broadcast = (packet: any, opts: any) => {
-    origBroadcast(packet, opts);
-    try {
-      const payload = JSON.stringify({
-        origin: WORKER_ID,
-        packet,
-        rooms: opts?.rooms ? Array.from(opts.rooms) : [],
-        except: opts?.except ? Array.from(opts.except) : [],
-        flags: opts?.flags || {},
-      });
-      pubClient.publish(SOCKET_CHANNEL, payload).catch(() => {});
-    } catch {
-      // Best-effort cross-worker broadcast
-    }
-  };
+export async function closeSocketRedisPubSub(): Promise<void> {
+  const ops: Promise<unknown>[] = [];
+  if (socketPubClient) {
+    const pub = socketPubClient;
+    socketPubClient = null;
+    ops.push(pub.quit().catch(() => pub.disconnect()));
+  }
+  if (socketSubClient) {
+    const sub = socketSubClient;
+    socketSubClient = null;
+    ops.push(sub.quit().catch(() => sub.disconnect()));
+  }
+  await Promise.all(ops);
 }
 
 /**
- * Distributed Redis lock so scheduled cron jobs run on only ONE PM2 worker per tick.
+ * Distributed Redis lock so scheduled cron jobs run on only ONE worker/node per tick.
+ * Fails closed in production when Redis is unreachable (unless ALLOW_CRON_WITHOUT_REDIS=true)
+ * so scaled instances do not fire duplicate cron sweeps simultaneously.
  */
 export async function withRedisLock(
   lockName: string,
@@ -67,8 +50,17 @@ export async function withRedisLock(
   try {
     const acquired = await redis.set(key, WORKER_ID, 'EX', ttlSeconds, 'NX');
     if (acquired !== 'OK') return false;
-  } catch {
-    // If Redis is unreachable, fall back to running in-process
+  } catch (err) {
+    const allowFallback =
+      process.env.NODE_ENV !== 'production' ||
+      process.env.ALLOW_CRON_WITHOUT_REDIS === 'true';
+    if (!allowFallback) {
+      console.warn(
+        `[CronLock:${lockName}] Redis unreachable in production — skipping cron tick to prevent multi-node duplicate execution:`,
+        (err as Error)?.message
+      );
+      return false;
+    }
   }
   await fn();
   return true;

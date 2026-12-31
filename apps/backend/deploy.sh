@@ -67,13 +67,18 @@ ssh -i "$PEM_KEY" -o StrictHostKeyChecking=accept-new "$USER@$SERVER_IP" << 'EOF
     sudo usermod -aG docker $USER
   fi
 
-  # 2. Ensure Docker network and Redis are running
+  # 2. Ensure Docker network exists, and only start local fallback Redis when REDIS_URL is local/unset
   sudo docker network create restaurant-network 2>/dev/null || true
 
-  echo "🔧 Ensuring Redis is running..."
-  if ! sudo docker ps | grep -q redis-server; then
-    sudo docker rm -f redis-server 2>/dev/null || true
-    sudo docker run -d --name redis-server --network restaurant-network --restart unless-stopped -p 6379:6379 redis:alpine
+  ENV_REDIS_URL=$(grep -E '^REDIS_URL=' apps/backend/.env 2>/dev/null | head -n1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" || true)
+  if [ -z "$ENV_REDIS_URL" ] || echo "$ENV_REDIS_URL" | grep -qE 'localhost|127\.0\.0\.1|redis-server'; then
+    echo "🔧 Ensuring local Redis fallback container is running (external REDIS_URL not set)..."
+    if ! sudo docker ps | grep -q redis-server; then
+      sudo docker rm -f redis-server 2>/dev/null || true
+      sudo docker run -d --name redis-server --network restaurant-network --restart unless-stopped -p 6379:6379 redis:alpine
+    fi
+  else
+    echo "🔗 External REDIS_URL detected — skipping local single-node Redis container."
   fi
 
   # 3. Copy committed production Dockerfile (builds compiled dist/index.js)
@@ -85,23 +90,53 @@ ssh -i "$PEM_KEY" -o StrictHostKeyChecking=accept-new "$USER@$SERVER_IP" << 'EOF
 
   # 5. Build the new Docker image
   echo "🔨 Building backend Docker image..."
-  sudo docker build -t restaurant-backend .
+  sudo docker build -t restaurant-backend:candidate .
 
-  # 6. Stop and remove the old container
-  echo "🛑 Stopping old container..."
-  sudo docker rm -f backend-server || true
+  # 6. Pre-flight candidate on port 8081 and verify /health before cutting over port 8080
+  echo "🩺 Verifying candidate container health before cutover..."
+  sudo docker rm -f backend-server-candidate 2>/dev/null || true
+  sudo docker run -d \
+    --name backend-server-candidate \
+    --network restaurant-network \
+    -p 8081:8080 \
+    --env-file apps/backend/.env \
+    restaurant-backend:candidate
+
+  HEALTHY=false
+  for i in $(seq 1 30); do
+    if curl -fsS http://127.0.0.1:8081/health >/dev/null 2>&1; then
+      HEALTHY=true
+      break
+    fi
+    sleep 1
+  done
+
+  if [ "$HEALTHY" != "true" ]; then
+    echo "❌ Candidate container failed healthcheck; keeping existing backend-server running!"
+    sudo docker logs --tail 40 backend-server-candidate || true
+    sudo docker rm -f backend-server-candidate || true
+    exit 1
+  fi
+
+  echo "✅ Candidate healthy — promoting to live port 8080..."
+  sudo docker rm -f backend-server-candidate || true
+  sudo docker tag restaurant-backend:candidate restaurant-backend:latest
+
+  # 7. Graceful stop (up to 20s drain) and swap on live port 8080
+  echo "🛑 Gracefully stopping old container..."
+  sudo docker stop -t 20 backend-server 2>/dev/null || true
+  sudo docker rm -f backend-server 2>/dev/null || true
 
   echo "🌟 Starting the new backend container..."
-  # We run passing the apps/backend/.env file so credentials securely go into docker
   sudo docker run -d \
     --name backend-server \
     --network restaurant-network \
     --restart unless-stopped \
     -p 8080:8080 \
     --env-file apps/backend/.env \
-    restaurant-backend
+    restaurant-backend:latest
 
-  sleep 5
+  sleep 3
   sudo docker ps
   sudo docker logs --tail 25 backend-server
 

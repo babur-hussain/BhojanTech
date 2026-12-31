@@ -18,60 +18,8 @@ import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
 import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
 import { useBranchStore } from '../store/branchStore';
 import { usePrintBridgeStore } from '../store/printBridgeStore';
+import { AppIcon } from './AppIcon';
 import QRScanner from './QRScanner';
-
-function PrinterGlyph({
-    strokeColor,
-    fillColor,
-}: {
-    strokeColor: string;
-    fillColor: string;
-}) {
-    return (
-        <View style={styles.glyphWrap}>
-            <View style={[styles.glyphTopPaper, { borderColor: strokeColor }]} />
-            <View style={[styles.glyphBody, { borderColor: strokeColor }]}>
-                <View style={[styles.glyphSlot, { backgroundColor: strokeColor }]} />
-            </View>
-            <View
-                style={[
-                    styles.glyphSlip,
-                    { borderColor: strokeColor, backgroundColor: fillColor },
-                ]}
-            />
-        </View>
-    );
-}
-
-function ComputerGlyph({ strokeColor }: { strokeColor: string }) {
-    return (
-        <View style={styles.miniGlyphWrap}>
-            <View style={[styles.compScreen, { borderColor: strokeColor }]} />
-            <View style={[styles.compStand, { backgroundColor: strokeColor }]} />
-        </View>
-    );
-}
-
-function BridgeGlyph({ strokeColor }: { strokeColor: string }) {
-    return (
-        <View style={styles.miniGlyphWrap}>
-            <View style={[styles.bridgeRing, { borderColor: strokeColor }]}>
-                <View style={[styles.bridgeCore, { backgroundColor: strokeColor }]} />
-            </View>
-        </View>
-    );
-}
-
-function LockGlyph({ strokeColor }: { strokeColor: string }) {
-    return (
-        <View style={styles.miniGlyphWrap}>
-            <View style={[styles.lockShackle, { borderColor: strokeColor }]} />
-            <View style={[styles.lockBody, { borderColor: strokeColor }]}>
-                <View style={[styles.lockKeyhole, { backgroundColor: strokeColor }]} />
-            </View>
-        </View>
-    );
-}
 
 /**
  * Circular iOS top-bar button indicating live Web Counter Printer connection status,
@@ -96,10 +44,7 @@ export function PrinterStatusIconButton({
           ? AppleColors.amber
           : AppleColors.blueVibrant;
 
-    const strokeColor = dark
-        ? '#FFFFFF'
-        : AppleColors.label;
-
+    const strokeColor = dark ? '#FFFFFF' : AppleColors.label;
     const surfaceBg = dark ? '#1C1C1E' : AppleColors.surface;
 
     return (
@@ -126,7 +71,7 @@ export function PrinterStatusIconButton({
                 dark && styles.iconBtnDark,
             ]}
         >
-            <PrinterGlyph strokeColor={strokeColor} fillColor={surfaceBg} />
+            <AppIcon name="printer" size={18} color={strokeColor} strokeWidth={2} />
 
             {/* Crisp White-Halo Status Dot */}
             <View
@@ -229,7 +174,7 @@ export function PrintViaWebToggle({
             style={styles.toggleRow}
         >
             <View style={[styles.toggleTile, { backgroundColor: tileBg }]}>
-                <PrinterGlyph strokeColor={tileInk} fillColor={tileBg} />
+                <AppIcon name="printer" size={20} color={tileInk} strokeWidth={2} />
             </View>
 
             <View style={styles.toggleLeft}>
@@ -499,7 +444,7 @@ export function PrinterBridgeSheetContent({
                         <View style={styles.detailCard}>
                             <View style={styles.detailRow}>
                                 <View style={[styles.detailSquircle, { backgroundColor: AppleColors.skyBg }]}>
-                                    <ComputerGlyph strokeColor={AppleColors.skyInk} />
+                                    <AppIcon name="laptop" size={19} color={AppleColors.skyInk} strokeWidth={2} />
                                 </View>
                                 <View style={styles.detailTextCol}>
                                     <Text style={styles.detailTitle}>
@@ -523,10 +468,7 @@ export function PrinterBridgeSheetContent({
 
                             <View style={styles.detailRow}>
                                 <View style={[styles.detailSquircle, { backgroundColor: AppleColors.mintBg }]}>
-                                    <PrinterGlyph
-                                        strokeColor={AppleColors.mintInk}
-                                        fillColor={AppleColors.mintBg}
-                                    />
+                                    <AppIcon name="printer" size={19} color={AppleColors.mintInk} strokeWidth={2} />
                                 </View>
                                 <View style={styles.detailTextCol}>
                                     <Text style={[styles.detailTitle, styles.monoText]} numberOfLines={1}>
@@ -540,7 +482,7 @@ export function PrinterBridgeSheetContent({
 
                             <View style={styles.detailRow}>
                                 <View style={[styles.detailSquircle, { backgroundColor: AppleColors.violetBg }]}>
-                                    <BridgeGlyph strokeColor={AppleColors.violetInk} />
+                                    <AppIcon name="wifi" size={19} color={AppleColors.violetInk} strokeWidth={2} />
                                 </View>
                                 <View style={styles.detailTextCol}>
                                     <Text style={styles.detailTitle}>QZ Tray Bridge</Text>
@@ -560,7 +502,7 @@ export function PrinterBridgeSheetContent({
 
                             <View style={styles.detailRow}>
                                 <View style={[styles.detailSquircle, { backgroundColor: AppleColors.peachBg }]}>
-                                    <LockGlyph strokeColor={AppleColors.peachInk} />
+                                    <AppIcon name="lock" size={19} color={AppleColors.peachInk} strokeWidth={2} />
                                 </View>
                                 <View style={styles.detailTextCol}>
                                     <Text style={styles.detailTitle}>{branchName || 'Branch'}</Text>
@@ -630,11 +572,7 @@ export function PrinterBridgeSheetContent({
 
                             <View style={styles.scanMainRow}>
                                 <View style={styles.qrFinderIcon}>
-                                    <View style={[styles.qrCorner, styles.qrTL]} />
-                                    <View style={[styles.qrCorner, styles.qrTR]} />
-                                    <View style={[styles.qrCorner, styles.qrBL]} />
-                                    <View style={[styles.qrCorner, styles.qrBR]} />
-                                    <View style={styles.qrCenterDot} />
+                                    <AppIcon name="qr" size={22} color="#FFFFFF" strokeWidth={2} />
                                 </View>
                                 <View style={{ flex: 1 }}>
                                     <Text style={styles.scanQrTitle}>

@@ -35,9 +35,33 @@ async function withRedisLock(lockName: string, ttlSeconds: number, fn: () => Pro
   });
 }
 
+const scheduledTasks: Array<{ stop: () => void }> = [];
+
+function registerCron(
+  expression: string,
+  task: () => void | Promise<void>,
+  options?: Parameters<typeof cron.schedule>[2]
+) {
+  const handle = cron.schedule(expression, task, options);
+  scheduledTasks.push(handle);
+  return handle;
+}
+
+export function stopCronJobs(): void {
+  while (scheduledTasks.length > 0) {
+    const t = scheduledTasks.pop();
+    try {
+      t?.stop();
+    } catch {
+      // ignore stop errors
+    }
+  }
+}
+
 export const initCronJobs = () => {
+  stopCronJobs();
   // Run every minute to enforce per-restaurant Store Close / Midnight (>2h) & Final 3AM sweeps cleanly in IST
-  cron.schedule(
+  registerCron(
     '* * * * *',
     async () => {
       await withRedisLock('auto_close_orders', 50, async () => {
@@ -48,7 +72,7 @@ export const initCronJobs = () => {
   );
 
   // Run every 5 minutes for caching real-time dashboards (single worker via Redis lock)
-  cron.schedule(
+  registerCron(
     '*/5 * * * *',
     async () => {
       await withRedisLock('agg_stats', 240, async () => {
@@ -59,7 +83,7 @@ export const initCronJobs = () => {
   );
 
   // Hourly UTC dispatcher (minute :05): runs daily AI insights for restaurants whose local hour is 9:00 AM
-  cron.schedule(
+  registerCron(
     '5 * * * *',
     async () => {
       await withRedisLock('daily_ai_insights', 3000, async () => {
@@ -101,7 +125,7 @@ export const initCronJobs = () => {
   );
 
   // Run daily at 02:00 AM IST for lot backfill + lot-based loyalty points expiry
-  cron.schedule(
+  registerCron(
     '0 2 * * *',
     async () => {
       await withRedisLock('expire_old_points', 3600, async () => {
@@ -123,7 +147,7 @@ export const initCronJobs = () => {
   );
 
   // Rolling tier downgrades: daily at 02:30 AM IST (at most 1 tier step per run after grace period)
-  cron.schedule(
+  registerCron(
     '30 2 * * *',
     async () => {
       await withRedisLock('loyalty_rolling_tier_downgrades', 3600, async () => {
@@ -141,7 +165,7 @@ export const initCronJobs = () => {
   );
 
   // Backstop sweep for expired loyalty holds, coupons, voucher reservations, wallet holds & pending top-ups every 5 minutes
-  cron.schedule(
+  registerCron(
     '*/5 * * * *',
     async () => {
       await withRedisLock('loyalty_hold_expiry_sweep', 240, async () => {
@@ -165,7 +189,7 @@ export const initCronJobs = () => {
   );
 
   // Daily at 03:00 AM IST: expire due reward vouchers & notify expiring 3 days prior
-  cron.schedule(
+  registerCron(
     '0 3 * * *',
     async () => {
       await withRedisLock('reward_voucher_lifecycle', 3600, async () => {
@@ -183,7 +207,7 @@ export const initCronJobs = () => {
   );
 
   // Hourly UTC dispatcher (minute :05): evaluate birthday milestones for restaurants at local 06:00 AM
-  cron.schedule(
+  registerCron(
     '5 * * * *',
     async () => {
       await withRedisLock('loyalty_birthday_milestones', 3000, async () => {
@@ -203,7 +227,7 @@ export const initCronJobs = () => {
   );
 
   // Daily at 03:15 AM IST: expire wallet bonus lots & notify 3 days prior
-  cron.schedule(
+  registerCron(
     '15 3 * * *',
     async () => {
       await withRedisLock('wallet_bonus_expiry', 3600, async () => {
@@ -223,7 +247,7 @@ export const initCronJobs = () => {
   );
 
   // Daily at 03:30 AM IST: expire due gift cards & notify 3 days prior
-  cron.schedule(
+  registerCron(
     '30 3 * * *',
     async () => {
       await withRedisLock('giftcard_expiry', 3600, async () => {
@@ -241,7 +265,7 @@ export const initCronJobs = () => {
   );
 
   // Nightly at 04:00 AM IST: reconcile wallet balances, bonus lots, top-ups, and gift cards (never auto-fixes)
-  cron.schedule(
+  registerCron(
     '0 4 * * *',
     async () => {
       await withRedisLock('wallet_nightly_reconciliation', 3600, async () => {
@@ -261,7 +285,7 @@ export const initCronJobs = () => {
   );
 
   // Daily at 04:30 AM IST: sync Meta template approval statuses from LoomiFlow
-  cron.schedule(
+  registerCron(
     '30 4 * * *',
     async () => {
       await withRedisLock('messaging_template_sync', 3600, async () => {
@@ -291,7 +315,7 @@ export const initCronJobs = () => {
   );
 
   // Daily at 10:30 AM IST: enroll lapsed customers into enabled win-back journeys
-  cron.schedule(
+  registerCron(
     '30 10 * * *',
     async () => {
       await withRedisLock('messaging_winback', 3600, async () => {
@@ -309,7 +333,7 @@ export const initCronJobs = () => {
   );
 
   // Hourly UTC dispatcher (minute :05): compute yesterday's LoyaltyDailySnapshot for restaurants at local 05:00 AM
-  cron.schedule(
+  registerCron(
     '5 * * * *',
     async () => {
       await withRedisLock('insights_daily_snapshot', 3000, async () => {
@@ -332,7 +356,7 @@ export const initCronJobs = () => {
   );
 
   // Nightly at 05:20 AM IST: recompute time-decayed CustomerMetrics (recency, churn, RFM) in cursor batches of 500
-  cron.schedule(
+  registerCron(
     '20 5 * * *',
     async () => {
       await withRedisLock('insights_customer_metrics', 3600, async () => {
@@ -350,7 +374,7 @@ export const initCronJobs = () => {
   );
 
   // Nightly at 05:30 AM IST: robust anomaly scan across staff, branches, and customers
-  cron.schedule(
+  registerCron(
     '30 5 * * *',
     async () => {
       await withRedisLock('insights_anomaly_scan', 3600, async () => {
@@ -370,7 +394,7 @@ export const initCronJobs = () => {
   );
 
   // Weekly on Mondays at 07:00 AM IST: optional AI summary (only for restaurants that enabled + consented)
-  cron.schedule(
+  registerCron(
     '0 7 * * 1',
     async () => {
       await withRedisLock('insights_weekly_ai', 3600, async () => {

@@ -41,53 +41,53 @@ const OWNER_CATEGORIES: SidebarCategory[] = [
         id: 'operations',
         label: 'Operations',
         items: [
-            { key: 'Dashboard', label: 'Dashboard', icon: '📊' },
-            { key: 'DirectPOS', label: 'Direct POS', icon: '💳' },
-            { key: 'Orders', label: 'Live Orders', icon: '🔥' },
-            { key: 'AllOrders', label: 'All Orders', icon: '📋' },
-            { key: 'Tables', label: 'Tables', icon: '🪑' },
-            { key: 'Bookings', label: 'Bookings', icon: '📅' },
-            { key: 'Delivery', label: 'Delivery Orders', icon: '🛵' },
-            { key: 'KDS', label: 'Kitchen Display', icon: '🍳' },
+            { key: 'Dashboard', label: 'Dashboard', icon: 'dashboard' },
+            { key: 'DirectPOS', label: 'Direct POS', icon: 'pos' },
+            { key: 'Orders', label: 'Live Orders', icon: 'orders' },
+            { key: 'AllOrders', label: 'All Orders', icon: 'all_orders' },
+            { key: 'Tables', label: 'Tables', icon: 'tables' },
+            { key: 'Bookings', label: 'Bookings', icon: 'bookings' },
+            { key: 'Delivery', label: 'Delivery Orders', icon: 'delivery' },
+            { key: 'KDS', label: 'Kitchen Display', icon: 'kds' },
         ],
     },
     {
         id: 'catalog_inventory',
         label: 'Catalog & Inventory',
         items: [
-            { key: 'Menu', label: 'Menu & Items', icon: '🍽️' },
-            { key: 'Retail', label: 'Retail Counter', icon: '🛍️' },
-            { key: 'Inventory', label: 'Inventory & Stock', icon: '📦' },
+            { key: 'Menu', label: 'Menu & Items', icon: 'menu' },
+            { key: 'Retail', label: 'Retail Counter', icon: 'retail' },
+            { key: 'Inventory', label: 'Inventory & Stock', icon: 'inventory' },
         ],
     },
     {
         id: 'crm_loyalty',
         label: 'CRM & Loyalty',
         items: [
-            { key: 'Customers', label: 'Customers', icon: '👥' },
-            { key: 'Outstanding', label: 'Outstanding Dues', icon: '📒' },
-            { key: 'CustomerAnalytics', label: 'Customer Insights', icon: '✨' },
+            { key: 'Customers', label: 'Customers', icon: 'customers' },
+            { key: 'Outstanding', label: 'Outstanding Dues', icon: 'outstanding' },
+            { key: 'CustomerAnalytics', label: 'Customer Insights', icon: 'insights' },
         ],
     },
     {
         id: 'finance_ca',
         label: 'Finance & CA',
         items: [
-            { key: 'LiveAnalytics', label: 'Live Floor Pulse', icon: '⚡' },
-            { key: 'EODReport', label: 'EOD Closing', icon: '🧾' },
-            { key: 'Reports', label: 'Reports & GST', icon: '📈' },
-            { key: 'Accounting', label: 'CA & Tax Suite', icon: '🏦' },
+            { key: 'LiveAnalytics', label: 'Live Floor Pulse', icon: 'pulse' },
+            { key: 'EODReport', label: 'EOD Closing', icon: 'eod' },
+            { key: 'Reports', label: 'Reports & GST', icon: 'reports' },
+            { key: 'Accounting', label: 'CA & Tax Suite', icon: 'accounting' },
         ],
     },
     {
         id: 'admin_team',
         label: 'Team & Administration',
         items: [
-            { key: 'Staff', label: 'Staff Directory', icon: '🪪' },
-            { key: 'Attendance', label: 'Attendance', icon: '⏰' },
-            { key: 'Branches', label: 'Outlets & Branches', icon: '🏢' },
-            { key: 'Settings', label: 'Settings & Apps', icon: '⚙️' },
-            { key: 'AIChat', label: 'AI Assistant', icon: '🤖' },
+            { key: 'Staff', label: 'Staff Directory', icon: 'staff' },
+            { key: 'Attendance', label: 'Attendance', icon: 'attendance' },
+            { key: 'Branches', label: 'Outlets & Branches', icon: 'branches' },
+            { key: 'Settings', label: 'Settings & Apps', icon: 'settings' },
+            { key: 'AIChat', label: 'AI Assistant', icon: 'ai' },
         ],
     },
 ];
@@ -133,20 +133,20 @@ export default function OwnerWorkspace() {
                 extraItems.push({
                     key: 'LoyaltyOverview',
                     label: 'Loyalty & Alerts',
-                    icon: '🏆',
+                    icon: 'loyalty',
                 });
             }
             if (canTopup) {
-                extraItems.push({ key: 'WalletTopup', label: 'Wallet Top-up', icon: '👛' });
+                extraItems.push({ key: 'WalletTopup', label: 'Wallet Top-up', icon: 'wallet' });
             }
             if (canGiftCard) {
-                extraItems.push({ key: 'GiftCardIssue', label: 'Issue Gift Card', icon: '🎁' });
+                extraItems.push({ key: 'GiftCardIssue', label: 'Issue Gift Card', icon: 'giftcard' });
             }
             if (canApprovals) {
                 extraItems.push({
                     key: 'WalletApprovals',
                     label: 'Wallet Approvals',
-                    icon: '✅',
+                    icon: 'approvals',
                 });
             }
             return {

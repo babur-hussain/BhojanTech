@@ -1,7 +1,11 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, Modal } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
 import { useNavigation } from '@react-navigation/native';
+import { AppleColors, AppleShadows } from '../../constants/appleTheme';
+import { AppIcon } from '../../components/AppIcon';
+import { BackCircleButton } from '../../components/BackCircleButton';
 import QRScanner from '../../components/QRScanner';
 
 export default function OnboardingScreen() {
@@ -26,7 +30,7 @@ export default function OnboardingScreen() {
                 setRestaurantId(rId);
                 if (tkn) setInviteToken(tkn);
                 setShowScanner(false);
-                Alert.alert('Restaurant Found! ✅', 'Proceed to login to join this restaurant.');
+                Alert.alert('Restaurant Found', 'Proceed to login to join this restaurant.');
             } else {
                 Alert.alert('Invalid QR', 'This QR code doesn\'t contain a valid restaurant invite.');
             }
@@ -46,20 +50,32 @@ export default function OnboardingScreen() {
     };
 
     return (
-        <View style={styles.container}>
-            <Text style={styles.emoji}>👨‍🍳</Text>
+        <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+            {navigation.canGoBack() && (
+                <View style={styles.topBackRow}>
+                    <BackCircleButton onPress={() => navigation.goBack()} />
+                </View>
+            )}
+            <View style={styles.heroIconTile}>
+                <AppIcon name="kds" size={34} color={AppleColors.peachInk} strokeWidth={1.8} />
+            </View>
             <Text style={styles.title}>Join Your Restaurant</Text>
             <Text style={styles.subtitle}>
                 Ask your manager to show the invite QR code from the web dashboard, then scan it below.
             </Text>
 
             <TouchableOpacity style={styles.scanButton} onPress={() => setShowScanner(true)}>
-                <Text style={styles.scanButtonText}>📷 Scan Invite QR Code</Text>
+                <View style={styles.scanBtnInner}>
+                    <AppIcon name="scan" size={18} color="#FFFFFF" strokeWidth={2} />
+                    <Text style={styles.scanButtonText}>Scan Invite QR Code</Text>
+                </View>
             </TouchableOpacity>
 
             {restaurantId ? (
                 <View style={styles.infoBox}>
-                    <Text style={styles.infoIcon}>✅</Text>
+                    <View style={styles.infoIconWrap}>
+                        <AppIcon name="circle_check" size={20} color={AppleColors.mintInk} strokeWidth={2} />
+                    </View>
                     <View>
                         <Text style={styles.infoLabel}>Restaurant Found</Text>
                         <Text style={styles.infoValue}>ID: {restaurantId.slice(0, 12)}...</Text>
@@ -86,12 +102,38 @@ export default function OnboardingScreen() {
                     onClose={() => setShowScanner(false)}
                 />
             </Modal>
-        </View>
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream, justifyContent: 'center', paddingHorizontal: Spacing.xxl },
+    container: { flex: 1, backgroundColor: AppleColors.canvas, justifyContent: 'center', paddingHorizontal: Spacing.xxl },
+    topBackRow: {
+        position: 'absolute',
+        top: 54,
+        left: Spacing.lg,
+        zIndex: 10,
+    },
+    heroIconTile: {
+        width: 72,
+        height: 72,
+        borderRadius: 22,
+        backgroundColor: AppleColors.peachBg,
+        alignSelf: 'center',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: Spacing.lg,
+        ...AppleShadows.card,
+    },
+    scanBtnInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    infoIconWrap: {
+        marginRight: 4,
+    },
     emoji: { fontSize: 64, textAlign: 'center', marginBottom: Spacing.lg },
     title: { fontSize: FontSize.xl, fontWeight: '900', color: Colors.maroon, textAlign: 'center' },
     subtitle: {

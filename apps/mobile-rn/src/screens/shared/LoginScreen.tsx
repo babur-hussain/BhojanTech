@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
+    BackHandler,
     KeyboardAvoidingView,
     Modal,
     Platform,
@@ -16,6 +17,7 @@ import { FirebaseAuthTypes } from '@react-native-firebase/auth';
 import { isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppIcon, BrandAppLogo } from '../../components/AppIcon';
 import OtpVerificationCard, {
     OtpErrorInfo,
     OtpPhase,
@@ -96,25 +98,18 @@ function friendlyError(err: any): string {
     }
 }
 
-/** Precision-drawn geometric RestaurantOS dining-cloche emblem (zero emojis). */
+/** Official RestaurantOS app emblem using the crisp bundled squircle icon. */
 function BrandEmblem() {
     return (
         <View style={styles.emblemBox}>
-            <View style={styles.clocheKnob} />
-            <View style={styles.clocheDome} />
-            <View style={styles.clocheTray} />
+            <BrandAppLogo size={52} borderRadius={15} />
         </View>
     );
 }
 
-/** Clean geometric lock mark for footer trust line. */
+/** Crisp vector lock mark for footer trust line. */
 function MicroLockIcon() {
-    return (
-        <View style={styles.lockWrap}>
-            <View style={styles.lockShackle} />
-            <View style={styles.lockBody} />
-        </View>
-    );
+    return <AppIcon name="lock" size={12} color="#9CA3AF" strokeWidth={2} />;
 }
 
 export default function LoginScreen() {
@@ -193,6 +188,32 @@ export default function LoginScreen() {
         setFocusedField(null);
         setStep(next);
     };
+
+    useEffect(() => {
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (showDialPicker) {
+                setShowDialPicker(false);
+                return true;
+            }
+            if (step === 'OTP') {
+                clearOtpTimers();
+                setOtp('');
+                setOtpError(null);
+                setOtpPhase('typing');
+                setConfirmResult(null);
+                setBanner(null);
+                setStep('PHONE');
+                return true;
+            }
+            if (step === 'EMAIL_SIGNUP') {
+                setBanner(null);
+                setStep('EMAIL');
+                return true;
+            }
+            return false;
+        });
+        return () => sub.remove();
+    }, [step, showDialPicker, clearOtpTimers]);
 
     // ─── Phone OTP ──────────────────────────────────────────────────────────
     const handleSendOTP = async (forceResend = false) => {

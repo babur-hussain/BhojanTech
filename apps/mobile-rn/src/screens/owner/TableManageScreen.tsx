@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert, TextInput, Modal } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import { AppleColors } from '../../constants/appleTheme';
+import { BackCircleButton } from '../../components/BackCircleButton';
 import { useTablesStore } from '../../store/tablesStore';
 import { useBranchStore } from '../../store/branchStore';
 import { Table } from '../../types';
@@ -13,6 +17,10 @@ const STATUS_CONFIG = {
 };
 
 export default function TableManageScreen() {
+    const navigation = useNavigation<any>();
+    const canGoBack = navigation.canGoBack();
+    const Wrapper: any = canGoBack ? SafeAreaView : View;
+    const wrapperProps = canGoBack ? { edges: ['top'] as const } : {};
     const selectedBranchId = useBranchStore((s) => s.selectedBranchId);
     const { tables, isLoading, fetchTables, addTable, editTable, deleteTable, reserveTable, clearTable } = useTablesStore();
     const [showAddModal, setShowAddModal] = useState(false);
@@ -113,7 +121,13 @@ export default function TableManageScreen() {
     const reservedCount = tables.filter((t) => t.status === 'RESERVED').length;
 
     return (
-        <View style={styles.container}>
+        <Wrapper style={styles.container} {...wrapperProps}>
+            {canGoBack && (
+                <View style={styles.stackHeader}>
+                    <BackCircleButton onPress={() => navigation.goBack()} />
+                    <Text style={styles.stackTitle}>Tables</Text>
+                </View>
+            )}
             <View style={styles.header}>
                 <Text style={styles.subtitle}>
                     {openCount} open · {occupiedCount} active · {reservedCount} reserved
@@ -217,12 +231,26 @@ export default function TableManageScreen() {
                     </View>
                 </View>
             </Modal>
-        </View>
+        </Wrapper>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream },
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
+    stackHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: Spacing.lg,
+        paddingTop: Spacing.sm,
+        paddingBottom: 4,
+        gap: 12,
+    },
+    stackTitle: {
+        fontSize: 20,
+        fontWeight: '800',
+        color: AppleColors.label,
+        letterSpacing: -0.4,
+    },
     header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingTop: Spacing.md },
     eyebrow: { fontSize: 10, fontWeight: '700', color: Colors.saffronDark, letterSpacing: 1 },
     title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.textPrimary, letterSpacing: -0.6 },

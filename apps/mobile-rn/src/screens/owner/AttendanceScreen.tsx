@@ -3,6 +3,8 @@ import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import { AppleColors } from '../../constants/appleTheme';
+import { BackCircleButton } from '../../components/BackCircleButton';
 import { useStaffStore } from '../../store/staffStore';
 import { AttendanceRecord } from '../../types';
 
@@ -75,9 +77,7 @@ export default function AttendanceScreen() {
         <Wrapper style={styles.container} {...wrapperProps}>
             {canGoBack && (
                 <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()}>
-                        <Text style={styles.back}>‹ Back</Text>
-                    </TouchableOpacity>
+                    <BackCircleButton onPress={() => navigation.goBack()} />
                     <Text style={styles.title}>Today's Attendance</Text>
                 </View>
             )}
@@ -116,10 +116,10 @@ export default function AttendanceScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md, gap: 12 },
     back: { fontSize: FontSize.md, color: Colors.saffronDark, fontWeight: '600', marginRight: Spacing.md },
-    title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
+    title: { fontSize: 19, fontWeight: '800', color: AppleColors.label, letterSpacing: -0.4 },
     summaryRow: { flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.sm },
     summaryCard: {
         flex: 1,

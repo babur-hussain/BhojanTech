@@ -72,6 +72,9 @@ importers:
       '@sentry/profiling-node':
         specifier: ^10.49.0
         version: 10.49.0
+      '@socket.io/redis-adapter':
+        specifier: ^8.3.0
+        version: 8.3.0(socket.io-adapter@2.5.9)
       '@types/bcryptjs':
         specifier: ^3.0.0
         version: 3.0.0
@@ -341,6 +344,9 @@ importers:
       '@react-navigation/native-stack':
         specifier: ^6.10.1
         version: 6.11.0(@react-navigation/native@6.1.18(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0))(react-native-safe-area-context@4.14.1(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0))(react-native-screens@3.31.1(patch_hash=gch2f2ug7xwchvakravqmfl4aq)(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0)
+      lucide-react-native:
+        specifier: 0.454.0
+        version: 0.454.0(react-native-svg@15.3.0(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0)
       react:
         specifier: 18.2.0
         version: 18.2.0
@@ -371,6 +377,9 @@ importers:
       react-native-screens:
         specifier: ^3.31.1
         version: 3.31.1(patch_hash=gch2f2ug7xwchvakravqmfl4aq)(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0)
+      react-native-svg:
+        specifier: 15.3.0
+        version: 15.3.0(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0)
       react-native-toast-message:
         specifier: ^2.2.0
         version: 2.3.3(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0)
@@ -468,7 +477,7 @@ importers:
         version: 1.22.0
       firebase:
         specifier: ^12.12.0
-        version: 12.12.0(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
+        version: 12.12.0(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
       lucide-react:
         specifier: ^0.378.0
         version: 0.378.0(react@18.2.0)
@@ -4570,6 +4579,12 @@ packages:
   '@socket.io/component-emitter@3.1.2':
     resolution: {integrity: sha512-9BCxFwvbGg/RsZK9tjXd8s4UcwR0MWeFQ1XEKIQVVvAGJyINdrqKMcTRyLoK8Rse1GjzLV9cwjWV1olXRWEXVA==}
 
+  '@socket.io/redis-adapter@8.3.0':
+    resolution: {integrity: sha512-ly0cra+48hDmChxmIpnESKrc94LjRL80TEmZVscuQ/WWkRP81nNj8W8cCGMqbI4L6NCuAaPRSzZF1a9GlAxxnA==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      socket.io-adapter: ^2.5.4
+
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
@@ -5394,6 +5409,9 @@ packages:
     resolution: {integrity: sha512-FISIQxV5u91Y9gvuFq3q/tA/qTqLJn3AhRcEvyozyhJTh5OBFFtv827AdHU7Rbyct4r+Ba1/99oFa1Y3yuFsdw==}
     engines: {node: '>= 0.8', npm: 1.2.8000 || >= 1.4.16}
 
+  boolbase@1.0.0:
+    resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
+
   bowser@2.14.1:
     resolution: {integrity: sha512-tzPjzCxygAKWFOJP011oxFHs57HzIhOEracIgAePE4pqB3LikALKnSzUyU4MGs9/iCEUuHlAJTjTc5M+u7YEGg==}
 
@@ -5800,6 +5818,17 @@ packages:
     resolution: {integrity: sha512-v1plID3y9r/lPhviJ1wrXpLeyUIGAZ2SHNYTEapm7/8A9nLPoyvVp3RK/EPFqn5kEznyWgYZNsRtYYIWbuG8KA==}
     engines: {node: '>=8'}
 
+  css-select@5.2.2:
+    resolution: {integrity: sha512-TizTzUddG/xYLA3NXodFM0fSbNizXjOKhqiQQwvhlspadZokn1KDy0NZFS0wuEubIYAV5/c1/lAr0TaaFXEXzw==}
+
+  css-tree@1.1.3:
+    resolution: {integrity: sha512-tRpdppF7TRazZrjJ6v3stzv93qxRcSsFmW6cX0Zm2NVKpxE1WV1HblnghVv9TreireHkqI/VDEsfolRF1p6y7Q==}
+    engines: {node: '>=8.0.0'}
+
+  css-what@6.2.2:
+    resolution: {integrity: sha512-u/O3vwbptzhMs3L1fQE82ZSLHQQfto5gyZzwteVIEyeaY5Fc7R4dapF/BvRoSYFeqfBk4m0V1Vafq5Pjv25wvA==}
+    engines: {node: '>= 6'}
+
   cssesc@3.0.0:
     resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
     engines: {node: '>=4'}
@@ -5877,6 +5906,15 @@ packages:
 
   debug@3.2.7:
     resolution: {integrity: sha512-CFjzYYAi4ThfiQvizrFQevTTXHtnCqWfe7x1AhgEscTz6ZbLbfoLRLPugTQyBth6f8ZERVUSyWHFD/7Wu4t1XQ==}
+    peerDependencies:
+      supports-color: '*'
+    peerDependenciesMeta:
+      supports-color:
+        optional: true
+
+  debug@4.3.7:
+    resolution: {integrity: sha512-Er2nc/H7RrMXZBFCEim6TCmMk02Z8vLC2Rbi1KEBggpo0fS6l0S1nnapwmIi3yW/+GOJap1Krg4w0Hg80oCqgQ==}
+    engines: {node: '>=6.0'}
     peerDependencies:
       supports-color: '*'
     peerDependenciesMeta:
@@ -5997,6 +6035,19 @@ packages:
   dnssd-advertise@1.1.6:
     resolution: {integrity: sha512-Ndrrf6BMPalkQPd/zubL+4YghH2J9NspapQ09uDXwYbvOPkP0oaqf5CkcwJ0b50kS2O3ul6yVu+jz+RY62Cejg==}
 
+  dom-serializer@2.0.0:
+    resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
+
+  domelementtype@2.3.0:
+    resolution: {integrity: sha512-OLETBj6w0OsagBwdXnPdN0cnMfF9opN69co+7ZrbfPGrdpPVNBUj02spi6B1N7wChLQiPn4CSH/zJvXw56gmHw==}
+
+  domhandler@5.0.3:
+    resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
+    engines: {node: '>= 4'}
+
+  domutils@3.2.2:
+    resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
+
   dotenv@16.6.1:
     resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
     engines: {node: '>=12'}
@@ -6059,6 +6110,10 @@ packages:
   engine.io@6.6.13:
     resolution: {integrity: sha512-KoGsH77uceU1N1dyTEYgHTsEk9aEpwraBlzGtgph/OiCX5v3S27h/uwqKi8K2QLxWNoHDKWE/jW0bWbQrwwSmQ==}
     engines: {node: '>=10.2.0'}
+
+  entities@4.5.0:
+    resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
+    engines: {node: '>=0.12'}
 
   envinfo@7.21.0:
     resolution: {integrity: sha512-Lw7I8Zp5YKHFCXL7+Dz95g4CcbMEpgvqZNNq3AmlT5XAV6CgAAk6gyAMqn2zjw08K9BHfcNuKrMiCPLByGafow==}
@@ -7699,6 +7754,13 @@ packages:
   lru-memoizer@2.3.0:
     resolution: {integrity: sha512-GXn7gyHAMhO13WSKrIiNfztwxodVsP8IoZ3XfrJV4yH2x0/OeTO/FIaAHTY5YekdGgW94njfuKmyyt1E0mR6Ug==}
 
+  lucide-react-native@0.454.0:
+    resolution: {integrity: sha512-nkIENGAUpRH4aFcGSNGhMQYXKScizRxYEBhXfpvDY7P0mvF548OlLep2P8F1Qs4unC29WNApaHWJ2gx9KGwcPA==}
+    peerDependencies:
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0
+      react-native: '*'
+      react-native-svg: ^12.0.0 || ^13.0.0 || ^14.0.0 || ^15.0.0
+
   lucide-react@0.378.0:
     resolution: {integrity: sha512-u6EPU8juLUk9ytRcyapkWI18epAv3RU+6+TC23ivjR0e+glWKBobFeSgRwOIJihzktILQuy6E0E80P2jVTDR5g==}
     peerDependencies:
@@ -7788,6 +7850,9 @@ packages:
 
   mdast-util-to-string@4.0.0:
     resolution: {integrity: sha512-0H44vDimn51F0YwvxSJSm0eCDOJTRlmN0R1yBh4HLj9wiV1Dn0QoXGbvFAWj2hSItVTlCmBF1hqKlIyUBVFLPg==}
+
+  mdn-data@2.0.14:
+    resolution: {integrity: sha512-dn6wd0uw5GsdswPFfsgMp5NSB0/aDe6fK94YJV/AJDYXL6HVLWBsxeq7js7Ad+mU2K9LAlwpk6kN2D5mwCPVow==}
 
   media-typer@0.3.0:
     resolution: {integrity: sha512-dq+qelQ9akHpcOl/gUVRTxVIOkAJ1wR3QAvb4RsVjS8oVoFjDGTc679wJYmUmknUF5HwMLOgb5O+a3KxfWapPQ==}
@@ -8345,6 +8410,9 @@ packages:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
     engines: {node: '>=0.10.0'}
 
+  notepack.io@3.0.1:
+    resolution: {integrity: sha512-TKC/8zH5pXIAMVQio2TvVDTtPRX+DJPHDqjRbxogtFiByHyzKmy96RA0JtCQJ+WouyyL4A10xomQzgbUT+1jCg==}
+
   noxcturnal@0.2.3:
     resolution: {integrity: sha512-8I8TF+FKJNiQzrq/mEZK52QOBz9KDKR3GsiuG8XfJEdXMtlpL1FXObeE5kEp5zqI+ICtNzQB77fifIiKNmAtHw==}
     engines: {node: '>=18'}
@@ -8356,6 +8424,9 @@ packages:
   npm-run-path@4.0.1:
     resolution: {integrity: sha512-S48WzZW777zhNIrn7gxOlISNAqi9ZC/uQFnRdbeIHhZhCA6UqpkOT8T1G7BvfdgP4Er8gF4sUbaS0i7QvIfCWw==}
     engines: {node: '>=8'}
+
+  nth-check@2.1.1:
+    resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
 
   nullthrows@1.1.1:
     resolution: {integrity: sha512-2vPPEi+Z7WqML2jZYddDIfy5Dqb0r2fze2zTxNNknZaFpVHU3mFB3R+DWeJWGVx0ecvttSGlJTI+WG+8Z4cDWw==}
@@ -8876,6 +8947,12 @@ packages:
 
   react-native-screens@3.31.1:
     resolution: {integrity: sha512-8fRW362pfZ9y4rS8KY5P3DFScrmwo/vu1RrRMMx0PNHbeC9TLq0Kw1ubD83591yz64gLNHFLTVkTJmWeWCXKtQ==}
+    peerDependencies:
+      react: '*'
+      react-native: '*'
+
+  react-native-svg@15.3.0:
+    resolution: {integrity: sha512-mBHu/fdlzUbpGX8SZFxgbKvK/sgqLfDLP8uh8G7Us+zJgdjO8OSEeqHQs+kPRdQmdLJQiqPJX2WXgCl7ToTWqw==}
     peerDependencies:
       react: '*'
       react-native: '*'
@@ -9867,6 +9944,10 @@ packages:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
+
+  uid2@1.0.0:
+    resolution: {integrity: sha512-+I6aJUv63YAcY9n4mQreLUt0d4lvwkkopDNmpomkAUz0fAkEMV9pRWxN0EjhW1YfRhcuyHg2v3mwddCDW1+LFQ==}
+    engines: {node: '>= 4.0.0'}
 
   unbox-primitive@1.1.0:
     resolution: {integrity: sha512-nWJ91DjeOkej/TA8pXQ3myruKpKEYgqvpw9lz4OPHj/NWFNluYrjbz9j01CJ8yKQd2g4jFoOkINCTW2I5LEEyw==}
@@ -13158,10 +13239,10 @@ snapshots:
       - '@firebase/app-types'
       - '@react-native-async-storage/async-storage'
 
-  '@firebase/auth-compat@0.6.5(@firebase/app-compat@0.5.11)(@firebase/app-types@0.9.4)(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))':
+  '@firebase/auth-compat@0.6.5(@firebase/app-compat@0.5.11)(@firebase/app-types@0.9.4)(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))':
     dependencies:
       '@firebase/app-compat': 0.5.11
-      '@firebase/auth': 1.13.0(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
+      '@firebase/auth': 1.13.0(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
       '@firebase/auth-types': 0.13.0(@firebase/app-types@0.9.4)(@firebase/util@1.15.0)
       '@firebase/component': 0.7.2
       '@firebase/util': 1.15.0
@@ -13205,7 +13286,7 @@ snapshots:
       '@firebase/app-types': 0.9.5
       '@firebase/util': 1.15.1
 
-  '@firebase/auth@1.13.0(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))':
+  '@firebase/auth@1.13.0(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))':
     dependencies:
       '@firebase/app': 0.14.11
       '@firebase/component': 0.7.2
@@ -13213,7 +13294,7 @@ snapshots:
       '@firebase/util': 1.15.0
       tslib: 2.8.1
     optionalDependencies:
-      '@react-native-async-storage/async-storage': 2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))
+      '@react-native-async-storage/async-storage': 2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))
 
   '@firebase/auth@1.13.1(@firebase/app@0.14.12)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@19.2.5)))':
     dependencies:
@@ -14725,10 +14806,10 @@ snapshots:
       merge-options: 3.0.4
       react-native: 0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0)
 
-  '@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))':
+  '@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))':
     dependencies:
       merge-options: 3.0.4
-      react-native: 0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)
+      react-native: 0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)
     optional: true
 
   '@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@19.2.5))':
@@ -15141,17 +15222,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@react-native/codegen@0.88.2(@babel/core@7.29.0)':
-    dependencies:
-      '@babel/core': 7.29.0
-      '@babel/parser': 7.29.20
-      flow-parser: 0.327.0
-      invariant: 2.2.4
-      nullthrows: 1.1.1
-      tinyglobby: 0.2.17
-      yargs: 17.7.2
-    optional: true
-
   '@react-native/codegen@0.88.2(@babel/core@7.29.20)':
     dependencies:
       '@babel/core': 7.29.20
@@ -15293,16 +15363,6 @@ snapshots:
       nullthrows: 1.1.1
       react-native: 0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0)
 
-  '@react-native/virtualized-lists@0.88.2(@types/react@18.2.79)(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)':
-    dependencies:
-      invariant: 2.2.4
-      nullthrows: 1.1.1
-      react: 18.2.0
-      react-native: 0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)
-    optionalDependencies:
-      '@types/react': 18.2.79
-    optional: true
-
   '@react-native/virtualized-lists@0.88.2(@types/react@18.2.79)(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.73.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20)))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)':
     dependencies:
       invariant: 2.2.4
@@ -15311,6 +15371,16 @@ snapshots:
       react-native: 0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.73.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20)))(@types/react@18.2.79)(react@18.2.0)
     optionalDependencies:
       '@types/react': 18.2.79
+
+  '@react-native/virtualized-lists@0.88.2(@types/react@18.2.79)(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)':
+    dependencies:
+      invariant: 2.2.4
+      nullthrows: 1.1.1
+      react: 18.2.0
+      react-native: 0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)
+    optionalDependencies:
+      '@types/react': 18.2.79
+    optional: true
 
   '@react-native/virtualized-lists@0.88.2(@types/react@18.2.79)(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@19.2.5))(react@19.2.5)':
     dependencies:
@@ -15998,6 +16068,15 @@ snapshots:
       text-hex: 1.0.0
 
   '@socket.io/component-emitter@3.1.2': {}
+
+  '@socket.io/redis-adapter@8.3.0(socket.io-adapter@2.5.9)':
+    dependencies:
+      debug: 4.3.7
+      notepack.io: 3.0.1
+      socket.io-adapter: 2.5.9
+      uid2: 1.0.0
+    transitivePeerDependencies:
+      - supports-color
 
   '@standard-schema/spec@1.1.0': {}
 
@@ -17069,6 +17148,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  boolbase@1.0.0: {}
+
   bowser@2.14.1: {}
 
   bplist-creator@0.1.0:
@@ -17491,6 +17572,21 @@ snapshots:
 
   crypto-random-string@2.0.0: {}
 
+  css-select@5.2.2:
+    dependencies:
+      boolbase: 1.0.0
+      css-what: 6.2.2
+      domhandler: 5.0.3
+      domutils: 3.2.2
+      nth-check: 2.1.1
+
+  css-tree@1.1.3:
+    dependencies:
+      mdn-data: 2.0.14
+      source-map: 0.6.1
+
+  css-what@6.2.2: {}
+
   cssesc@3.0.0: {}
 
   csstype@3.2.3: {}
@@ -17561,6 +17657,10 @@ snapshots:
     dependencies:
       ms: 2.1.3
     optional: true
+
+  debug@4.3.7:
+    dependencies:
+      ms: 2.1.3
 
   debug@4.4.3:
     dependencies:
@@ -17641,6 +17741,24 @@ snapshots:
   dnssd-advertise@1.1.6:
     optional: true
 
+  dom-serializer@2.0.0:
+    dependencies:
+      domelementtype: 2.3.0
+      domhandler: 5.0.3
+      entities: 4.5.0
+
+  domelementtype@2.3.0: {}
+
+  domhandler@5.0.3:
+    dependencies:
+      domelementtype: 2.3.0
+
+  domutils@3.2.2:
+    dependencies:
+      dom-serializer: 2.0.0
+      domelementtype: 2.3.0
+      domhandler: 5.0.3
+
   dotenv@16.6.1: {}
 
   dunder-proto@1.0.1:
@@ -17720,6 +17838,8 @@ snapshots:
       - bufferutil
       - supports-color
       - utf-8-validate
+
+  entities@4.5.0: {}
 
   envinfo@7.21.0: {}
 
@@ -18403,7 +18523,7 @@ snapshots:
     transitivePeerDependencies:
       - '@react-native-async-storage/async-storage'
 
-  firebase@12.12.0(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))):
+  firebase@12.12.0(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))):
     dependencies:
       '@firebase/ai': 2.11.0(@firebase/app-types@0.9.4)(@firebase/app@0.14.11)
       '@firebase/analytics': 0.10.21(@firebase/app@0.14.11)
@@ -18413,8 +18533,8 @@ snapshots:
       '@firebase/app-check-compat': 0.4.2(@firebase/app-compat@0.5.11)(@firebase/app@0.14.11)
       '@firebase/app-compat': 0.5.11
       '@firebase/app-types': 0.9.4
-      '@firebase/auth': 1.13.0(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
-      '@firebase/auth-compat': 0.6.5(@firebase/app-compat@0.5.11)(@firebase/app-types@0.9.4)(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
+      '@firebase/auth': 1.13.0(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
+      '@firebase/auth-compat': 0.6.5(@firebase/app-compat@0.5.11)(@firebase/app-types@0.9.4)(@firebase/app@0.14.11)(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0)))
       '@firebase/data-connect': 0.6.0(@firebase/app@0.14.11)
       '@firebase/database': 1.1.2
       '@firebase/database-compat': 2.1.3
@@ -19908,6 +20028,12 @@ snapshots:
       lodash.clonedeep: 4.5.0
       lru-cache: 6.0.0
 
+  lucide-react-native@0.454.0(react-native-svg@15.3.0(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0))(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0):
+    dependencies:
+      react: 18.2.0
+      react-native: 0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0)
+      react-native-svg: 15.3.0(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0)
+
   lucide-react@0.378.0(react@18.2.0):
     dependencies:
       react: 18.2.0
@@ -20103,6 +20229,8 @@ snapshots:
   mdast-util-to-string@4.0.0:
     dependencies:
       '@types/mdast': 4.0.4
+
+  mdn-data@2.0.14: {}
 
   media-typer@0.3.0: {}
 
@@ -21101,6 +21229,8 @@ snapshots:
 
   normalize-path@3.0.0: {}
 
+  notepack.io@3.0.1: {}
+
   noxcturnal@0.2.3:
     dependencies:
       '@babel/code-frame': 7.29.20
@@ -21127,6 +21257,10 @@ snapshots:
   npm-run-path@4.0.1:
     dependencies:
       path-key: 3.1.1
+
+  nth-check@2.1.1:
+    dependencies:
+      boolbase: 1.0.0
 
   nullthrows@1.1.1: {}
 
@@ -21695,6 +21829,13 @@ snapshots:
       react-native: 0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0)
       warn-once: 0.1.1
 
+  react-native-svg@15.3.0(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0):
+    dependencies:
+      css-select: 5.2.2
+      css-tree: 1.1.3
+      react: 18.2.0
+      react-native: 0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0)
+
   react-native-toast-message@2.3.3(react-native@0.73.6(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
@@ -21756,49 +21897,6 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0):
-    dependencies:
-      '@react-native/asset-utils': 0.88.2
-      '@react-native/codegen': 0.88.2(@babel/core@7.29.0)
-      '@react-native/community-cli-plugin': 0.88.2(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.73.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20)))
-      '@react-native/gradle-plugin': 0.88.2
-      '@react-native/normalize-colors': 0.88.2
-      '@react-native/virtualized-lists': 0.88.2(@types/react@18.2.79)(react-native@0.88.2(@babel/core@7.29.0)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)
-      anser: 1.4.10
-      ansi-regex: 5.0.1
-      base64-js: 1.5.1
-      flow-enums-runtime: 0.0.6
-      flow-parser: 0.327.0
-      hermes-compiler: 260318099.0.5
-      invariant: 2.2.4
-      memoize-one: 5.2.1
-      metro-runtime: 0.87.3
-      metro-source-map: 0.87.3
-      nullthrows: 1.1.1
-      pretty-format: 29.7.0
-      promise: 8.3.0
-      react: 18.2.0
-      react-devtools-core: 6.1.5
-      react-refresh: 0.14.2
-      regenerator-runtime: 0.13.11
-      scheduler: 0.28.0
-      semver: 7.7.4
-      stacktrace-parser: 0.1.11
-      tinyglobby: 0.2.16
-      whatwg-fetch: 3.6.20
-      ws: 7.5.16
-      yargs: 17.7.2
-    optionalDependencies:
-      '@types/react': 18.2.79
-    transitivePeerDependencies:
-      - '@babel/core'
-      - '@react-native-community/cli'
-      - '@react-native/metro-config'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-    optional: true
-
   react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.73.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20)))(@types/react@18.2.79)(react@18.2.0):
     dependencies:
       '@react-native/asset-utils': 0.88.2
@@ -21840,6 +21938,49 @@ snapshots:
       - bufferutil
       - supports-color
       - utf-8-validate
+
+  react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0):
+    dependencies:
+      '@react-native/asset-utils': 0.88.2
+      '@react-native/codegen': 0.88.2(@babel/core@7.29.20)
+      '@react-native/community-cli-plugin': 0.88.2(@react-native-community/cli@13.6.9)(@react-native/metro-config@0.73.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20)))
+      '@react-native/gradle-plugin': 0.88.2
+      '@react-native/normalize-colors': 0.88.2
+      '@react-native/virtualized-lists': 0.88.2(@types/react@18.2.79)(react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)
+      anser: 1.4.10
+      ansi-regex: 5.0.1
+      base64-js: 1.5.1
+      flow-enums-runtime: 0.0.6
+      flow-parser: 0.327.0
+      hermes-compiler: 260318099.0.5
+      invariant: 2.2.4
+      memoize-one: 5.2.1
+      metro-runtime: 0.87.3
+      metro-source-map: 0.87.3
+      nullthrows: 1.1.1
+      pretty-format: 29.7.0
+      promise: 8.3.0
+      react: 18.2.0
+      react-devtools-core: 6.1.5
+      react-refresh: 0.14.2
+      regenerator-runtime: 0.13.11
+      scheduler: 0.28.0
+      semver: 7.7.4
+      stacktrace-parser: 0.1.11
+      tinyglobby: 0.2.16
+      whatwg-fetch: 3.6.20
+      ws: 7.5.16
+      yargs: 17.7.2
+    optionalDependencies:
+      '@types/react': 18.2.79
+    transitivePeerDependencies:
+      - '@babel/core'
+      - '@react-native-community/cli'
+      - '@react-native/metro-config'
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+    optional: true
 
   react-native@0.88.2(@babel/core@7.29.20)(@react-native-community/cli@13.6.9)(@types/react@18.2.79)(react@19.2.5):
     dependencies:
@@ -23080,6 +23221,8 @@ snapshots:
   typescript@5.9.3: {}
 
   typescript@6.0.3: {}
+
+  uid2@1.0.0: {}
 
   unbox-primitive@1.1.0:
     dependencies:

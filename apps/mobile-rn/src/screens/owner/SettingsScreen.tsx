@@ -14,6 +14,7 @@ import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { Endpoints } from '../../constants/api';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { AppleColors, AppleRadius, AppleShadows } from '../../constants/appleTheme';
+import { AppIcon } from '../../components/AppIcon';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { usePrintBridgeStore } from '../../store/printBridgeStore';
@@ -330,7 +331,9 @@ export default function SettingsScreen() {
                     </>
                 ) : integrations.length === 0 ? (
                     <View style={styles.card}>
-                        <Text style={styles.emptyEmoji}>🔌</Text>
+                        <View style={styles.emptyIconCircle}>
+                            <AppIcon name="plug" size={28} color={AppleColors.blueVibrant} strokeWidth={2} />
+                        </View>
                         <Text style={styles.emptyTitle}>No delivery/app integrations linked</Text>
                         <Text style={styles.emptySub}>
                             Zomato, Swiggy, ONDC, and WhatsApp connectors configured in your account
@@ -496,6 +499,16 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     logoutText: { color: AppleColors.roseInk, fontWeight: '700', fontSize: FontSize.sm },
+    emptyIconCircle: {
+        width: 56,
+        height: 56,
+        borderRadius: 18,
+        backgroundColor: AppleColors.skyBg,
+        alignSelf: 'center',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: Spacing.sm,
+    },
     emptyEmoji: { fontSize: 40, textAlign: 'center', marginBottom: Spacing.sm },
     emptyTitle: {
         fontSize: FontSize.base,

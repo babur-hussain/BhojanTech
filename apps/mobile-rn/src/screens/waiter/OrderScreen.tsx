@@ -3,6 +3,8 @@ import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import { AppleColors } from '../../constants/appleTheme';
+import { BackCircleButton } from '../../components/BackCircleButton';
 import { useMenuStore } from '../../store/menuStore';
 import MenuItemCard from '../../components/MenuItemCard';
 import { ItemVariant, MenuItem, OrderItem } from '../../types';
@@ -96,9 +98,7 @@ export default function OrderScreen() {
     return (
         <SafeAreaView style={styles.container} edges={['top']}>
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()}>
-                    <Text style={styles.back}>‹ Back</Text>
-                </TouchableOpacity>
+                <BackCircleButton onPress={() => navigation.goBack()} />
                 <View style={{ flex: 1 }}>
                     <Text style={styles.title}>Table {tableNumber}</Text>
                     {existingOrderId ? (
@@ -207,10 +207,10 @@ export default function OrderScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md, gap: 12 },
     back: { fontSize: FontSize.md, color: Colors.saffronDark, fontWeight: '600', marginRight: Spacing.md },
-    title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
+    title: { fontSize: 19, fontWeight: '800', color: AppleColors.label, letterSpacing: -0.4 },
     subtitle: { fontSize: FontSize.xs, color: Colors.textMuted },
     billChip: { backgroundColor: Colors.maroon, borderRadius: Radius.full, paddingHorizontal: Spacing.md, paddingVertical: 6 },
     billChipText: { color: Colors.white, fontSize: FontSize.xs, fontWeight: '700' },

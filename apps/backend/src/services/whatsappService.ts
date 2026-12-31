@@ -24,13 +24,14 @@ import crypto from 'crypto';
 import { formatISTDateIN } from '../utils/istDate';
 import logger from '../utils/logger';
 import { Integration } from '../models/Integration';
+import { redis } from '../config/redis';
 
 export const DEFAULT_LOOMIFLOW_API_URL = 'https://whatsappapi.lfvs.in/api/v1/external';
 const LOOMIFLOW_URL = process.env.LOOMIFLOW_API_URL || DEFAULT_LOOMIFLOW_API_URL;
 const LOOMIFLOW_API_KEY = process.env.LOOMIFLOW_API_KEY;
 const LOOMIFLOW_API_SECRET = process.env.LOOMIFLOW_API_SECRET;
 
-// ─── Circuit Breaker State ────────────────────────────────────────────────────
+// ─── Distributed Circuit Breaker State (Redis-backed + local fallback) ────────
 
 interface CircuitBreakerState {
     consecutiveFailures: number;
@@ -40,6 +41,9 @@ interface CircuitBreakerState {
 
 const CIRCUIT_BREAKER_THRESHOLD = 5; // Open circuit after 5 consecutive failures
 const CIRCUIT_BREAKER_RESET_MS = 60_000; // Try again after 60 seconds
+const CB_FAILURES_KEY = 'loomiflow:cb:failures';
+const CB_OPEN_UNTIL_KEY = 'loomiflow:cb:open_until';
+const CB_LAST_FAILURE_KEY = 'loomiflow:cb:last_failure_at';
 
 const circuitBreaker: CircuitBreakerState = {
     consecutiveFailures: 0,
@@ -47,16 +51,42 @@ const circuitBreaker: CircuitBreakerState = {
     isOpen: false,
 };
 
-function isCircuitOpen(): boolean {
-    if (!circuitBreaker.isOpen) return false;
+async function isCircuitOpen(): Promise<boolean> {
+    if (redis.status === 'ready') {
+        try {
+            const [openUntilRaw, failuresRaw, lastFailRaw] = await redis.mget(
+                CB_OPEN_UNTIL_KEY,
+                CB_FAILURES_KEY,
+                CB_LAST_FAILURE_KEY
+            );
+            const openUntil = Number(openUntilRaw || 0);
+            const failures = Number(failuresRaw || 0);
+            const lastFail = Number(lastFailRaw || 0);
+            circuitBreaker.consecutiveFailures = Number.isFinite(failures) ? failures : 0;
+            circuitBreaker.lastFailureTime = Number.isFinite(lastFail) ? lastFail : 0;
 
-    // Check if enough time has passed to attempt a reset (half-open)
+            if (openUntil > Date.now()) {
+                circuitBreaker.isOpen = true;
+                return true;
+            }
+            if (circuitBreaker.isOpen && openUntil > 0 && openUntil <= Date.now()) {
+                circuitBreaker.isOpen = false;
+                logger.info('[WhatsApp] Circuit breaker half-open — retrying LoomiFlow');
+                return false;
+            }
+            circuitBreaker.isOpen = false;
+            return false;
+        } catch {
+            // Fall back to in-memory mirror if Redis call fails
+        }
+    }
+
+    if (!circuitBreaker.isOpen) return false;
     if (Date.now() - circuitBreaker.lastFailureTime > CIRCUIT_BREAKER_RESET_MS) {
         circuitBreaker.isOpen = false;
         logger.info('[WhatsApp] Circuit breaker half-open — retrying LoomiFlow');
         return false;
     }
-
     return true;
 }
 
@@ -64,6 +94,9 @@ export function resetLoomiFlowCircuitBreaker(): void {
     circuitBreaker.consecutiveFailures = 0;
     circuitBreaker.lastFailureTime = 0;
     circuitBreaker.isOpen = false;
+    if (redis.status === 'ready') {
+        redis.del(CB_FAILURES_KEY, CB_OPEN_UNTIL_KEY, CB_LAST_FAILURE_KEY).catch(() => {});
+    }
 }
 
 export function getLoomiFlowCircuitState() {
@@ -82,9 +115,29 @@ function recordSuccess(): void {
     resetLoomiFlowCircuitBreaker();
 }
 
-function recordFailure(): void {
+async function recordFailure(): Promise<void> {
+    const now = Date.now();
     circuitBreaker.consecutiveFailures++;
-    circuitBreaker.lastFailureTime = Date.now();
+    circuitBreaker.lastFailureTime = now;
+
+    if (redis.status === 'ready') {
+        try {
+            const failures = await redis.incr(CB_FAILURES_KEY);
+            await redis.set(CB_LAST_FAILURE_KEY, String(now), 'PX', CIRCUIT_BREAKER_RESET_MS * 2);
+            await redis.pexpire(CB_FAILURES_KEY, CIRCUIT_BREAKER_RESET_MS * 2);
+            circuitBreaker.consecutiveFailures = failures;
+
+            if (failures >= CIRCUIT_BREAKER_THRESHOLD) {
+                const openUntil = now + CIRCUIT_BREAKER_RESET_MS;
+                await redis.set(CB_OPEN_UNTIL_KEY, String(openUntil), 'PX', CIRCUIT_BREAKER_RESET_MS);
+                circuitBreaker.isOpen = true;
+                logger.warn(`[WhatsApp] Shared circuit breaker OPEN after ${failures} consecutive failures. Will retry in ${CIRCUIT_BREAKER_RESET_MS / 1000}s.`);
+            }
+            return;
+        } catch {
+            // Fall back to local counter
+        }
+    }
 
     if (circuitBreaker.consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD) {
         circuitBreaker.isOpen = true;
@@ -154,7 +207,7 @@ async function callLoomiFlow(
         return { success: false, messageId: null, fallback: true };
     }
 
-    if (isCircuitOpen()) {
+    if (await isCircuitOpen()) {
         logger.warn('[WhatsApp] Circuit breaker is OPEN — skipping LoomiFlow call');
         return { success: false, error: 'Service temporarily unavailable (circuit open)', fallback: true };
     }
@@ -209,7 +262,7 @@ async function callLoomiFlow(
 
             if (isLastAttempt) {
                 logger.error(`[WhatsApp] All ${maxRetries} attempts failed for ${endpoint}: ${error.message}`);
-                recordFailure();
+                await recordFailure();
                 return { success: false, error: error.message };
             }
 

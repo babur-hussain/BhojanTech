@@ -3,6 +3,8 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../../constants/theme';
+import { AppleColors } from '../../constants/appleTheme';
+import { BackCircleButton } from '../../components/BackCircleButton';
 import { useStaffStore } from '../../store/staffStore';
 import { StaffMember } from '../../types';
 import { inrFormat } from '../../utils/formatters';
@@ -66,9 +68,7 @@ export default function StaffDetailScreen() {
     return (
         <SafeAreaView style={styles.container} edges={['top']}>
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()}>
-                    <Text style={styles.back}>‹ Back</Text>
-                </TouchableOpacity>
+                <BackCircleButton onPress={() => navigation.goBack()} />
                 <Text style={styles.title}>Staff Detail</Text>
             </View>
 
@@ -151,10 +151,10 @@ export default function StaffDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: Colors.cream },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
+    container: { flex: 1, backgroundColor: AppleColors.canvas },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md, gap: 12 },
     back: { fontSize: FontSize.md, color: Colors.saffronDark, fontWeight: '600', marginRight: Spacing.md },
-    title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
+    title: { fontSize: 19, fontWeight: '800', color: AppleColors.label, letterSpacing: -0.4 },
     scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
     profileCard: {
         backgroundColor: Colors.white,

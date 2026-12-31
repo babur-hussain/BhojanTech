@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
+    Animated,
+    BackHandler,
+    Dimensions,
     Modal,
     Platform,
     Pressable,
@@ -10,6 +13,9 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useIsFocused } from '@react-navigation/native';
+import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
 import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
@@ -19,6 +25,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { useBranchStore } from '../store/branchStore';
 import { useNotificationsStore } from '../store/notificationsStore';
 import { PrinterStatusIconButton } from './PrinterBridgeControl';
+import { AppIcon } from './AppIcon';
 
 interface SidebarLayoutProps {
     categories: SidebarCategory[];
@@ -36,7 +43,13 @@ export default function SidebarLayout({
     darkHeader = false,
 }: SidebarLayoutProps) {
     const insets = useSafeAreaInsets();
+    const isFocused = useIsFocused();
     const [activeRoute, setActiveRoute] = useState(initialRoute);
+    const [routeHistory, setRouteHistory] = useState<string[]>([]);
+    const activeRouteRef = useRef(activeRoute);
+    activeRouteRef.current = activeRoute;
+    const historyRef = useRef(routeHistory);
+    historyRef.current = routeHistory;
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [showBranchSheet, setShowBranchSheet] = useState(false);
 
@@ -49,6 +62,50 @@ export default function SidebarLayout({
             fetchBranches();
         }
     }, [showBranchPicker, branches.length, fetchBranches]);
+
+    const navigateTo = useCallback(
+        (nextRoute: string) => {
+            const current = activeRouteRef.current;
+            if (!nextRoute || nextRoute === current) return;
+            if (nextRoute === initialRoute) {
+                setRouteHistory([]);
+            } else {
+                setRouteHistory((prev) => {
+                    if (prev[prev.length - 1] === current) return prev;
+                    return [...prev.slice(-19), current];
+                });
+            }
+            setActiveRoute(nextRoute);
+        },
+        [initialRoute],
+    );
+
+    const goBack = useCallback((): boolean => {
+        const currentHistory = historyRef.current;
+        if (currentHistory.length === 0) {
+            return false;
+        }
+        const previousRoute = currentHistory[currentHistory.length - 1];
+        setRouteHistory(currentHistory.slice(0, -1));
+        setActiveRoute(previousRoute);
+        return true;
+    }, []);
+
+    useEffect(() => {
+        if (!isFocused) return;
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (drawerOpen) {
+                setDrawerOpen(false);
+                return true;
+            }
+            if (showBranchSheet) {
+                setShowBranchSheet(false);
+                return true;
+            }
+            return goBack();
+        });
+        return () => sub.remove();
+    }, [isFocused, drawerOpen, showBranchSheet, goBack]);
 
     const activeLabel = useMemo(() => {
         for (const cat of categories) {
@@ -63,15 +120,70 @@ export default function SidebarLayout({
             ? 'All Outlets'
             : branches.find((b) => b.id === selectedBranchId)?.name || 'Outlet';
 
+    const canGoBack = routeHistory.length > 0;
+    const screenWidth = Dimensions.get('window').width || 390;
+    const swipeX = useRef(new Animated.Value(0)).current;
+
+    useEffect(() => {
+        swipeX.setValue(0);
+    }, [activeRoute, swipeX]);
+
+    const edgePanGesture = useMemo(
+        () =>
+            Gesture.Pan()
+                .runOnJS(true)
+                .hitSlop({ left: 0, width: 42 })
+                .activeOffsetX(14)
+                .failOffsetY([-24, 24])
+                .onUpdate((e) => {
+                    if (historyRef.current.length > 0 && e.translationX > 0) {
+                        swipeX.setValue(Math.min(e.translationX, screenWidth));
+                    }
+                })
+                .onEnd((e) => {
+                    if (historyRef.current.length > 0) {
+                        if (e.translationX > 72 || e.velocityX > 420) {
+                            ReactNativeHapticFeedback.trigger('selection');
+                            Animated.timing(swipeX, {
+                                toValue: screenWidth * 0.35,
+                                duration: 110,
+                                useNativeDriver: true,
+                            }).start(() => {
+                                swipeX.setValue(0);
+                                goBack();
+                            });
+                            return;
+                        }
+                        Animated.spring(swipeX, {
+                            toValue: 0,
+                            useNativeDriver: true,
+                            damping: 24,
+                            stiffness: 280,
+                        }).start();
+                    } else if (e.translationX > 48 || e.velocityX > 360) {
+                        ReactNativeHapticFeedback.trigger('selection');
+                        setDrawerOpen(true);
+                    }
+                })
+                .onFinalize(() => {
+                    if (historyRef.current.length === 0) {
+                        swipeX.setValue(0);
+                    }
+                }),
+        [goBack, screenWidth, swipeX],
+    );
+
     const contextValue = useMemo(
         () => ({
             activeRoute,
-            navigateTo: (route: string) => setActiveRoute(route),
+            canGoBack,
+            navigateTo,
+            goBack,
             openDrawer: () => setDrawerOpen(true),
             closeDrawer: () => setDrawerOpen(false),
             isOpen: drawerOpen,
         }),
-        [activeRoute, drawerOpen],
+        [activeRoute, canGoBack, navigateTo, goBack, drawerOpen],
     );
 
     const isDark = darkHeader || activeRoute === 'KDS';
@@ -97,22 +209,49 @@ export default function SidebarLayout({
                     ]}
                 >
                     <View style={[styles.topBar, isDark && styles.topBarDark]}>
-                        <TouchableOpacity
-                            style={styles.leftGroup}
-                            onPress={() => setDrawerOpen(true)}
-                            activeOpacity={0.7}
-                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                            accessibilityLabel="Open navigation sidebar"
-                        >
-                            <View style={[styles.menuBtn, isDark && styles.menuBtnDark]}>
-                                <View style={[styles.menuLine, isDark && styles.menuLineDark]} />
-                                <View
-                                    style={[styles.menuLineShort, isDark && styles.menuLineDark]}
-                                />
-                                <View style={[styles.menuLine, isDark && styles.menuLineDark]} />
-                                {unreadCount > 0 && <View style={styles.unreadDot} />}
-                            </View>
-                            <View style={styles.titleBlock}>
+                        <View style={styles.leftGroup}>
+                            {canGoBack ? (
+                                <TouchableOpacity
+                                    style={[styles.menuBtn, isDark && styles.menuBtnDark]}
+                                    onPress={() => {
+                                        ReactNativeHapticFeedback.trigger('selection');
+                                        goBack();
+                                    }}
+                                    activeOpacity={0.72}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                    accessibilityLabel="Go back to previous screen"
+                                >
+                                    <AppIcon
+                                        name="chevron_left"
+                                        size={20}
+                                        color={isDark ? '#FFFFFF' : AppleColors.label}
+                                        strokeWidth={2.2}
+                                    />
+                                </TouchableOpacity>
+                            ) : (
+                                <TouchableOpacity
+                                    style={[styles.menuBtn, isDark && styles.menuBtnDark]}
+                                    onPress={() => setDrawerOpen(true)}
+                                    activeOpacity={0.72}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                    accessibilityLabel="Open navigation sidebar"
+                                >
+                                    <AppIcon
+                                        name="menu_hamburger"
+                                        size={19}
+                                        color={isDark ? '#FFFFFF' : AppleColors.label}
+                                        strokeWidth={2}
+                                    />
+                                    {unreadCount > 0 && <View style={styles.unreadDot} />}
+                                </TouchableOpacity>
+                            )}
+                            <TouchableOpacity
+                                style={styles.titleBlock}
+                                onPress={() => setDrawerOpen(true)}
+                                activeOpacity={0.7}
+                                hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+                                accessibilityLabel="Open navigation sidebar"
+                            >
                                 <Text
                                     style={[styles.topTitle, isDark && styles.topTitleDark]}
                                     numberOfLines={1}
@@ -122,8 +261,8 @@ export default function SidebarLayout({
                                 <Text style={[styles.topSub, isDark && styles.topSubDark]}>
                                     BhojanTech · Menu ▾
                                 </Text>
-                            </View>
-                        </TouchableOpacity>
+                            </TouchableOpacity>
+                        </View>
 
                         <View style={styles.rightGroup}>
                             <PrinterStatusIconButton dark={isDark} />
@@ -144,33 +283,38 @@ export default function SidebarLayout({
                                     >
                                         {activeBranchLabel}
                                     </Text>
-                                    <Text
-                                        style={[
-                                            styles.branchChevron,
-                                            isDark && styles.branchPillTextDark,
-                                        ]}
-                                    >
-                                        ▾
-                                    </Text>
+                                    <AppIcon
+                                        name="chevron_down"
+                                        size={13}
+                                        color={isDark ? '#AEAEB2' : AppleColors.labelTertiary}
+                                        strokeWidth={2.2}
+                                    />
                                 </TouchableOpacity>
                             )}
                         </View>
                     </View>
                 </View>
 
-                {/* Active Screen Content */}
-                <View style={styles.content}>
-                    <ErrorBoundary resetKey={activeRoute}>
-                        {renderScreen(activeRoute)}
-                    </ErrorBoundary>
-                </View>
+                {/* Active Screen Content with Interactive Edge-Swipe Back / Drawer Gesture */}
+                <GestureDetector gesture={edgePanGesture}>
+                    <Animated.View
+                        style={[
+                            styles.content,
+                            { transform: [{ translateX: swipeX }] },
+                        ]}
+                    >
+                        <ErrorBoundary resetKey={activeRoute}>
+                            {renderScreen(activeRoute)}
+                        </ErrorBoundary>
+                    </Animated.View>
+                </GestureDetector>
 
                 {/* Slide-out Apple-style Sidebar Drawer */}
                 <SidebarDrawer
                     visible={drawerOpen}
                     activeRoute={activeRoute}
                     categories={categories}
-                    onSelectRoute={(routeKey) => setActiveRoute(routeKey)}
+                    onSelectRoute={(routeKey) => navigateTo(routeKey)}
                     onClose={() => setDrawerOpen(false)}
                     onOpenBranchPicker={showBranchPicker ? handleOpenBranchSheet : undefined}
                 />
@@ -228,11 +372,26 @@ export default function SidebarLayout({
                                                     selectBranch('all');
                                                 }}
                                             >
-                                                <Text style={styles.sheetOptionText}>
-                                                    🏢 Consolidated (All Outlets)
-                                                </Text>
+                                                <View style={styles.branchOptionLeft}>
+                                                    <View style={styles.branchOptionIconWrap}>
+                                                        <AppIcon
+                                                            name="store"
+                                                            size={16}
+                                                            color={AppleColors.blueVibrant}
+                                                            strokeWidth={2}
+                                                        />
+                                                    </View>
+                                                    <Text style={styles.sheetOptionText}>
+                                                        Consolidated (All Outlets)
+                                                    </Text>
+                                                </View>
                                                 {selectedBranchId === 'all' && (
-                                                    <Text style={styles.check}>✓</Text>
+                                                    <AppIcon
+                                                        name="check"
+                                                        size={17}
+                                                        color={AppleColors.blueVibrant}
+                                                        strokeWidth={2.5}
+                                                    />
                                                 )}
                                             </TouchableOpacity>
                                         )}
@@ -320,11 +479,23 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: AppleColors.borderSoft,
         justifyContent: 'center',
-        alignItems: 'flex-start',
-        paddingHorizontal: 11,
-        gap: 3.5,
+        alignItems: 'center',
         marginRight: 11,
         ...AppleShadows.circleBtn,
+    },
+    branchOptionLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        flex: 1,
+    },
+    branchOptionIconWrap: {
+        width: 30,
+        height: 30,
+        borderRadius: 9,
+        backgroundColor: AppleColors.skyBg,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     menuBtnDark: {
         backgroundColor: '#2C2C2E',

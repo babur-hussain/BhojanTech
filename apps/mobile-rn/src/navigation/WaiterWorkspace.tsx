@@ -17,16 +17,16 @@ const WAITER_CATEGORIES: SidebarCategory[] = [
         id: 'service',
         label: 'Floor & Service',
         items: [
-            { key: 'Tables', label: 'Tables & POS', icon: '🪑' },
-            { key: 'DirectPOS', label: 'Counter Takeaway', icon: '💳' },
-            { key: 'MyOrders', label: 'My Orders', icon: '📋' },
-            { key: 'Bookings', label: 'Reservations', icon: '📅' },
+            { key: 'Tables', label: 'Tables & POS', icon: 'tables' },
+            { key: 'DirectPOS', label: 'Counter Takeaway', icon: 'pos' },
+            { key: 'MyOrders', label: 'My Orders', icon: 'all_orders' },
+            { key: 'Bookings', label: 'Reservations', icon: 'bookings' },
         ],
     },
     {
         id: 'account',
         label: 'Shift & Profile',
-        items: [{ key: 'Profile', label: 'Profile & Duty', icon: '👤' }],
+        items: [{ key: 'Profile', label: 'Profile & Duty', icon: 'profile' }],
     },
 ];
 
@@ -46,7 +46,7 @@ export default function WaiterWorkspace() {
                 capPerms,
             )
         ) {
-            extra.push({ key: 'WalletTopup', label: 'Wallet Top-up', icon: '👛' });
+            extra.push({ key: 'WalletTopup', label: 'Wallet Top-up', icon: 'wallet' });
         }
         if (
             capabilities.flags.giftCardsEnabled &&
@@ -56,7 +56,7 @@ export default function WaiterWorkspace() {
                 capPerms,
             )
         ) {
-            extra.push({ key: 'GiftCardIssue', label: 'Issue Gift Card', icon: '🎁' });
+            extra.push({ key: 'GiftCardIssue', label: 'Issue Gift Card', icon: 'giftcard' });
         }
         if (extra.length === 0) return WAITER_CATEGORIES;
         return [

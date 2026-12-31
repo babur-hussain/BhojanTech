@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Colors, Spacing, FontSize, Radius, Shadows } from '../constants/theme';
+import { AppIcon } from './AppIcon';
 
 interface KPICardProps {
     title: string;
@@ -13,12 +14,17 @@ interface KPICardProps {
 
 function KPICard({ title, value, subtitle, icon, accentColor = Colors.saffron, trend }: KPICardProps) {
     const isPositive = trend !== undefined && trend >= 0;
+    const isNamedIcon = /^[a-z0-9_]+$/.test(icon);
     return (
         <View style={styles.card}>
             <View style={styles.header}>
                 <Text style={styles.title} numberOfLines={1}>{title}</Text>
                 <View style={[styles.iconBadge, { backgroundColor: accentColor + '16' }]}>
-                    <Text style={styles.icon}>{icon}</Text>
+                    {isNamedIcon ? (
+                        <AppIcon name={icon} size={16} color={accentColor} strokeWidth={2} />
+                    ) : (
+                        <Text style={styles.icon}>{icon}</Text>
+                    )}
                 </View>
             </View>
             <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>

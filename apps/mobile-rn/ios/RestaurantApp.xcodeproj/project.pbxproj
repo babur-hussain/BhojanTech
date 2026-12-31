@@ -618,7 +618,7 @@
 					"$(inherited)",
 					" ",
 				);
-				REACT_NATIVE_PATH = "${PODS_ROOT}/../../../../node_modules/.pnpm/react-native@0.73.6_@babel+core@7.29.0_@babel+preset-env@7.29.2_@babel+core@7.29.0__react@18.2.0/node_modules/react-native";
+				REACT_NATIVE_PATH = "${PODS_ROOT}/../../../../node_modules/.pnpm/react-native@0.73.6_@babel+core@7.29.20_@babel+preset-env@7.29.20_@babel+core@7.29.20__react@18.2.0/node_modules/react-native";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				USE_HERMES = true;
@@ -702,7 +702,7 @@
 					"$(inherited)",
 					" ",
 				);
-				REACT_NATIVE_PATH = "${PODS_ROOT}/../../../../node_modules/.pnpm/react-native@0.73.6_@babel+core@7.29.0_@babel+preset-env@7.29.2_@babel+core@7.29.0__react@18.2.0/node_modules/react-native";
+				REACT_NATIVE_PATH = "${PODS_ROOT}/../../../../node_modules/.pnpm/react-native@0.73.6_@babel+core@7.29.20_@babel+preset-env@7.29.20_@babel+core@7.29.20__react@18.2.0/node_modules/react-native";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				USE_HERMES = true;

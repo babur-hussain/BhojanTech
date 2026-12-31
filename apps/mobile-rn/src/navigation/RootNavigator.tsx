@@ -8,6 +8,7 @@ import { useSocket } from '../hooks/useSocket';
 import { Colors } from '../constants/theme';
 import { linking } from './linking';
 import { PrinterBridgeModal } from '../components/PrinterBridgeControl';
+import { BrandAppLogo } from '../components/AppIcon';
 
 import AuthStack from './AuthStack';
 import SetupRestaurantScreen from '../screens/shared/SetupRestaurantScreen';
@@ -66,7 +67,7 @@ function AppContent() {
             content = <WaiterStack />;
             break;
         case 'KITCHEN_STAFF':
-            content = <KitchenNavigator />;
+            content = <KitchenStack />;
             break;
         default:
             content = <OwnerStack />;
@@ -80,9 +81,17 @@ function AppContent() {
     );
 }
 
+const STACK_SCREEN_OPTIONS = {
+    headerShown: false,
+    gestureEnabled: true,
+    fullScreenGestureEnabled: true,
+    fullScreenGestureShadowEnabled: true,
+    gestureResponseDistance: { start: 48 },
+} as const;
+
 function OwnerStack() {
     return (
-        <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Navigator screenOptions={STACK_SCREEN_OPTIONS}>
             <RootStack.Screen name="OwnerHome" component={OwnerWorkspace} />
             <RootStack.Screen name="TableManage" component={TableManageScreen} />
             <RootStack.Screen name="InviteStaff" component={InviteStaffScreen} />
@@ -97,11 +106,19 @@ function OwnerStack() {
 
 function WaiterStack() {
     return (
-        <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Navigator screenOptions={STACK_SCREEN_OPTIONS}>
             <RootStack.Screen name="WaiterHome" component={WaiterWorkspace} />
             <RootStack.Screen name="OrderScreen" component={OrderScreen} />
             <RootStack.Screen name="OrderSummary" component={OrderSummaryScreen} />
             <RootStack.Screen name="Billing" component={BillingScreen} />
+        </RootStack.Navigator>
+    );
+}
+
+function KitchenStack() {
+    return (
+        <RootStack.Navigator screenOptions={STACK_SCREEN_OPTIONS}>
+            <RootStack.Screen name="KitchenHome" component={KitchenNavigator} />
         </RootStack.Navigator>
     );
 }
@@ -112,7 +129,9 @@ export default function RootNavigator() {
     if (isInitializing) {
         return (
             <View style={styles.splash}>
-                <Text style={styles.splashEmoji}>🍛</Text>
+                <View style={styles.splashLogoWrap}>
+                    <BrandAppLogo size={68} borderRadius={18} />
+                </View>
                 <ActivityIndicator size="large" color={Colors.saffron} />
             </View>
         );
@@ -127,5 +146,6 @@ export default function RootNavigator() {
 
 const styles = StyleSheet.create({
     splash: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.cream },
+    splashLogoWrap: { marginBottom: 24 },
     splashEmoji: { fontSize: 64, marginBottom: 24 },
 });

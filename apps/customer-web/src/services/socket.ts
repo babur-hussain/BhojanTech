@@ -19,6 +19,7 @@ export const getSocket = (orderId?: string) => {
     if (!socket) {
         lastAuthKey = authKey;
         socket = io(SOCKET_URL, {
+            transports: ['websocket'], // Works across multi-node LBs without sticky sessions
             auth: {
                 ...(tableSessionToken ? { tableToken: tableSessionToken } : {}),
                 ...(orderToken ? { orderToken } : {}),

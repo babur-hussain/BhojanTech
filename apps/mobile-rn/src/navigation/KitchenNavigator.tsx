@@ -7,7 +7,7 @@ const KITCHEN_CATEGORIES: SidebarCategory[] = [
     {
         id: 'kitchen',
         label: 'Kitchen',
-        items: [{ key: 'KDS', label: 'Kitchen Display', icon: '🍳' }],
+        items: [{ key: 'KDS', label: 'Kitchen Display', icon: 'kds' }],
     },
 ];
 

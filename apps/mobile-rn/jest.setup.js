@@ -74,3 +74,65 @@ jest.mock('socket.io-client', () => ({
         disconnect: jest.fn(),
     })),
 }));
+
+jest.mock('react-native-svg', () => {
+    const React = require('react');
+    const { View } = require('react-native');
+    const mockSvg = (name) => (props) => React.createElement(View, { ...props, accessibilityRole: name });
+    return {
+        __esModule: true,
+        default: mockSvg('Svg'),
+        Svg: mockSvg('Svg'),
+        Path: mockSvg('Path'),
+        Circle: mockSvg('Circle'),
+        Rect: mockSvg('Rect'),
+        Line: mockSvg('Line'),
+        Polyline: mockSvg('Polyline'),
+        Polygon: mockSvg('Polygon'),
+        G: mockSvg('G'),
+    };
+});
+
+jest.mock('lucide-react-native', () => {
+    const React = require('react');
+    const { View } = require('react-native');
+    return new Proxy(
+        {},
+        {
+            get: (_target, prop) => (props) =>
+                React.createElement(View, { ...props, testID: `lucide-${String(prop)}` }),
+        },
+    );
+});
+
+jest.mock('react-native-gesture-handler', () => {
+    const React = require('react');
+    const { View } = require('react-native');
+    const createPanChain = () => {
+        const chain = {};
+        const methods = [
+            'runOnJS',
+            'hitSlop',
+            'activeOffsetX',
+            'failOffsetY',
+            'onStart',
+            'onUpdate',
+            'onEnd',
+            'onFinalize',
+            'enabled',
+        ];
+        methods.forEach((m) => {
+            chain[m] = () => chain;
+        });
+        return chain;
+    };
+    return {
+        GestureHandlerRootView: ({ children, ...props }) =>
+            React.createElement(View, props, children),
+        GestureDetector: ({ children }) => children,
+        Swipeable: ({ children, ...props }) => React.createElement(View, props, children),
+        Gesture: {
+            Pan: () => createPanChain(),
+        },
+    };
+});

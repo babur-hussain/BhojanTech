@@ -189,7 +189,7 @@ export function useSocket() {
 
       globalSocket = io(BACKEND_URL, {
         auth: { token: accessToken },
-        transports: ['websocket', 'polling'], // Fallback to polling if websocket fails
+        transports: ['websocket'], // Pure WebSocket skips HTTP polling so multi-node LBs don't require sticky sessions
         reconnectionAttempts: Infinity,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 5000,

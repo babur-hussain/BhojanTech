@@ -20,7 +20,11 @@ import crypto from 'crypto';
 import { connectDB } from './config/db';
 import logger from './utils/logger';
 import { errorHandler } from './middleware/error.middleware';
-import { attachSocketRedisPubSub, RedisRateLimitStore } from './utils/redisCluster';
+import {
+  attachSocketRedisPubSub,
+  closeSocketRedisPubSub,
+  RedisRateLimitStore,
+} from './utils/redisCluster';
 import { setIO } from './utils/socket';
 import { ALLOWED_ORIGINS } from './utils/origins';
 import {
@@ -108,8 +112,17 @@ app.use(cookieParser());
 app.use(mongoSanitize());
 app.use(compression({ threshold: 1024, level: 4 }));
 
-// Trust the first proxy (e.g. AWS ELB, NGINX) so rate limiters can correctly read X-Forwarded-For
-app.set('trust proxy', 1);
+// Configurable proxy hop count / subnet list for reverse proxies & LBs (e.g. "2" for CloudFront/ALB -> Nginx -> Node)
+function resolveTrustProxy(raw?: string): number | boolean | string {
+  const val = (raw ?? '').trim();
+  if (!val) return 1;
+  if (val.toLowerCase() === 'true') return true;
+  if (val.toLowerCase() === 'false') return false;
+  if (/^\d+$/.test(val)) return Number(val);
+  return val;
+}
+const TRUST_PROXY_SETTING = resolveTrustProxy(process.env.TRUST_PROXY);
+app.set('trust proxy', TRUST_PROXY_SETTING);
 
 const morganFormat = process.env.NODE_ENV === "production" ? "combined" : "dev";
 app.set('etag', 'strong');
@@ -488,12 +501,26 @@ import printBridgeRoutes from './routes/printBridge.routes';
 app.use('/api/restaurant', restaurantRoutes);
 // Public routes
 app.use('/api/v1/public', publicRoutes);
-import { initCronJobs } from './utils/cronJobs';
-import { startLoyaltyEventWorker } from './services/loyaltyEngine/events';
-import { startAwardsWorker } from './services/rewardEngine/awardsQueue';
-import { isJourneysKillSwitchEnabled, startMessagingWorkers } from './services/messaging';
-import './services/menuSync.service'; // Start Bull Queue Worker for single item
-import './workers/menuSync.worker'; // Start Bull Queue Worker for full menu sync
+import { initCronJobs, stopCronJobs } from './utils/cronJobs';
+import {
+  startLoyaltyEventWorker,
+  stopLoyaltyEventWorker,
+} from './services/loyaltyEngine/events';
+import {
+  startAwardsWorker,
+  stopAwardsWorker,
+} from './services/rewardEngine/awardsQueue';
+import {
+  isJourneysKillSwitchEnabled,
+  startMessagingWorkers,
+  stopMessagingWorkers,
+} from './services/messaging';
+import './services/menuSync.service'; // Ensure BullMQ menu-sync producer queue is initialized
+import {
+  startMenuSyncWorker,
+  stopMenuSyncWorker,
+} from './workers/menuSync.worker';
+import { menuSyncQueue, redisConnection } from './config/queue';
 // Routes
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/menu', menuRoutes);
@@ -575,6 +602,8 @@ Sentry.setupExpressErrorHandler(app);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 8080;
+const RUN_HTTP = process.env.RUN_HTTP !== 'false';
+const RUN_WORKERS = process.env.RUN_WORKERS !== 'false';
 
 export { app };
 
@@ -586,15 +615,24 @@ if (require.main === module) {
       await connectDB();
       await verifyProductionInfraAtBoot();
 
-      initCronJobs();
-      startLoyaltyEventWorker();
-      startAwardsWorker();
-      startMessagingWorkers();
-      console.log(`[Messaging] Startup kill switch JOURNEYS_ENABLED=${isJourneysKillSwitchEnabled()}`);
+      if (RUN_WORKERS) {
+        initCronJobs();
+        startLoyaltyEventWorker();
+        startAwardsWorker();
+        startMessagingWorkers();
+        startMenuSyncWorker();
+        console.log(`[Messaging] Startup kill switch JOURNEYS_ENABLED=${isJourneysKillSwitchEnabled()}`);
+      } else {
+        console.log('[Boot] RUN_WORKERS=false — running stateless API/Socket node only');
+      }
 
-      server.listen(PORT, () => {
-        console.log(`Server is running on port ${PORT}`);
-      });
+      if (RUN_HTTP) {
+        server.listen(PORT, () => {
+          console.log(`Server is running on port ${PORT} (trust_proxy=${String(TRUST_PROXY_SETTING)}, workers=${RUN_WORKERS})`);
+        });
+      } else {
+        console.log('[Boot] RUN_HTTP=false — running dedicated background worker node');
+      }
     } catch (bootErr: any) {
       console.error(bootErr?.message || bootErr);
       process.exit(1);
@@ -602,10 +640,40 @@ if (require.main === module) {
   })();
 
   // ─── Graceful Shutdown ─────────────────────────────────────────────────────────
+  let shuttingDown = false;
   const gracefulShutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`\n${signal} received. Shutting down gracefully...`);
-    server.close(async () => {
-      console.log('HTTP server closed.');
+
+    const forceTimer = setTimeout(() => {
+      console.error('Forced shutdown after timeout.');
+      process.exit(1);
+    }, 15000);
+    forceTimer.unref();
+
+    const closeInfra = async () => {
+      stopCronJobs();
+
+      await Promise.all([
+        stopLoyaltyEventWorker(),
+        stopAwardsWorker(),
+        stopMessagingWorkers(),
+        stopMenuSyncWorker(),
+      ]).catch((err) => console.error('Error draining BullMQ workers:', err));
+
+      await menuSyncQueue.close().catch(() => {});
+      await redisConnection.quit().catch(() => {});
+
+      try {
+        await new Promise<void>((resolve) => io.close(() => resolve()));
+      } catch {
+        // ignore Socket.IO close errors
+      }
+
+      await closeSocketRedisPubSub().catch(() => {});
+      await closeSessionRevokeSubscriber().catch(() => {});
+
       try {
         await mongoose.connection.close();
         console.log('MongoDB connection closed.');
@@ -613,21 +681,24 @@ if (require.main === module) {
         console.error('Error closing MongoDB:', err);
       }
       try {
-        await closeSessionRevokeSubscriber();
         const { redis: redisClient } = await import('./config/redis');
         await redisClient.quit();
         console.log('Redis connection closed.');
       } catch (err) {
         console.error('Error closing Redis:', err);
       }
+      clearTimeout(forceTimer);
       process.exit(0);
-    });
+    };
 
-    // Force exit if graceful shutdown takes too long
-    setTimeout(() => {
-      console.error('Forced shutdown after timeout.');
-      process.exit(1);
-    }, 10000);
+    if (RUN_HTTP && server.listening) {
+      server.close(async () => {
+        console.log('HTTP server closed.');
+        await closeInfra();
+      });
+    } else {
+      await closeInfra();
+    }
   };
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

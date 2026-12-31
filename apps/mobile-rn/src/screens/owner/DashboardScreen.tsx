@@ -21,6 +21,7 @@ import { useBranchStore } from '../../store/branchStore';
 import { useStaffStore } from '../../store/staffStore';
 import { KOT } from '../../types';
 import { inrFormat, shortInr, timeAgo } from '../../utils/formatters';
+import { AppIcon } from '../../components/AppIcon';
 import NewBillModal from '../../components/NewBillModal';
 
 interface RecentInvoice {
@@ -142,61 +143,23 @@ function hapticTap() {
     });
 }
 
-// ─── Crisp Geometric Micro-Icons (Zero Emojis) ───────────────────────────────
+// ─── Crisp Vector Quick Operation Icons ──────────────────────────────────────
+
+const QUICK_GLYPH_META: Record<
+    'pos' | 'tables' | 'kds' | 'bookings' | 'eod' | 'ai',
+    { icon: string; color: string; bg: string }
+> = {
+    pos: { icon: 'plus', color: AppleColors.labelSecondary, bg: '#FFFFFF' },
+    tables: { icon: 'tables', color: AppleColors.skyInk, bg: AppleColors.skyBg },
+    kds: { icon: 'kds', color: AppleColors.peachInk, bg: AppleColors.peachBg },
+    bookings: { icon: 'bookings', color: AppleColors.violetInk, bg: AppleColors.violetBg },
+    eod: { icon: 'eod', color: AppleColors.mintInk, bg: AppleColors.mintBg },
+    ai: { icon: 'insights', color: AppleColors.roseInk, bg: AppleColors.roseBg },
+};
 
 function QuickGlyph({ kind }: { kind: 'pos' | 'tables' | 'kds' | 'bookings' | 'eod' | 'ai' }) {
-    if (kind === 'pos') {
-        return (
-            <View style={styles.plusWrap}>
-                <View style={styles.plusH} />
-                <View style={styles.plusV} />
-            </View>
-        );
-    }
-    if (kind === 'tables') {
-        return (
-            <View style={[styles.glyphBox, { backgroundColor: AppleColors.skyBg }]}>
-                <View style={styles.gridRow}>
-                    <View style={styles.gridCell} />
-                    <View style={styles.gridCell} />
-                </View>
-                <View style={styles.gridRow}>
-                    <View style={styles.gridCell} />
-                    <View style={[styles.gridCell, { backgroundColor: AppleColors.blueVibrant }]} />
-                </View>
-            </View>
-        );
-    }
-    if (kind === 'kds') {
-        return (
-            <View style={[styles.glyphBox, { backgroundColor: AppleColors.peachBg }]}>
-                <View style={styles.kdsBarTop} />
-                <View style={styles.kdsBarBot} />
-            </View>
-        );
-    }
-    if (kind === 'bookings') {
-        return (
-            <View style={[styles.glyphBox, { backgroundColor: AppleColors.violetBg }]}>
-                <View style={styles.calTop} />
-                <View style={styles.calBody} />
-            </View>
-        );
-    }
-    if (kind === 'eod') {
-        return (
-            <View style={[styles.glyphBox, { backgroundColor: AppleColors.mintBg }]}>
-                <View style={[styles.ledgerLine, { width: 14 }]} />
-                <View style={[styles.ledgerLine, { width: 9 }]} />
-                <View style={[styles.ledgerLine, { width: 14 }]} />
-            </View>
-        );
-    }
-    return (
-        <View style={[styles.glyphBox, { backgroundColor: AppleColors.roseBg }]}>
-            <View style={styles.diamond} />
-        </View>
-    );
+    const meta = QUICK_GLYPH_META[kind];
+    return <AppIcon name={meta.icon} size={22} color={meta.color} strokeWidth={2} />;
 }
 
 // ─── Main Screen ─────────────────────────────────────────────────────────────
@@ -753,6 +716,7 @@ export default function DashboardScreen() {
                                     <View
                                         style={[
                                             styles.quickTileCircle,
+                                            { backgroundColor: QUICK_GLYPH_META[action.glyph].bg },
                                             action.isPrimaryDashed && styles.quickTileDashed,
                                         ]}
                                     >
@@ -791,7 +755,12 @@ export default function DashboardScreen() {
                             >
                                 <View style={styles.cardTopRow}>
                                     <Text style={styles.cardEyebrow}>FLOOR</Text>
-                                    <Text style={styles.cardChevron}>→</Text>
+                                    <AppIcon
+                                        name="chevron_right"
+                                        size={16}
+                                        color={AppleColors.blueVibrant}
+                                        strokeWidth={2.2}
+                                    />
                                 </View>
                                 <View style={styles.metricLine}>
                                     <Text style={styles.halfMetric}>{occupancyRate}%</Text>
@@ -866,7 +835,12 @@ export default function DashboardScreen() {
                             >
                                 <View style={styles.cardTopRow}>
                                     <Text style={styles.cardEyebrow}>KITCHEN</Text>
-                                    <Text style={styles.cardChevron}>→</Text>
+                                    <AppIcon
+                                        name="chevron_right"
+                                        size={16}
+                                        color={AppleColors.blueVibrant}
+                                        strokeWidth={2.2}
+                                    />
                                 </View>
                                 <View style={styles.metricLine}>
                                     <Text style={styles.halfMetric}>{activeKotStats.kotCount}</Text>

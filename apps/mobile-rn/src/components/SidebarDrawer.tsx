@@ -12,21 +12,23 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
 import { AppleColors, AppleRadius, AppleShadows } from '../constants/appleTheme';
-
-const DRAWER_PASTEL_TILES = [
-    AppleColors.skyBg,
-    AppleColors.violetBg,
-    AppleColors.peachBg,
-    AppleColors.mintBg,
-    AppleColors.roseBg,
-];
+import { AppIcon, BrandAppLogo } from './AppIcon';
 import { useAuthStore } from '../store/authStore';
 import { useBranchStore } from '../store/branchStore';
 import { useNotificationsStore } from '../store/notificationsStore';
 import { useAuth } from '../hooks/useAuth';
+
+const DRAWER_PASTEL_TILES = [
+    { bg: AppleColors.skyBg, ink: AppleColors.skyInk },
+    { bg: AppleColors.violetBg, ink: AppleColors.violetInk },
+    { bg: AppleColors.peachBg, ink: AppleColors.peachInk },
+    { bg: AppleColors.mintBg, ink: AppleColors.mintInk },
+    { bg: AppleColors.roseBg, ink: AppleColors.roseInk },
+];
 
 export interface SidebarNavItem {
     key: string;
@@ -126,6 +128,20 @@ export default function SidebarDrawer({
     const topPadding = insets.top > 0 ? insets.top : Platform.OS === 'android' ? 12 : 20;
     const bottomPadding = Math.max(insets.bottom, Spacing.md);
 
+    const drawerSwipeGesture = useMemo(
+        () =>
+            Gesture.Pan()
+                .runOnJS(true)
+                .activeOffsetX(-16)
+                .failOffsetY([-24, 24])
+                .onEnd((e) => {
+                    if (e.translationX < -45 || e.velocityX < -350) {
+                        onClose();
+                    }
+                }),
+        [onClose],
+    );
+
     return (
         <Modal
             visible={visible}
@@ -134,29 +150,28 @@ export default function SidebarDrawer({
             statusBarTranslucent
             onRequestClose={onClose}
         >
-            <View style={styles.root}>
+            <GestureHandlerRootView style={styles.root}>
                 {/* Backdrop */}
                 <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
                     <Animated.View style={[styles.backdrop, { opacity: backdropAnim }]} />
                 </Pressable>
 
                 {/* Drawer Panel */}
-                <Animated.View
-                    style={[
-                        styles.drawer,
-                        {
-                            paddingTop: topPadding,
-                            paddingBottom: bottomPadding,
-                            transform: [{ translateX: slideAnim }],
-                        },
-                    ]}
-                >
-                    {/* Brand Header (matches apps/web Sidebar) */}
+                <GestureDetector gesture={drawerSwipeGesture}>
+                    <Animated.View
+                        style={[
+                            styles.drawer,
+                            {
+                                paddingTop: topPadding,
+                                paddingBottom: bottomPadding,
+                                transform: [{ translateX: slideAnim }],
+                            },
+                        ]}
+                    >
+                    {/* Brand Header */}
                     <View style={styles.brandBar}>
                         <View style={styles.brandLeft}>
-                            <View style={styles.brandLogo}>
-                                <Text style={styles.brandLogoText}>B</Text>
-                            </View>
+                            <BrandAppLogo size={36} borderRadius={11} />
                             <View>
                                 <Text style={styles.brandTitle}>
                                     Bhojan<Text style={{ color: AppleColors.blueVibrant }}>Tech</Text>
@@ -170,14 +185,26 @@ export default function SidebarDrawer({
                             activeOpacity={0.7}
                             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                         >
-                            <Text style={styles.closeBtnText}>✕</Text>
+                            <AppIcon
+                                name="close"
+                                size={16}
+                                color={AppleColors.labelSecondary}
+                                strokeWidth={2.2}
+                            />
                         </TouchableOpacity>
                     </View>
 
                     {/* Quick Jump Search */}
                     <View style={styles.searchWrap}>
                         <View style={styles.searchBox}>
-                            <Text style={styles.searchIcon}>🔍</Text>
+                            <View style={styles.searchIconWrap}>
+                                <AppIcon
+                                    name="search"
+                                    size={15}
+                                    color={AppleColors.labelTertiary}
+                                    strokeWidth={2}
+                                />
+                            </View>
                             <TextInput
                                 style={styles.searchInput}
                                 value={search}
@@ -187,7 +214,12 @@ export default function SidebarDrawer({
                             />
                             {search.length > 0 && (
                                 <TouchableOpacity onPress={() => setSearch('')}>
-                                    <Text style={styles.clearSearch}>✕</Text>
+                                    <AppIcon
+                                        name="close"
+                                        size={14}
+                                        color={AppleColors.labelTertiary}
+                                        strokeWidth={2}
+                                    />
                                 </TouchableOpacity>
                             )}
                         </View>
@@ -202,7 +234,7 @@ export default function SidebarDrawer({
                     >
                         {filteredCategories.map((cat, catIndex) => {
                             const isOpen = search.trim().length > 0 || !collapsedSections[cat.id];
-                            const tileTint =
+                            const tileStyle =
                                 DRAWER_PASTEL_TILES[catIndex % DRAWER_PASTEL_TILES.length];
                             return (
                                 <View key={cat.id} style={styles.section}>
@@ -212,7 +244,12 @@ export default function SidebarDrawer({
                                         activeOpacity={0.7}
                                     >
                                         <Text style={styles.sectionLabel}>{cat.label}</Text>
-                                        <Text style={styles.chevron}>{isOpen ? '▾' : '▸'}</Text>
+                                        <AppIcon
+                                            name={isOpen ? 'chevron_down' : 'chevron_right'}
+                                            size={14}
+                                            color={AppleColors.labelTertiary}
+                                            strokeWidth={2.2}
+                                        />
                                     </TouchableOpacity>
 
                                     {isOpen && (
@@ -227,7 +264,10 @@ export default function SidebarDrawer({
                                                             : 0;
                                                 const itemTileBg = active
                                                     ? AppleColors.skyBg
-                                                    : tileTint;
+                                                    : tileStyle.bg;
+                                                const itemTileInk = active
+                                                    ? AppleColors.blueVibrant
+                                                    : tileStyle.ink;
                                                 return (
                                                     <React.Fragment key={item.key}>
                                                         {itemIdx > 0 && (
@@ -251,9 +291,12 @@ export default function SidebarDrawer({
                                                                     active && styles.navIconWrapActive,
                                                                 ]}
                                                             >
-                                                                <Text style={styles.navIcon}>
-                                                                    {item.icon}
-                                                                </Text>
+                                                                <AppIcon
+                                                                    name={item.icon}
+                                                                    size={17}
+                                                                    color={itemTileInk}
+                                                                    strokeWidth={2}
+                                                                />
                                                             </View>
                                                             <Text
                                                                 style={[
@@ -295,9 +338,17 @@ export default function SidebarDrawer({
                             >
                                 <Text style={styles.branchLabel}>ACTIVE OUTLET</Text>
                                 <View style={styles.branchRow}>
-                                    <Text style={styles.branchValue} numberOfLines={1}>
-                                        🏢 {activeBranchName}
-                                    </Text>
+                                    <View style={styles.branchValLeft}>
+                                        <AppIcon
+                                            name="store"
+                                            size={14}
+                                            color={AppleColors.blueVibrant}
+                                            strokeWidth={2}
+                                        />
+                                        <Text style={styles.branchValue} numberOfLines={1}>
+                                            {activeBranchName}
+                                        </Text>
+                                    </View>
                                     <Text style={styles.branchSwitch}>Switch ›</Text>
                                 </View>
                             </TouchableOpacity>
@@ -328,8 +379,9 @@ export default function SidebarDrawer({
                             <Text style={styles.logoutText}>Sign Out</Text>
                         </TouchableOpacity>
                     </View>
-                </Animated.View>
-            </View>
+                    </Animated.View>
+                </GestureDetector>
+            </GestureHandlerRootView>
         </Modal>
     );
 }
@@ -421,6 +473,16 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: AppleColors.borderSoft,
         ...AppleShadows.circleBtn,
+    },
+    searchIconWrap: {
+        marginRight: 8,
+    },
+    branchValLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        flex: 1,
+        marginRight: Spacing.xs,
     },
     searchIcon: {
         fontSize: 13,
